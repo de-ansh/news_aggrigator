@@ -1,0 +1,137 @@
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+
+export interface Article {
+  id: number;
+  source_id: number;
+  guid: string;
+  title: string;
+  canonical_url: string;
+  published_at: string;
+  status: string;
+  created_at: string;
+  lead_image: string | null;
+  author: string | null;
+  word_count: number | null;
+  is_read: number;
+  is_starred: number;
+  source_title: string;
+  clean_html?: string;
+  plain_text?: string;
+  notes?: string;
+}
+
+export interface Source {
+  id: number;
+  type: string;
+  feed_url: string;
+  title: string;
+  last_fetched_at: string | null;
+  created_at: string;
+}
+
+export async function fetchArticles(query?: string, limit = 50, offset = 0): Promise<Article[]> {
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  params.set('limit', String(limit));
+  params.set('offset', String(offset));
+  
+  const res = await fetch(`${API_BASE}/api/articles?${params}`);
+  if (!res.ok) throw new Error('Failed to fetch articles');
+  return res.json();
+}
+
+export async function fetchStarredArticles(): Promise<Article[]> {
+  const res = await fetch(`${API_BASE}/api/articles/starred`);
+  if (!res.ok) throw new Error('Failed to fetch starred articles');
+  return res.json();
+}
+
+export async function fetchArticle(id: number): Promise<Article> {
+  const res = await fetch(`${API_BASE}/api/articles/${id}`);
+  if (!res.ok) throw new Error('Failed to fetch article');
+  return res.json();
+}
+
+export async function markArticleRead(id: number): Promise<void> {
+  await fetch(`${API_BASE}/api/articles/${id}/read`, { method: 'POST' });
+}
+
+export async function toggleArticleStar(id: number): Promise<void> {
+  await fetch(`${API_BASE}/api/articles/${id}/star`, { method: 'POST' });
+}
+
+export async function fetchSources(): Promise<Source[]> {
+  const res = await fetch(`${API_BASE}/api/sources`);
+  if (!res.ok) throw new Error('Failed to fetch sources');
+  return res.json();
+}
+
+export async function addSource(title: string, feedUrl: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/sources`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title, feed_url: feedUrl, type: 'rss' }),
+  });
+  if (!res.ok) throw new Error('Failed to add source');
+}
+
+export async function deleteSource(id: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/sources/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error('Failed to delete source');
+}
+
+export interface GroupedSource {
+  id: number;
+  title: string;
+  feedUrl: string;
+  articleCount: number;
+  articles: Article[];
+}
+
+export async function fetchGroupedArticles(): Promise<GroupedSource[]> {
+  const res = await fetch(`${API_BASE}/api/articles/grouped`);
+  if (!res.ok) throw new Error('Failed to fetch grouped articles');
+  return res.json();
+}
+
+export interface SourceArticlesResponse {
+  source: { id: number; title: string };
+  total: number;
+  articles: Article[];
+}
+
+export async function fetchSourceArticles(
+  sourceId: number,
+  limit = 20,
+  offset = 0
+): Promise<SourceArticlesResponse> {
+  const params = new URLSearchParams();
+  params.set('limit', String(limit));
+  params.set('offset', String(offset));
+  
+  const res = await fetch(`${API_BASE}/api/sources/${sourceId}/articles?${params}`);
+  if (!res.ok) throw new Error('Failed to fetch source articles');
+  return res.json();
+}
+
+export function formatDate(dateStr: string | null): string {
+  if (!dateStr) return '';
+  const date = new Date(dateStr);
+  const now = new Date();
+  const diff = now.getTime() - date.getTime();
+  
+  if (diff < 86400000) {
+    const hours = Math.floor(diff / 3600000);
+    return hours < 1 ? 'Just now' : `${hours}h ago`;
+  } else if (diff < 604800000) {
+    const days = Math.floor(diff / 86400000);
+    return `${days}d ago`;
+  }
+  
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+export function getReadingTime(wordCount: number | null): string {
+  if (!wordCount) return '';
+  return `${Math.ceil(wordCount / 200)} min read`;
+}

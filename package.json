@@ -1,0 +1,20 @@
+{
+  "name": "clean-reader",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently \"pnpm --filter backend dev\" \"pnpm --filter frontend dev\"",
+    "dev:backend": "pnpm --filter backend dev",
+    "dev:frontend": "pnpm --filter frontend dev",
+    "fetch": "pnpm --filter backend fetch",
+    "extract": "pnpm --filter backend extract",
+    "extract:all": "pnpm --filter backend extract:all",
+    "seed": "pnpm --filter backend seed",
+    "build": "pnpm --filter frontend build",
+    "db:generate": "pnpm --filter backend db:generate",
+    "db:push": "pnpm --filter backend db:push"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0"
+  },
+  "packageManager": "pnpm@9.15.0"
+}

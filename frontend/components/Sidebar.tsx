@@ -1,0 +1,158 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import styles from './Sidebar.module.css';
+
+interface Source {
+  id: number;
+  title: string;
+  unreadCount: number;
+}
+
+interface SidebarProps {
+  sources?: Source[];
+  activeSource?: number | null;
+  activeFilter?: 'all' | 'unread' | 'starred';
+  onFilterChange?: (filter: 'all' | 'unread' | 'starred') => void;
+  viewMode?: 'default' | 'bySource';
+}
+
+export default function Sidebar({ 
+  sources = [], 
+  activeSource, 
+  activeFilter = 'all',
+  onFilterChange,
+  viewMode = 'default'
+}: SidebarProps) {
+  const [isOpen, setIsOpen] = useState(true);
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth < 768);
+      if (window.innerWidth < 768) {
+        setIsOpen(false);
+      }
+    };
+
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
+    return () => window.removeEventListener('resize', checkMobile);
+  }, []);
+
+  const totalUnread = sources.reduce((sum, source) => sum + source.unreadCount, 0);
+
+  const handleFilterClick = (filter: 'all' | 'unread' | 'starred') => {
+    onFilterChange?.(filter);
+    if (isMobile) setIsOpen(false);
+  };
+
+  return (
+    <>
+      {/* Mobile toggle button */}
+      <button 
+        className={styles.toggleButton}
+        onClick={() => setIsOpen(!isOpen)}
+        aria-label="Toggle sidebar"
+      >
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+
+      {/* Overlay for mobile */}
+      {isMobile && isOpen && (
+        <div 
+          className={styles.overlay}
+          onClick={() => setIsOpen(false)}
+        />
+      )}
+
+      {/* Sidebar */}
+      <aside className={`${styles.sidebar} ${isOpen ? styles.open : ''}`}>
+        <div className={styles.sidebarContent}>
+          {/* Header */}
+          <div className={styles.header}>
+            <h2>Clean Reader</h2>
+            {isMobile && (
+              <button 
+                className={styles.closeButton}
+                onClick={() => setIsOpen(false)}
+                aria-label="Close sidebar"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          {/* Quick Filters */}
+          <nav className={styles.filters}>
+            <h3>Filters</h3>
+            <div className={styles.filterButtons}>
+              <button 
+                className={`${styles.filterBtn} ${activeFilter === 'all' ? styles.active : ''}`}
+                onClick={() => handleFilterClick('all')}
+              >
+                All
+              </button>
+              <button 
+                className={`${styles.filterBtn} ${activeFilter === 'unread' ? styles.active : ''}`}
+                onClick={() => handleFilterClick('unread')}
+              >
+                Unread
+                {totalUnread > 0 && <span className={styles.badge}>{totalUnread}</span>}
+              </button>
+              <button 
+                className={`${styles.filterBtn} ${activeFilter === 'starred' ? styles.active : ''}`}
+                onClick={() => handleFilterClick('starred')}
+              >
+                Starred
+              </button>
+            </div>
+          </nav>
+
+          {/* Sources Section */}
+          {sources.length > 0 && (
+            <nav className={styles.sourcesSection}>
+              <h3>Sources</h3>
+              <ul className={styles.sourcesList}>
+                {sources.map(source => (
+                  <li key={source.id}>
+                    <Link 
+                      href={`/sources/${source.id}`}
+                      className={`${styles.sourceItem} ${activeSource === source.id ? styles.active : ''}`}
+                    >
+                      <span className={styles.sourceName}>{source.title}</span>
+                      {source.unreadCount > 0 && (
+                        <span className={styles.unreadBadge}>{source.unreadCount}</span>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+
+          {/* Quick Links */}
+          <nav className={styles.quickLinks}>
+            <h3>Pages</h3>
+            <Link href="/grouped" className={styles.quickLink}>
+              By Source
+            </Link>
+            <Link href="/sources" className={styles.quickLink}>
+              Manage Sources
+            </Link>
+          </nav>
+        </div>
+
+        {/* Footer Info */}
+        <div className={styles.footer}>
+          <p className={styles.hint}>
+            <kbd>j</kbd>/<kbd>k</kbd> navigate • <kbd>s</kbd> star
+          </p>
+        </div>
+      </aside>
+    </>
+  );
+}

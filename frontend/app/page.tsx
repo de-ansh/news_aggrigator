@@ -1,0 +1,241 @@
+'use client';
+
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Article, fetchArticles, fetchStarredArticles, fetchGroupedArticles, GroupedSource, formatDate, getReadingTime, toggleArticleStar } from '@/lib/api';
+import styles from './page.module.css';
+import Sidebar from '@/components/Sidebar';
+import Link from 'next/link';
+
+const PAGE_SIZE = 50;
+
+export default function Home() {
+  const [articles, setArticles] = useState<Article[]>([]);
+  const [groupedArticles, setGroupedArticles] = useState<GroupedSource[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [filter, setFilter] = useState<'all' | 'unread' | 'starred'>('all');
+  const [viewMode, setViewMode] = useState<'default' | 'bySource'>('default');
+  const [searchQuery, setSearchQuery] = useState('');
+  const loaderRef = useRef<HTMLDivElement>(null);
+
+  const loadArticles = useCallback(async (reset = true) => {
+    if (reset) {
+      setLoading(true);
+      setArticles([]);
+      setGroupedArticles([]);
+    }
+    
+    try {
+      if (viewMode === 'bySource') {
+        const data = await fetchGroupedArticles();
+        setGroupedArticles(data);
+        setHasMore(false);
+      } else if (filter === 'starred') {
+        const data = await fetchStarredArticles();
+        setArticles(data);
+        setHasMore(false);
+      } else if (filter === 'unread') {
+        const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, 0);
+        const unreadArticles = data.filter(a => !a.is_read);
+        setArticles(unreadArticles);
+        setHasMore(false);
+      } else {
+        const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, 0);
+        setArticles(data);
+        setHasMore(data.length === PAGE_SIZE);
+      }
+      setSelectedIndex(0);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoading(false);
+    }
+  }, [filter, searchQuery, viewMode]);
+
+  const loadMore = useCallback(async () => {
+    if (loadingMore || !hasMore || filter === 'starred' || filter === 'unread') return;
+    
+    setLoadingMore(true);
+    try {
+      const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, articles.length);
+      if (data.length === 0) {
+        setHasMore(false);
+      } else {
+        setArticles(prev => [...prev, ...data]);
+        setHasMore(data.length === PAGE_SIZE);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, hasMore, filter, searchQuery, articles.length]);
+
+  useEffect(() => {
+    loadArticles();
+  }, [loadArticles]);
+
+  // Infinite scroll observer
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !loadingMore) {
+          loadMore();
+        }
+      },
+      { threshold: 0.1 }
+    );
+
+    if (loaderRef.current) {
+      observer.observe(loaderRef.current);
+    }
+
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, loadMore]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement) return;
+
+      if (viewMode === 'bySource') return; // Disable keyboard nav in source view
+
+      if (e.key === 'j' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex(i => Math.min(i + 1, articles.length - 1));
+      } else if (e.key === 'k' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex(i => Math.max(i - 1, 0));
+      } else if (e.key === 'Enter' && articles[selectedIndex]) {
+        e.preventDefault();
+        window.location.href = `/article/${articles[selectedIndex].id}`;
+      } else if (e.key === 's' && articles[selectedIndex]) {
+        e.preventDefault();
+        handleStar(articles[selectedIndex].id);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [articles, selectedIndex, viewMode]);
+
+  const handleStar = async (id: number) => {
+    await toggleArticleStar(id);
+    setArticles(articles.map(a => 
+      a.id === id ? { ...a, is_starred: a.is_starred ? 0 : 1 } : a
+    ));
+  };
+
+
+
+  return (
+    <div className={styles.pageWrapper}>
+      <Sidebar 
+        activeFilter={filter}
+        onFilterChange={setFilter}
+        viewMode={viewMode}
+      />
+      
+      <div className={styles.container}>
+        <header className={styles.header}>
+          <div className={styles.headerContent}>
+            <div className={styles.viewControls}>
+              <button 
+                className={`${styles.viewBtn} ${viewMode === 'default' ? styles.active : ''}`}
+                onClick={() => setViewMode('default')}
+              >
+                Default
+              </button>
+              <button 
+                className={`${styles.viewBtn} ${viewMode === 'bySource' ? styles.active : ''}`}
+                onClick={() => setViewMode('bySource')}
+              >
+                By Source
+              </button>
+            </div>
+            <input
+              type="text"
+              placeholder="Search articles..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className={styles.searchInput}
+              autoFocus
+            />
+          </div>
+        </header>
+
+        <main className={styles.main}>
+          {loading ? (
+            <div className={styles.loading}>Loading...</div>
+          ) : articles.length === 0 ? (
+            <div className={styles.empty}>
+              <p>No articles yet</p>
+              <p>Add some RSS feeds in Sources, then run the fetch and extract jobs.</p>
+            </div>
+          ) : viewMode === 'bySource' ? (
+            <div className={styles.articleList}>
+              {groupedArticles.map((source) => (
+                <div key={source.id} className={styles.sourceGroup}>
+                  <h2 className={styles.sourceGroupTitle}>{source.title}</h2>
+                  <div className={styles.sourceArticles}>
+                    {source.articles.map((article) => (
+                      <Link 
+                        href={`/article/${article.id}`} 
+                        key={article.id}
+                        className={`${styles.articleItem} ${article.is_read ? styles.read : ''}`}
+                      >
+                        <div className={styles.articleMeta}>
+                          <span>{formatDate(article.published_at)}</span>
+                          {article.word_count && <span>{getReadingTime(article.word_count)}</span>}
+                        </div>
+                        <div className={styles.articleTitle}>
+                          {article.is_starred ? <span className={styles.star}>★</span> : null}
+                          {article.title}
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className={styles.articleList}>
+              {articles.map((article, index) => (
+                <Link 
+                  href={`/article/${article.id}`} 
+                  key={article.id}
+                  className={`${styles.articleItem} ${article.is_read ? styles.read : ''} ${index === selectedIndex ? styles.selected : ''}`}
+                >
+                  <div className={styles.articleMeta}>
+                    <span>{article.source_title}</span>
+                    <span>{formatDate(article.published_at)}</span>
+                    {article.word_count && <span>{getReadingTime(article.word_count)}</span>}
+                  </div>
+                  <div className={styles.articleTitle}>
+                    {article.is_starred ? <span className={styles.star}>★</span> : null}
+                    {article.title}
+                  </div>
+                </Link>
+              ))}
+              
+              {/* Infinite scroll loader */}
+              <div ref={loaderRef} className={styles.loader}>
+                {loadingMore && <span>Loading more...</span>}
+                {!hasMore && articles.length > 0 && (
+                  <span className={styles.endMessage}>No more articles</span>
+                )}
+              </div>
+            </div>
+          )}
+        </main>
+
+        <div className={styles.keyboardHints}>
+          <kbd>j</kbd>/<kbd>k</kbd> navigate
+          <kbd>Enter</kbd> open
+          <kbd>s</kbd> star
+        </div>
+      </div>
+    </div>
+  );
+}

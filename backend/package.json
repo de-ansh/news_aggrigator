@@ -1,0 +1,36 @@
+{
+  "name": "backend",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "build": "tsc",
+    "fetch": "tsx src/jobs/fetch-feeds.ts",
+    "extract": "tsx src/jobs/extract-content.ts",
+    "extract:all": "tsx src/jobs/extract-all.ts",
+    "seed": "tsx src/jobs/seed-sources.ts",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@fastify/cors": "^10.0.0",
+    "node-cron": "^3.0.3",
+    "@mozilla/readability": "^0.5.0",
+    "@prisma/client": "^6.0.0",
+    "fastify": "^5.0.0",
+    "jsdom": "^25.0.0",
+    "rss-parser": "^3.13.0",
+    "sanitize-html": "^2.13.0"
+  },
+  "devDependencies": {
+    "@types/node-cron": "^3.0.11",
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^22.0.0",
+    "@types/sanitize-html": "^2.13.0",
+    "prisma": "^6.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}
