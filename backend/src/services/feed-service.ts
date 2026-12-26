@@ -76,6 +76,54 @@ function fixRelativeUrls(html: string, baseUrl: string): string {
   return doc.body.innerHTML;
 }
 
+type FeedEntry = { guid: string; title: string; url: string; publishedAt: string };
+
+// tdd.cat (The Daily Diff) feed items are whole daily editions; split each edition page into its stories.
+// Not the page's JSON-LD: that lists only the first 10 stories.
+// shortcut: depends on tdd.cat's <article data-title data-url> markup; if a fetch yields 0 stories, re-check the page.
+export function parseTddEdition(html: string, publishedAt: string): FeedEntry[] {
+  const doc = new JSDOM(html).window.document;
+  const stories = [...doc.querySelectorAll('article[data-url][data-title]')].map((el) => {
+    const url = el.getAttribute('data-url')!;
+    return { guid: url, title: el.getAttribute('data-title')!, url, publishedAt };
+  });
+  if (stories.length === 0) throw new Error('No stories found in edition page');
+  return stories;
+}
+
+async function feedEntries(source: { id: number; feedUrl: string }): Promise<FeedEntry[]> {
+  const feed = await parser.parseURL(source.feedUrl);
+  const entries: FeedEntry[] = [];
+  for (const item of feed.items) {
+    const guid = item.guid || item.link || item.id;
+    const url = item.link || item.url;
+    const publishedAt = item.pubDate || item.isoDate || new Date().toISOString();
+    if (!url || !guid) continue;
+    entries.push({ guid, title: item.title || 'Untitled', url, publishedAt });
+  }
+
+  if (new URL(source.feedUrl).hostname !== 'tdd.cat') return entries;
+
+  // Re-read only editions from 3 days before the newest story already saved, not the whole ~180-edition feed.
+  // The cutoff comes from saved rows rather than lastFetchedAt, so an edition whose stories were never saved is retried.
+  const newest = await prisma.article.findFirst({
+    where: { sourceId: source.id },
+    orderBy: { publishedAt: 'desc' },
+    select: { publishedAt: true },
+  });
+  const since = newest?.publishedAt ? newest.publishedAt.getTime() - 3 * 24 * 60 * 60 * 1000 : 0;
+  const stories: FeedEntry[] = [];
+  for (const edition of entries) {
+    if (new Date(edition.publishedAt).getTime() < since) continue;
+    if (new URL(edition.url).hostname !== 'tdd.cat') throw new Error(`Edition link outside tdd.cat: ${edition.url}`);
+    // The signal also bounds reading the body, so one stalled page can't hold up the shared refresh.
+    const res = await fetch(edition.url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error(`Edition ${edition.url}: HTTP ${res.status}`);
+    stories.push(...parseTddEdition(await res.text(), edition.publishedAt));
+  }
+  return stories;
+}
+
 export interface FetchResult {
   added: number;
   failed: number;
@@ -90,16 +138,7 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
 
   for (const source of sources) {
     try {
-      const feed = await parser.parseURL(source.feedUrl);
-
-      for (const item of feed.items) {
-        const guid = item.guid || item.link || item.id;
-        const title = item.title || 'Untitled';
-        const url = item.link || item.url;
-        const publishedAt = item.pubDate || item.isoDate || new Date().toISOString();
-
-        if (!url || !guid) continue;
-
+      for (const { guid, title, url, publishedAt } of await feedEntries(source)) {
         try {
           await prisma.article.create({
             data: {
@@ -112,8 +151,9 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
             },
           });
           added++;
-        } catch {
-          // Duplicate, skip
+        } catch (err) {
+          // Only a duplicate guid is expected; anything else fails this source so it is reported and retried next run.
+          if ((err as { code?: string }).code !== 'P2002') throw err;
         }
       }
 

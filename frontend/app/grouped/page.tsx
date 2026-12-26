@@ -10,6 +10,7 @@ import {
   formatDate, 
   getReadingTime 
 } from '@/lib/api';
+import { useMe } from '@/lib/useMe';
 import styles from './page.module.css';
 
 const PAGE_SIZE = 20;
@@ -22,6 +23,7 @@ interface SourceState {
 }
 
 export default function GroupedPage() {
+  const me = useMe();
   const [groups, setGroups] = useState<GroupedSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedSources, setExpandedSources] = useState<Set<number>>(new Set());
@@ -112,7 +114,7 @@ export default function GroupedPage() {
           <nav className={styles.nav}>
             <Link href="/"><button>All</button></Link>
             <Link href="/grouped"><button className={styles.active}>By Source</button></Link>
-            <Link href="/sources"><button>Sources</button></Link>
+            {me?.isAdmin && <Link href="/sources"><button>Sources</button></Link>}
           </nav>
         </div>
       </header>

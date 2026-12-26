@@ -5,3 +5,6 @@ backend/dist/
 .next/
 .env*.local
 .env
+auth.env
+*.tsbuildinfo
+.superpowers/

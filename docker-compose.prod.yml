@@ -1,0 +1,43 @@
+# Server override: docker compose -p news-reader -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Needs, next to this file (both kept out of git):
+#   .env      ADMIN_EMAIL=<the Google account that manages sources>
+#             NEXT_PUBLIC_GOOGLE_CLIENT_ID, NEXT_PUBLIC_GOOGLE_API_KEY, NEXT_PUBLIC_GOOGLE_APP_ID (book library; built into the frontend)
+#   auth.env  OAUTH2_PROXY_CLIENT_ID, OAUTH2_PROXY_CLIENT_SECRET, OAUTH2_PROXY_COOKIE_SECRET
+# The shared Caddy on the "edge" network serves HTTPS and proxies to news-reader-auth:4180 (Google sign-in),
+# which forwards to news-reader-web. Only the auth proxy joins "edge", so nothing can skip sign-in.
+services:
+  backend:
+    environment:
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?set ADMIN_EMAIL in .env}
+
+  frontend:
+    ports: !reset []
+
+  auth:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
+    container_name: news-reader-auth
+    restart: unless-stopped
+    env_file: auth.env
+    environment:
+      OAUTH2_PROXY_PROVIDER: google
+      OAUTH2_PROXY_SCOPE: openid email
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*" # any Google account may sign in; only ADMIN_EMAIL manages sources
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_UPSTREAMS: http://news-reader-web:4001/
+      OAUTH2_PROXY_REDIRECT_URL: https://news.signalworklabs.dev/oauth2/callback
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_PASS_USER_HEADERS: "true" # sends X-Forwarded-Email, which the backend reads
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_COOKIE_NAME: __Host-news_reader
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_COOKIE_EXPIRE: 168h
+      OAUTH2_PROXY_COOKIE_REFRESH: 1h
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_REQUEST_LOGGING: "false"
+    networks: [default, edge]
+    depends_on: [frontend]
+
+networks:
+  edge:
+    external: true
