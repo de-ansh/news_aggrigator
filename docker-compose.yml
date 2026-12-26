@@ -3,6 +3,8 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    # Unique name: the frontend's /api proxy targets it, and a plain "backend" could clash with other apps on a shared network.
+    container_name: news-reader-backend
     restart: unless-stopped
     environment:
       FETCH_CRON: ${FETCH_CRON:-*/30 * * * *}
@@ -15,6 +17,7 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+    container_name: news-reader-web
     restart: unless-stopped
     ports:
       - "4001:4001"

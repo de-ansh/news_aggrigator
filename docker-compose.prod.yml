@@ -1,0 +1,10 @@
+# Server override: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# The shared Caddy on the "edge" network serves HTTPS and proxies to news-reader-web:4001, so no host port is published.
+services:
+  frontend:
+    ports: !reset []
+    networks: [default, edge]
+
+networks:
+  edge:
+    external: true
