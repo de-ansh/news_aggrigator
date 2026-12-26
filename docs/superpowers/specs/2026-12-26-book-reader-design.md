@@ -58,4 +58,5 @@ An Apple Books-style shelf inside Clean Reader. Each user reads their own PDF an
 - **Covers (revised while planning):** v1 uses title cards with a type badge and a progress bar. A real cover would mean downloading every book from Drive just to show the shelf. It can come later, cached in the browser.
 - **"Finished":** at 98% or more, or marked by hand with a "Mark as finished" button on the book page.
 - **Drive account:** the Drive prompt is hinted with the signed-in email (`login_hint`), so the usual case uses the same Google account.
+- **Clocks (added after review):** the server clamps each save's time to its own clock, so a device whose clock runs ahead can't lock out the others. A device whose clock runs behind can still lose its saves until real time passes the newer one. Accepted for now.
 - **Missing file:** if a book's Drive file is gone or access was revoked, the reader shows a clear message with a "Remove from shelf" button.
