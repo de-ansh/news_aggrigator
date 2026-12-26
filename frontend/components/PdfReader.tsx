@@ -11,17 +11,21 @@ type Props = {
   startPosition: string | null;
   onLocation: (position: string, percent: number) => void;
   onMissing: () => void;
+  onAuthError: () => void;
 };
 
 const SPREAD_MIN_WIDTH = 1100;
 
-export default function PdfReader({ fileId, token, startPosition, onLocation, onMissing }: Props) {
+export default function PdfReader({ fileId, token, startPosition, onLocation, onMissing, onAuthError }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => Math.max(1, Number(startPosition) || 1));
   const [spread, setSpread] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const touchX = useRef<number | null>(null);
+  // Saved only when the page actually changes. Re-reporting the same page (on open, or when a token renewal reloads
+  // the document in a tab left open) would send an old position with a fresh time and roll back another device.
+  const reported = useRef(String(page));
 
   // Open the document from Drive. disableAutoFetch + range chunks: only the pages being read are downloaded.
   useEffect(() => {
@@ -45,7 +49,8 @@ export default function PdfReader({ fileId, token, startPosition, onLocation, on
       } catch (e) {
         if (cancelled) return;
         const status = (e as { status?: number }).status;
-        if (status === 403 || status === 404) onMissing();
+        if (status === 401) onAuthError();
+        else if (status === 403 || status === 404) onMissing();
         else setError('Could not open this PDF.');
       }
     })();
@@ -53,7 +58,7 @@ export default function PdfReader({ fileId, token, startPosition, onLocation, on
       cancelled = true;
       task?.destroy();
     };
-  }, [fileId, token, onMissing]);
+  }, [fileId, token, onMissing, onAuthError]);
 
   useEffect(() => {
     const check = () => setSpread(window.innerWidth >= SPREAD_MIN_WIDTH);
@@ -85,12 +90,19 @@ export default function PdfReader({ fileId, token, startPosition, onLocation, on
         canvases.push(canvas);
       }
       if (!cancelled) stage.replaceChildren(...canvases);
-    })().catch(() => !cancelled && setError('Could not render this page.'));
-    onLocation(String(page), page / pdf.numPages);
+    })().catch((e) => {
+      if (cancelled) return;
+      if ((e as { status?: number }).status === 401) onAuthError(); // token expired while loading pages
+      else setError('Could not render this page.');
+    });
+    if (String(page) !== reported.current) {
+      reported.current = String(page);
+      onLocation(String(page), pages[pages.length - 1] / pdf.numPages);
+    }
     return () => {
       cancelled = true;
     };
-  }, [pdf, page, spread, onLocation]);
+  }, [pdf, page, spread, onLocation, onAuthError]);
 
   const step = spread ? 2 : 1;
   const go = useCallback(

@@ -76,6 +76,11 @@ export async function getDriveToken(loginHint: string, interactive: boolean): Pr
   });
 }
 
+/** When the cached token expires (ms since epoch), or null if there is none. */
+export function driveTokenExpiresAt(): number | null {
+  return cached?.expiresAt ?? null;
+}
+
 /** Forget the cached token, e.g. after Drive answered 401. */
 export function clearDriveToken(): void {
   cached = null;

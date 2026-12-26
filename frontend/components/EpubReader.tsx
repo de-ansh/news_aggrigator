@@ -25,6 +25,14 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
   const [percent, setPercent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const touchX = useRef(0);
+  // Read once at mount: a later prop change must not reopen the book at an old position.
+  const startRef = useRef(startPosition);
+  // Only a page turn by the reader is saved, never the position the book was opened at (see PdfReader).
+  const navigated = useRef(false);
+  const fontSizeRef = useRef(fontSize);
+  fontSizeRef.current = fontSize;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
   const onLocationRef = useRef(onLocation);
   onLocationRef.current = onLocation;
 
@@ -39,6 +47,7 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
     if (!host) return;
     let book: EpubBook | null = null;
     let cancelled = false;
+    let onKey: ((e: KeyboardEvent) => void) | null = null;
     (async () => {
       const { default: ePub } = await import('epubjs');
       book = ePub(data);
@@ -46,29 +55,34 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
       renditionRef.current = rendition;
       rendition.themes.register('light', THEMES.light);
       rendition.themes.register('dark', THEMES.dark);
+      rendition.themes.select(themeRef.current); // saved theme and size apply from the first page
+      rendition.themes.fontSize(`${fontSizeRef.current}%`);
 
       let locationsReady = false;
       let current: string | null = null;
+      let lastReported: string | null = null; // a re-layout (e.g. resize) re-fires 'relocated' at the same spot
       const report = () => {
         if (!current || !locationsReady || !book) return;
         const pct = book.locations.percentageFromCfi(current);
         setPercent(pct);
-        onLocationRef.current(current, pct);
+        if (navigated.current && current !== lastReported) {
+          lastReported = current;
+          onLocationRef.current(current, pct);
+        }
       };
       rendition.on('relocated', (location: { start: { cfi: string } }) => {
         current = location.start.cfi;
         report();
       });
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === 'ArrowRight' || e.key === 'PageDown') rendition.next();
-        if (e.key === 'ArrowLeft' || e.key === 'PageUp') rendition.prev();
+      onKey = (e: KeyboardEvent) => {
+        if (e.key === 'ArrowRight' || e.key === 'PageDown') turn('next');
+        if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn('prev');
       };
       rendition.on('keyup', onKey); // key presses inside the book's iframe
       window.addEventListener('keyup', onKey);
-      rendition.on('removed', () => window.removeEventListener('keyup', onKey));
 
       try {
-        await rendition.display(startPosition || undefined);
+        await rendition.display(startRef.current || undefined);
       } catch {
         await rendition.display(); // a saved position from an older edition of the file: start at the beginning
       }
@@ -80,10 +94,11 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
     })().catch(() => !cancelled && setError('Could not open this EPUB.'));
     return () => {
       cancelled = true;
+      if (onKey) window.removeEventListener('keyup', onKey);
       book?.destroy();
       renditionRef.current = null;
     };
-  }, [data, startPosition]);
+  }, [data]);
 
   useEffect(() => {
     renditionRef.current?.themes.fontSize(`${fontSize}%`);
@@ -97,6 +112,12 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
 
   if (error) return <p className={styles.message}>{error}</p>;
 
+  function turn(direction: 'next' | 'prev') {
+    navigated.current = true;
+    if (direction === 'next') renditionRef.current?.next();
+    else renditionRef.current?.prev();
+  }
+
   return (
     <div className={styles.reader}>
       <div className={styles.controls}>
@@ -107,10 +128,10 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
           A+
         </button>
         <button onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>{theme === 'dark' ? 'Light' : 'Dark'}</button>
-        <button onClick={() => renditionRef.current?.prev()} aria-label="Previous page">
+        <button onClick={() => turn('prev')} aria-label="Previous page">
           ←
         </button>
-        <button onClick={() => renditionRef.current?.next()} aria-label="Next page">
+        <button onClick={() => turn('next')} aria-label="Next page">
           →
         </button>
       </div>
@@ -120,7 +141,7 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
         onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
         onTouchEnd={(e) => {
           const dx = e.changedTouches[0].clientX - touchX.current;
-          if (Math.abs(dx) > 50) (dx < 0 ? renditionRef.current?.next() : renditionRef.current?.prev());
+          if (Math.abs(dx) > 50) turn(dx < 0 ? 'next' : 'prev');
         }}
       />
       <div className={styles.footer}>{percent === null ? 'Preparing…' : `${Math.round(percent * 100)}%`}</div>

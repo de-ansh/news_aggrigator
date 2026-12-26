@@ -108,10 +108,12 @@ export async function bookRoutes(fastify: FastifyInstance, opts: { db: PrismaCli
       if (!book) return reply.status(404).send({ error: 'Book not found' });
 
       const { position, percent, clientUpdatedAt, finished } = request.body;
-      const updatedAt = new Date(clientUpdatedAt);
+      // Clamped to the server's clock, so a device whose clock runs ahead can't win every write until real time catches up.
+      const updatedAt = new Date(Math.min(Date.parse(clientUpdatedAt), Date.now()));
       if (!isNewer(book.progress?.updatedAt ?? null, updatedAt)) return { accepted: false };
 
-      const data = { position, percent, finished: isFinished(percent, finished), updatedAt };
+      // Once finished (marked or reached 98%), later page saves that don't repeat the flag keep it.
+      const data = { position, percent, finished: isFinished(percent, finished) || book.progress?.finished === true, updatedAt };
       await db.bookProgress.upsert({ where: { bookId: book.id }, update: data, create: { ...data, bookId: book.id } });
       return { accepted: true };
     },

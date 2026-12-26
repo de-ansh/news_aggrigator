@@ -5,7 +5,8 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { Book, fetchBooks, removeBook, saveProgress } from '@/lib/api';
-import { DriveAuthError, DriveMissingError, clearDriveToken, downloadBook, getDriveToken, googleConfigured } from '@/lib/google';
+import { DriveAuthError, DriveMissingError, clearDriveToken, downloadBook, driveTokenExpiresAt, getDriveToken, googleConfigured } from '@/lib/google';
+import { renewDelay } from '@/lib/token-cache';
 import { debounce } from '@/lib/debounce';
 import { useMe } from '@/lib/useMe';
 import styles from './page.module.css';
@@ -14,8 +15,6 @@ import styles from './page.module.css';
 const PdfReader = dynamic(() => import('@/components/PdfReader'), { ssr: false });
 const EpubReader = dynamic(() => import('@/components/EpubReader'), { ssr: false });
 
-// Drive tokens last about an hour; renew before that so a long PDF session can keep loading pages.
-const TOKEN_RENEW_MS = 50 * 60 * 1000;
 
 export default function BookPage() {
   const id = Number(useParams<{ id: string }>().id);
@@ -31,6 +30,9 @@ export default function BookPage() {
   const last = useRef<{ position: string; percent: number } | null>(null);
   const keepalive = useRef(false);
   const retriedAuth = useRef(false);
+  const tokenRef = useRef<string | null>(null);
+  tokenRef.current = token;
+  const [downloadAttempt, setDownloadAttempt] = useState(0);
 
   useEffect(() => {
     fetchBooks()
@@ -59,20 +61,30 @@ export default function BookPage() {
     if (book && me && googleConfigured()) connect(false);
   }, [book, me, connect]);
 
+  // Drive tokens last about an hour, and the cached one may be older than this page; renew 5 minutes before it expires,
+  // so a long PDF session keeps loading pages.
   useEffect(() => {
     if (!token) return;
+    const expiresAt = driveTokenExpiresAt() ?? Date.now() + 60 * 60_000;
     const timer = setTimeout(() => {
       clearDriveToken();
       connect(false);
-    }, TOKEN_RENEW_MS);
+    }, renewDelay(expiresAt, Date.now()));
     return () => clearTimeout(timer);
   }, [token, connect]);
 
-  // EPUBs are read whole, so download once. A 401 means the token went stale: drop it and get one fresh token.
+  const onAuthError = useCallback(() => {
+    clearDriveToken();
+    connect(false);
+  }, [connect]);
+
+  // EPUBs are read whole, so download once: a renewed token must not re-download (that would reopen the book at its
+  // starting position). A 401 means the token went stale: drop it, get one fresh token, and retry once.
+  const hasToken = token !== null;
   useEffect(() => {
-    if (!book || !token || book.mimeType !== 'application/epub+zip') return;
+    if (!book || !hasToken || !tokenRef.current || book.mimeType !== 'application/epub+zip') return;
     let cancelled = false;
-    downloadBook(book.driveFileId, token)
+    downloadBook(book.driveFileId, tokenRef.current)
       .then((res) => res.arrayBuffer())
       .then((buf) => !cancelled && setEpubData(buf))
       .catch((e) => {
@@ -82,12 +94,13 @@ export default function BookPage() {
           retriedAuth.current = true;
           clearDriveToken();
           connect(false);
+          setDownloadAttempt((n) => n + 1);
         } else setError('Could not download this book from Google Drive.');
       });
     return () => {
       cancelled = true;
     };
-  }, [book, token, connect]);
+  }, [book, hasToken, connect, downloadAttempt]);
 
   // Saves at most every 2 s while reading; the last position is flushed when leaving the page.
   const saver = useMemo(
@@ -121,7 +134,8 @@ export default function BookPage() {
   const onMissing = useCallback(() => setMissing(true), []);
 
   const markFinished = async () => {
-    saver.flush();
+    // No flush first: a flushed page save and this one could share a millisecond, and the server keeps only a strictly
+    // newer write. The server also keeps "finished" when the pending page save lands later without it.
     const p = last.current ?? { position: book?.progress?.position ?? '1', percent: book?.progress?.percent ?? 0 };
     await saveProgress(id, { ...p, finished: true });
     setFinished(true);
@@ -132,7 +146,8 @@ export default function BookPage() {
     router.push('/library');
   };
 
-  const startPosition = book?.progress?.position ?? null;
+  // After a reconnect the reader remounts; it reopens where this session got to, not where the page was loaded.
+  const startPosition = last.current?.position ?? book?.progress?.position ?? null;
 
   let body: React.ReactNode;
   if (error) body = <p className={styles.message}>{error}</p>;
@@ -160,7 +175,11 @@ export default function BookPage() {
   else if (!token) body = <p className={styles.message}>Connecting to Google Drive…</p>;
   else if (book.mimeType === 'application/pdf')
     body = (
-      <PdfReader fileId={book.driveFileId} token={token} startPosition={startPosition} onLocation={onLocation} onMissing={onMissing} />
+      <PdfReader fileId={book.driveFileId} token={token} startPosition={startPosition}
+        onLocation={onLocation}
+        onMissing={onMissing}
+        onAuthError={onAuthError}
+      />
     );
   else if (!epubData) body = <p className={styles.message}>Downloading…</p>;
   else body = <EpubReader data={epubData} startPosition={startPosition} onLocation={onLocation} />;

@@ -57,8 +57,8 @@ test("only lists the caller's books", async () => {
 test('saves progress and keeps the newest write', async () => {
   await add(A, [pdf]);
   const [book] = await list(A);
-  const t1 = '2026-12-27T10:00:00.000Z';
-  const t2 = '2026-12-27T10:05:00.000Z';
+  const t1 = '2026-12-20T10:00:00.000Z';
+  const t2 = '2026-12-20T10:05:00.000Z';
   assert.deepEqual((await save(A, book.id, { position: '12', percent: 0.3, clientUpdatedAt: t2 })).json(), { accepted: true });
   assert.deepEqual((await save(A, book.id, { position: '3', percent: 0.05, clientUpdatedAt: t1 })).json(), { accepted: false });
   const [after] = await list(A);
@@ -103,4 +103,24 @@ test('delete removes progress too', async () => {
   assert.deepEqual((await app.inject({ method: 'DELETE', url: `/api/books/${book.id}`, headers: as(A) })).json(), { success: true });
   assert.equal(await db.bookProgress.count(), 0);
   assert.deepEqual(await list(A), []);
+});
+
+test('a clock running ahead cannot lock out other devices', async () => {
+  await add(A, [pdf]);
+  const [book] = await list(A);
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  assert.deepEqual((await save(A, book.id, { position: '80', percent: 0.5, clientUpdatedAt: tomorrow })).json(), { accepted: true });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual((await save(A, book.id, { position: '81', percent: 0.51, clientUpdatedAt: new Date().toISOString() })).json(), { accepted: true });
+  assert.equal((await list(A))[0].progress.position, '81');
+});
+
+test('finished stays set when later saves omit it', async () => {
+  await add(A, [pdf]);
+  const [book] = await list(A);
+  await save(A, book.id, { position: '10', percent: 0.2, clientUpdatedAt: '2026-12-20T10:00:00.000Z', finished: true });
+  await save(A, book.id, { position: '11', percent: 0.21, clientUpdatedAt: '2026-12-20T10:00:05.000Z' });
+  const [after] = await list(A);
+  assert.equal(after.progress.position, '11');
+  assert.equal(after.progress.finished, true);
 });
