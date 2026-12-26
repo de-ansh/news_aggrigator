@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import { Prisma } from '@prisma/client';
 import { prisma, disconnectPrisma } from './lib/prisma.js';
 import { startScheduler } from './scheduler.js';
+import { bookRoutes } from './books/routes.js';
 import { getStats, fetchAllFeeds } from './services/feed-service.js';
 
 const fastify = Fastify({ logger: true });
@@ -39,6 +40,9 @@ async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
 }
 
 fastify.get('/api/me', async (request) => ({ email: request.userEmail, isAdmin: request.isAdmin }));
+
+// Books (each user's own, from their Google Drive)
+await fastify.register(bookRoutes, { db: prisma });
 
 // Sources (admin only)
 fastify.get('/api/sources', { preHandler: requireAdmin }, async () => {
