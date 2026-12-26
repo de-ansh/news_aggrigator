@@ -60,6 +60,17 @@ export async function toggleArticleStar(id: number): Promise<void> {
   await fetch(`${API_BASE}/api/articles/${id}/star`, { method: 'POST' });
 }
 
+export interface Me {
+  email: string;
+  isAdmin: boolean;
+}
+
+export async function fetchMe(): Promise<Me> {
+  const res = await fetch(`${API_BASE}/api/me`);
+  if (!res.ok) throw new Error('Failed to fetch current user');
+  return res.json();
+}
+
 export async function fetchSources(): Promise<Source[]> {
   const res = await fetch(`${API_BASE}/api/sources`);
   if (!res.ok) throw new Error('Failed to fetch sources');

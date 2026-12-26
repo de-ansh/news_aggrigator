@@ -3,10 +3,12 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Source, fetchSources, addSource, deleteSource } from '@/lib/api';
+import { useMe } from '@/lib/useMe';
 import styles from './page.module.css';
 
 export default function SourcesPage() {
   const router = useRouter();
+  const me = useMe();
   const [sources, setSources] = useState<Source[]>([]);
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState('');
@@ -67,6 +69,10 @@ export default function SourcesPage() {
       </header>
 
       <main className={styles.main}>
+        {me && !me.isAdmin ? (
+          <p>Only the admin can manage sources.</p>
+        ) : (
+        <>
         <form className={styles.form} onSubmit={handleSubmit}>
           <input
             type="text"
@@ -127,6 +133,8 @@ export default function SourcesPage() {
           <p><strong>To fetch articles:</strong></p>
           <code>npm run fetch && npm run extract</code>
         </div>
+        </>
+        )}
       </main>
     </div>
   );

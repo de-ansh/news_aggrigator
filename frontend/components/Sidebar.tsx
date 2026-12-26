@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useMe } from '@/lib/useMe';
 import styles from './Sidebar.module.css';
 
 interface Source {
@@ -25,6 +26,7 @@ export default function Sidebar({
   onFilterChange,
   viewMode = 'default'
 }: SidebarProps) {
+  const me = useMe();
   const [isOpen, setIsOpen] = useState(true);
   const [isMobile, setIsMobile] = useState(false);
 
@@ -140,9 +142,11 @@ export default function Sidebar({
             <Link href="/grouped" className={styles.quickLink}>
               By Source
             </Link>
-            <Link href="/sources" className={styles.quickLink}>
-              Manage Sources
-            </Link>
+            {me?.isAdmin && (
+              <Link href="/sources" className={styles.quickLink}>
+                Manage Sources
+              </Link>
+            )}
           </nav>
         </div>
 
@@ -151,6 +155,11 @@ export default function Sidebar({
           <p className={styles.hint}>
             <kbd>j</kbd>/<kbd>k</kbd> navigate • <kbd>s</kbd> star
           </p>
+          {me && me.email !== 'local' && (
+            <p className={styles.hint}>
+              {me.email} • <a href="/oauth2/sign_out">Sign out</a>
+            </p>
+          )}
         </div>
       </aside>
     </>

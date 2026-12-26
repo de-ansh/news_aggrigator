@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import { Prisma } from '@prisma/client';
 import { prisma, disconnectPrisma } from './lib/prisma.js';
@@ -12,8 +12,36 @@ await fastify.register(cors, {
   methods: ['GET', 'POST', 'DELETE', 'PUT', 'PATCH'],
 });
 
-// Sources
-fastify.get('/api/sources', async () => {
+// In production, oauth2-proxy signs users in with Google and passes their email in X-Forwarded-Email; Caddy strips any copy
+// the browser sends, and only the proxy can reach this app. Without ADMIN_EMAIL (local dev) there is no login: everyone is admin.
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL?.toLowerCase();
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    userEmail: string;
+    isAdmin: boolean;
+  }
+}
+fastify.decorateRequest('userEmail', '');
+fastify.decorateRequest('isAdmin', false);
+
+fastify.addHook('onRequest', async (request, reply) => {
+  if (request.url === '/api/stats') return; // container healthcheck, which has no login
+  const header = request.headers['x-forwarded-email'];
+  const email = (typeof header === 'string' ? header.trim().toLowerCase() : '') || (ADMIN_EMAIL ? '' : 'local');
+  if (!email) return reply.status(401).send({ error: 'Not signed in' });
+  request.userEmail = email;
+  request.isAdmin = !ADMIN_EMAIL || email === ADMIN_EMAIL;
+});
+
+async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
+  if (!request.isAdmin) return reply.status(403).send({ error: 'Admins only' });
+}
+
+fastify.get('/api/me', async (request) => ({ email: request.userEmail, isAdmin: request.isAdmin }));
+
+// Sources (admin only)
+fastify.get('/api/sources', { preHandler: requireAdmin }, async () => {
   return prisma.source.findMany({
     orderBy: { createdAt: 'desc' },
   });
@@ -21,7 +49,7 @@ fastify.get('/api/sources', async () => {
 
 fastify.post<{
   Body: { type?: string; feed_url: string; title: string };
-}>('/api/sources', async (request, reply) => {
+}>('/api/sources', { preHandler: requireAdmin }, async (request, reply) => {
   const { type = 'rss', feed_url, title } = request.body;
 
   if (!feed_url || !title) {
@@ -37,7 +65,7 @@ fastify.post<{
   return { success: true };
 });
 
-fastify.delete<{ Params: { id: string } }>('/api/sources/:id', async (request) => {
+fastify.delete<{ Params: { id: string } }>('/api/sources/:id', { preHandler: requireAdmin }, async (request) => {
   await prisma.source.delete({
     where: { id: parseInt(request.params.id) },
   });
@@ -70,7 +98,7 @@ fastify.get<{
     include: {
       source: { select: { title: true } },
       content: { select: { leadImage: true, author: true, wordCount: true } },
-      state: { select: { isRead: true, isStarred: true } },
+      states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
     },
     orderBy: { publishedAt: 'desc' },
     take: parseInt(limit),
@@ -90,23 +118,25 @@ fastify.get<{
     lead_image: a.content?.leadImage ?? null,
     author: a.content?.author ?? null,
     word_count: a.content?.wordCount ?? null,
-    is_read: a.state?.isRead ? 1 : 0,
-    is_starred: a.state?.isStarred ? 1 : 0,
+    is_read: a.states[0]?.isRead ? 1 : 0,
+    is_starred: a.states[0]?.isStarred ? 1 : 0,
   }));
 });
 
-fastify.get('/api/articles/starred', async () => {
+fastify.get('/api/articles/starred', async (request) => {
   const articles = await prisma.article.findMany({
     where: {
-      state: { isStarred: true },
+      states: { some: { userEmail: request.userEmail, isStarred: true } },
     },
     include: {
       source: { select: { title: true } },
       content: { select: { leadImage: true, author: true, wordCount: true } },
-      state: { select: { isRead: true, isStarred: true } },
+      states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true, starredAt: true } },
     },
-    orderBy: { state: { starredAt: 'desc' } },
   });
+  // Prisma can't order by a field of a to-many relation, so sort newest-starred first here.
+  const starredAt = (a: (typeof articles)[number]) => a.states[0]?.starredAt?.getTime() ?? 0;
+  articles.sort((x, y) => starredAt(y) - starredAt(x));
 
   return articles.map((a) => ({
     id: a.id,
@@ -121,8 +151,8 @@ fastify.get('/api/articles/starred', async () => {
     lead_image: a.content?.leadImage ?? null,
     author: a.content?.author ?? null,
     word_count: a.content?.wordCount ?? null,
-    is_read: a.state?.isRead ? 1 : 0,
-    is_starred: a.state?.isStarred ? 1 : 0,
+    is_read: a.states[0]?.isRead ? 1 : 0,
+    is_starred: a.states[0]?.isStarred ? 1 : 0,
   }));
 });
 
@@ -132,7 +162,7 @@ fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, rep
     include: {
       source: { select: { title: true } },
       content: true,
-      state: true,
+      states: { where: { userEmail: request.userEmail } },
     },
   });
 
@@ -155,19 +185,21 @@ fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, rep
     lead_image: article.content?.leadImage ?? null,
     author: article.content?.author ?? null,
     word_count: article.content?.wordCount ?? null,
-    is_read: article.state?.isRead ? 1 : 0,
-    is_starred: article.state?.isStarred ? 1 : 0,
-    notes: article.state?.notes ?? null,
+    is_read: article.states[0]?.isRead ? 1 : 0,
+    is_starred: article.states[0]?.isStarred ? 1 : 0,
+    notes: article.states[0]?.notes ?? null,
   };
 });
 
 fastify.post<{ Params: { id: string } }>('/api/articles/:id/read', async (request) => {
   const articleId = parseInt(request.params.id);
 
+  const userEmail = request.userEmail;
+
   await prisma.userArticleState.upsert({
-    where: { articleId },
+    where: { articleId_userEmail: { articleId, userEmail } },
     update: { isRead: true, readAt: new Date() },
-    create: { articleId, isRead: true, readAt: new Date() },
+    create: { articleId, userEmail, isRead: true, readAt: new Date() },
   });
 
   return { success: true };
@@ -176,16 +208,18 @@ fastify.post<{ Params: { id: string } }>('/api/articles/:id/read', async (reques
 fastify.post<{ Params: { id: string } }>('/api/articles/:id/star', async (request) => {
   const articleId = parseInt(request.params.id);
 
+  const userEmail = request.userEmail;
+
   const current = await prisma.userArticleState.findUnique({
-    where: { articleId },
+    where: { articleId_userEmail: { articleId, userEmail } },
   });
 
   const newStarred = !current?.isStarred;
 
   await prisma.userArticleState.upsert({
-    where: { articleId },
+    where: { articleId_userEmail: { articleId, userEmail } },
     update: { isStarred: newStarred, starredAt: newStarred ? new Date() : null },
-    create: { articleId, isStarred: newStarred, starredAt: newStarred ? new Date() : null },
+    create: { articleId, userEmail, isStarred: newStarred, starredAt: newStarred ? new Date() : null },
   });
 
   return { success: true };
@@ -197,7 +231,7 @@ fastify.get('/api/stats', async () => {
 });
 
 // Check which sources are failing
-fastify.get('/api/sources/check', async () => {
+fastify.get('/api/sources/check', { preHandler: requireAdmin }, async () => {
   const result = await fetchAllFeeds(false);
   return {
     added: result.added,
@@ -207,14 +241,14 @@ fastify.get('/api/sources/check', async () => {
 });
 
 // Articles grouped by source
-fastify.get('/api/articles/grouped', async () => {
+fastify.get('/api/articles/grouped', async (request) => {
   const sources = await prisma.source.findMany({
     include: {
       articles: {
         where: { status: 'extracted' },
         include: {
           content: { select: { leadImage: true, author: true, wordCount: true } },
-          state: { select: { isRead: true, isStarred: true } },
+          states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
         },
         orderBy: { publishedAt: 'desc' },
         take: 10,
@@ -241,8 +275,8 @@ fastify.get('/api/articles/grouped', async () => {
         lead_image: a.content?.leadImage ?? null,
         author: a.content?.author ?? null,
         word_count: a.content?.wordCount ?? null,
-        is_read: a.state?.isRead ? 1 : 0,
-        is_starred: a.state?.isStarred ? 1 : 0,
+        is_read: a.states[0]?.isRead ? 1 : 0,
+        is_starred: a.states[0]?.isStarred ? 1 : 0,
       })),
     }));
 });
@@ -268,7 +302,7 @@ fastify.get<{
       where: { sourceId, status: 'extracted' },
       include: {
         content: { select: { leadImage: true, author: true, wordCount: true } },
-        state: { select: { isRead: true, isStarred: true } },
+        states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
       },
       orderBy: { publishedAt: 'desc' },
       take: parseInt(limit),
@@ -288,8 +322,8 @@ fastify.get<{
       lead_image: a.content?.leadImage ?? null,
       author: a.content?.author ?? null,
       word_count: a.content?.wordCount ?? null,
-      is_read: a.state?.isRead ? 1 : 0,
-      is_starred: a.state?.isStarred ? 1 : 0,
+      is_read: a.states[0]?.isRead ? 1 : 0,
+      is_starred: a.states[0]?.isStarred ? 1 : 0,
     })),
   };
 });

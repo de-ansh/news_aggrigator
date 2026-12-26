@@ -9,6 +9,8 @@ services:
     environment:
       FETCH_CRON: ${FETCH_CRON:-*/30 * * * *}
       EXTRACT_CRON: ${EXTRACT_CRON:-*/5 * * * *}
+      # Empty = no login (local dev). Set in production, where oauth2-proxy passes the signed-in email.
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
     volumes:
       # SQLite database lives on the host; the directory must be writable by uid 1000 (the container's node user).
       - ./backend/data:/app/backend/data
