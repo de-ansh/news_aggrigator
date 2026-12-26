@@ -184,3 +184,9 @@
   font-style: italic;
   background: var(--bg-alt);
 }
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

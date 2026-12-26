@@ -348,3 +348,9 @@
 .sidebar::-webkit-scrollbar-thumb:hover {
   background: var(--text-muted);
 }
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

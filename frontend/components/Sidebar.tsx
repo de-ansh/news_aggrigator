@@ -76,7 +76,7 @@ export default function Sidebar({
         <div className={styles.sidebarContent}>
           {/* Header */}
           <div className={styles.header}>
-            <h2>Clean Reader</h2>
+            <h2 className={styles.brand}><img src="/icon.svg" alt="" width={28} height={28} />Clean Reader</h2>
             {isMobile && (
               <button 
                 className={styles.closeButton}
