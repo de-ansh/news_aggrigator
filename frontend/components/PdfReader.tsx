@@ -1,0 +1,140 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { driveFileUrl } from '@/lib/google';
+import styles from './Reader.module.css';
+
+type Props = {
+  fileId: string;
+  token: string;
+  startPosition: string | null;
+  onLocation: (position: string, percent: number) => void;
+  onMissing: () => void;
+};
+
+const SPREAD_MIN_WIDTH = 1100;
+
+export default function PdfReader({ fileId, token, startPosition, onLocation, onMissing }: Props) {
+  const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
+  const [page, setPage] = useState(() => Math.max(1, Number(startPosition) || 1));
+  const [spread, setSpread] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const touchX = useRef<number | null>(null);
+
+  // Open the document from Drive. disableAutoFetch + range chunks: only the pages being read are downloaded.
+  useEffect(() => {
+    let cancelled = false;
+    let task: { destroy: () => Promise<void> } | null = null;
+    (async () => {
+      const pdfjs = await import('pdfjs-dist');
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+      try {
+        const loading = pdfjs.getDocument({
+          url: driveFileUrl(fileId),
+          httpHeaders: { Authorization: `Bearer ${token}` },
+          disableAutoFetch: true,
+          rangeChunkSize: 1 << 20,
+        });
+        task = loading;
+        const doc = await loading.promise;
+        if (cancelled) return;
+        setPdf(doc);
+        setPage((p) => Math.min(p, doc.numPages));
+      } catch (e) {
+        if (cancelled) return;
+        const status = (e as { status?: number }).status;
+        if (status === 403 || status === 404) onMissing();
+        else setError('Could not open this PDF.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+      task?.destroy();
+    };
+  }, [fileId, token, onMissing]);
+
+  useEffect(() => {
+    const check = () => setSpread(window.innerWidth >= SPREAD_MIN_WIDTH);
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
+
+  // Render the current page (and the next one in a two-page spread), fit to the stage.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!pdf || !stage) return;
+    let cancelled = false;
+    const pages = spread && page < pdf.numPages ? [page, page + 1] : [page];
+    (async () => {
+      const canvases: HTMLCanvasElement[] = [];
+      for (const n of pages) {
+        const p = await pdf.getPage(n);
+        const base = p.getViewport({ scale: 1 });
+        const fit = Math.min((stage.clientWidth / pages.length - 16) / base.width, (stage.clientHeight - 16) / base.height);
+        const dpr = window.devicePixelRatio || 1;
+        const viewport = p.getViewport({ scale: fit * dpr });
+        const canvas = document.createElement('canvas');
+        canvas.width = viewport.width;
+        canvas.height = viewport.height;
+        canvas.style.width = `${viewport.width / dpr}px`;
+        canvas.style.height = `${viewport.height / dpr}px`;
+        await p.render({ canvas, viewport }).promise;
+        canvases.push(canvas);
+      }
+      if (!cancelled) stage.replaceChildren(...canvases);
+    })().catch(() => !cancelled && setError('Could not render this page.'));
+    onLocation(String(page), page / pdf.numPages);
+    return () => {
+      cancelled = true;
+    };
+  }, [pdf, page, spread, onLocation]);
+
+  const step = spread ? 2 : 1;
+  const go = useCallback(
+    (delta: number) => setPage((p) => (pdf ? Math.min(pdf.numPages, Math.max(1, p + delta)) : p)),
+    [pdf],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') go(step);
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(-step);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [go, step]);
+
+  if (error) return <p className={styles.message}>{error}</p>;
+
+  return (
+    <div className={styles.reader}>
+      <div
+        ref={stageRef}
+        className={styles.stage}
+        onClick={(e) => {
+          const x = e.clientX / e.currentTarget.clientWidth;
+          if (x < 1 / 3) go(-step);
+          else if (x > 2 / 3) go(step);
+        }}
+        onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
+        onTouchEnd={(e) => {
+          if (touchX.current === null) return;
+          const dx = e.changedTouches[0].clientX - touchX.current;
+          if (Math.abs(dx) > 50) go(dx < 0 ? step : -step);
+          touchX.current = null;
+        }}
+      >
+        {!pdf && <p className={styles.message}>Opening…</p>}
+      </div>
+      {pdf && (
+        <div className={styles.footer}>
+          Page {page}
+          {spread && page < pdf.numPages ? `–${page + 1}` : ''} of {pdf.numPages} · {Math.round((page / pdf.numPages) * 100)}%
+        </div>
+      )}
+    </div>
+  );
+}
