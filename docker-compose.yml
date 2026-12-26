@@ -1,0 +1,23 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      FETCH_CRON: ${FETCH_CRON:-*/30 * * * *}
+      EXTRACT_CRON: ${EXTRACT_CRON:-*/5 * * * *}
+    volumes:
+      # SQLite database lives on the host; the directory must be writable by uid 1000 (the container's node user).
+      - ./backend/data:/app/backend/data
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "4001:4001"
+    depends_on:
+      backend:
+        condition: service_healthy
