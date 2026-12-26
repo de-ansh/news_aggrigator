@@ -55,7 +55,7 @@ An Apple Books-style shelf inside Clean Reader. Each user reads their own PDF an
 
 ## Left to the builder (calls made by Claude, correctable)
 - **Libraries:** `pdfjs-dist` for PDF and `epubjs` for EPUB. Both are mature and render client-side.
-- **Covers:** first page of the PDF, the EPUB's own cover, falling back to a title card. Generated in the browser and not stored on the server.
-- **"Finished":** at 98% or more, or marked by hand.
+- **Covers (revised while planning):** v1 uses title cards with a type badge and a progress bar. A real cover would mean downloading every book from Drive just to show the shelf. It can come later, cached in the browser.
+- **"Finished":** at 98% or more, or marked by hand with a "Mark as finished" button on the book page.
 - **Drive account:** the Drive prompt is hinted with the signed-in email (`login_hint`), so the usual case uses the same Google account.
 - **Missing file:** if a book's Drive file is gone or access was revoked, the reader shows a clear message with a "Remove from shelf" button.
