@@ -84,6 +84,7 @@ const ENGINEERING_BLOGS = [
   { title: 'ByteByteGo', feedUrl: 'https://blog.bytebytego.com/feed' },
   { title: 'Quastor', feedUrl: 'https://newsletter.quastor.org/feed' },
   { title: 'TLDR Newsletter', feedUrl: 'https://tldr.tech/rss' },
+  { title: 'The Daily Diff', feedUrl: 'https://tdd.cat/rss.xml' },
 ];
 
 async function seedSources() {

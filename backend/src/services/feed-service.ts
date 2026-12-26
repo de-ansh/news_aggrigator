@@ -76,6 +76,46 @@ function fixRelativeUrls(html: string, baseUrl: string): string {
   return doc.body.innerHTML;
 }
 
+type FeedEntry = { guid: string; title: string; url: string; publishedAt: string };
+
+// tdd.cat (The Daily Diff) feed items are whole daily editions; split each edition page into its stories.
+// Not the page's JSON-LD: that lists only the first 10 stories.
+// shortcut: depends on tdd.cat's <article data-title data-url> markup; if a fetch yields 0 stories, re-check the page.
+export function parseTddEdition(html: string, publishedAt: string): FeedEntry[] {
+  const doc = new JSDOM(html).window.document;
+  const stories = [...doc.querySelectorAll('article[data-url][data-title]')].map((el) => {
+    const url = el.getAttribute('data-url')!;
+    return { guid: url, title: el.getAttribute('data-title')!, url, publishedAt };
+  });
+  if (stories.length === 0) throw new Error('No stories found in edition page');
+  return stories;
+}
+
+async function feedEntries(source: { feedUrl: string; lastFetchedAt: Date | null }): Promise<FeedEntry[]> {
+  const feed = await parser.parseURL(source.feedUrl);
+  const entries: FeedEntry[] = [];
+  for (const item of feed.items) {
+    const guid = item.guid || item.link || item.id;
+    const url = item.link || item.url;
+    const publishedAt = item.pubDate || item.isoDate || new Date().toISOString();
+    if (!url || !guid) continue;
+    entries.push({ guid, title: item.title || 'Untitled', url, publishedAt });
+  }
+
+  if (new URL(source.feedUrl).hostname !== 'tdd.cat') return entries;
+
+  // After the first fetch, only re-read editions from the last few days instead of the whole ~40-edition feed.
+  const since = source.lastFetchedAt ? source.lastFetchedAt.getTime() - 3 * 24 * 60 * 60 * 1000 : 0;
+  const stories: FeedEntry[] = [];
+  for (const edition of entries) {
+    if (new Date(edition.publishedAt).getTime() < since) continue;
+    const res = await fetch(edition.url, { headers: FETCH_HEADERS });
+    if (!res.ok) throw new Error(`Edition ${edition.url}: HTTP ${res.status}`);
+    stories.push(...parseTddEdition(await res.text(), edition.publishedAt));
+  }
+  return stories;
+}
+
 export interface FetchResult {
   added: number;
   failed: number;
@@ -90,16 +130,7 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
 
   for (const source of sources) {
     try {
-      const feed = await parser.parseURL(source.feedUrl);
-
-      for (const item of feed.items) {
-        const guid = item.guid || item.link || item.id;
-        const title = item.title || 'Untitled';
-        const url = item.link || item.url;
-        const publishedAt = item.pubDate || item.isoDate || new Date().toISOString();
-
-        if (!url || !guid) continue;
-
+      for (const { guid, title, url, publishedAt } of await feedEntries(source)) {
         try {
           await prisma.article.create({
             data: {
