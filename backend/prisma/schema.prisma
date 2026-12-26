@@ -20,15 +20,15 @@ model Source {
 }
 
 model Article {
-  id           Int             @id @default(autoincrement())
-  sourceId     Int             @map("source_id")
-  guid         String?         @unique
+  id           Int                @id @default(autoincrement())
+  sourceId     Int                @map("source_id")
+  guid         String?            @unique
   title        String
-  canonicalUrl String          @map("canonical_url")
-  publishedAt  DateTime?       @map("published_at")
-  status       String          @default("pending")
-  createdAt    DateTime        @default(now()) @map("created_at")
-  source       Source          @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  canonicalUrl String             @map("canonical_url")
+  publishedAt  DateTime?          @map("published_at")
+  status       String             @default("pending")
+  createdAt    DateTime           @default(now()) @map("created_at")
+  source       Source             @relation(fields: [sourceId], references: [id], onDelete: Cascade)
   content      ArticleContent?
   states       UserArticleState[]
 
@@ -65,4 +65,31 @@ model UserArticleState {
 
   @@unique([articleId, userEmail])
   @@map("user_article_state")
+}
+
+model Book {
+  id          Int           @id @default(autoincrement())
+  userEmail   String        @map("user_email")
+  driveFileId String        @map("drive_file_id")
+  title       String
+  mimeType    String        @map("mime_type")
+  addedAt     DateTime      @default(now()) @map("added_at")
+  progress    BookProgress?
+
+  @@unique([userEmail, driveFileId])
+  @@index([userEmail])
+  @@map("books")
+}
+
+model BookProgress {
+  id        Int      @id @default(autoincrement())
+  bookId    Int      @unique @map("book_id")
+  position  String
+  percent   Float
+  finished  Boolean  @default(false)
+  // The client's time of the save (not @updatedAt), so the newest save wins across devices.
+  updatedAt DateTime @map("updated_at")
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@map("book_progress")
 }
