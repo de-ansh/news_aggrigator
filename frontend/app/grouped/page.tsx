@@ -110,7 +110,7 @@ export default function GroupedPage() {
     <div className={styles.container}>
       <header className={styles.header}>
         <div className={styles.headerContent}>
-          <h1>Clean Reader</h1>
+          <h1 className={styles.brand}><img src="/icon.svg" alt="" width={32} height={32} />Clean Reader</h1>
           <nav className={styles.nav}>
             <Link href="/"><button>All</button></Link>
             <Link href="/grouped"><button className={styles.active}>By Source</button></Link>
