@@ -1,3 +1,5 @@
+import type { PickedBook } from './google';
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
 export interface Article {
@@ -89,6 +91,50 @@ export async function addSource(title: string, feedUrl: string): Promise<void> {
 export async function deleteSource(id: number): Promise<void> {
   const res = await fetch(`${API_BASE}/api/sources/${id}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to delete source');
+}
+
+export interface Book {
+  id: number;
+  driveFileId: string;
+  title: string;
+  mimeType: string;
+  addedAt: string;
+  progress: { position: string; percent: number; finished: boolean; updatedAt: string } | null;
+}
+
+export async function fetchBooks(): Promise<Book[]> {
+  const res = await fetch(`${API_BASE}/api/books`);
+  if (!res.ok) throw new Error('Failed to fetch books');
+  return res.json();
+}
+
+export async function addBooks(books: PickedBook[]): Promise<{ added: number }> {
+  const res = await fetch(`${API_BASE}/api/books`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ books }),
+  });
+  if (!res.ok) throw new Error('Failed to add books');
+  return res.json();
+}
+
+export async function removeBook(id: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/books/${id}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error('Failed to remove book');
+}
+
+/** keepalive lets the save finish while the page is closing. */
+export async function saveProgress(
+  id: number,
+  p: { position: string; percent: number; finished?: boolean },
+  keepalive = false,
+): Promise<void> {
+  await fetch(`${API_BASE}/api/books/${id}/progress`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...p, percent: Math.min(1, Math.max(0, p.percent)), clientUpdatedAt: new Date().toISOString() }),
+    keepalive,
+  });
 }
 
 export interface GroupedSource {

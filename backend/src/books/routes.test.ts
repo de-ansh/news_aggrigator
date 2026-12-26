@@ -1,0 +1,126 @@
+import { after, before, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import Fastify, { FastifyInstance } from 'fastify';
+import { PrismaClient } from '@prisma/client';
+import { createTempDb } from '../test/temp-db.js';
+import { bookRoutes } from './routes.js';
+
+let db: PrismaClient;
+let cleanup: () => Promise<void>;
+let app: FastifyInstance;
+
+before(async () => {
+  ({ db, cleanup } = createTempDb());
+  app = Fastify();
+  // Stands in for the auth hook in server.ts, which sets userEmail from X-Forwarded-Email.
+  app.decorateRequest('userEmail', '');
+  app.addHook('onRequest', async (request) => {
+    request.userEmail = String(request.headers['x-user'] ?? '');
+  });
+  await app.register(bookRoutes, { db });
+  await app.ready();
+});
+
+after(async () => {
+  await app.close();
+  await cleanup();
+});
+
+beforeEach(async () => {
+  await db.book.deleteMany();
+});
+
+const A = 'a@example.test';
+const B = 'b@example.test';
+const pdf = { driveFileId: 'file-aaaaaaaaaa', title: 'Designing Data-Intensive Applications', mimeType: 'application/pdf' };
+const epub = { driveFileId: 'file-bbbbbbbbbb', title: 'The Pragmatic Programmer', mimeType: 'application/epub+zip' };
+
+const as = (user: string) => ({ 'x-user': user });
+const add = (user: string, books: unknown[]) => app.inject({ method: 'POST', url: '/api/books', headers: as(user), payload: { books } });
+const list = async (user: string) => (await app.inject({ method: 'GET', url: '/api/books', headers: as(user) })).json();
+const save = (user: string, id: number, body: Record<string, unknown>) =>
+  app.inject({ method: 'PUT', url: `/api/books/${id}/progress`, headers: as(user), payload: body });
+
+test('adds books and skips duplicates', async () => {
+  assert.deepEqual((await add(A, [pdf, epub])).json(), { added: 2 });
+  assert.deepEqual((await add(A, [pdf])).json(), { added: 0 });
+  const books = await list(A);
+  assert.equal(books.length, 2);
+  assert.ok(books.every((b: { progress: unknown }) => b.progress === null));
+});
+
+test("only lists the caller's books", async () => {
+  await add(A, [pdf]);
+  assert.deepEqual(await list(B), []);
+});
+
+test('saves progress and keeps the newest write', async () => {
+  await add(A, [pdf]);
+  const [book] = await list(A);
+  const t1 = '2026-12-20T10:00:00.000Z';
+  const t2 = '2026-12-20T10:05:00.000Z';
+  assert.deepEqual((await save(A, book.id, { position: '12', percent: 0.3, clientUpdatedAt: t2 })).json(), { accepted: true });
+  assert.deepEqual((await save(A, book.id, { position: '3', percent: 0.05, clientUpdatedAt: t1 })).json(), { accepted: false });
+  const [after] = await list(A);
+  assert.equal(after.progress.position, '12');
+  assert.equal(after.progress.percent, 0.3);
+  assert.equal(after.progress.updatedAt, t2);
+});
+
+test('marks finished at 98%', async () => {
+  await add(A, [pdf]);
+  const [book] = await list(A);
+  await save(A, book.id, { position: '400', percent: 0.985, clientUpdatedAt: new Date().toISOString() });
+  assert.equal((await list(A))[0].progress.finished, true);
+});
+
+test('other users get 404', async () => {
+  await add(A, [pdf]);
+  const [book] = await list(A);
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/books/${book.id}`, headers: as(B) })).statusCode, 404);
+  assert.equal((await save(B, book.id, { position: '1', percent: 0.1, clientUpdatedAt: new Date().toISOString() })).statusCode, 404);
+  const mine = await list(A);
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].progress, null);
+});
+
+test('rejects bad input', async () => {
+  assert.equal((await add(A, [{ ...pdf, mimeType: 'text/plain' }])).statusCode, 400);
+  assert.equal((await add(A, [{ ...pdf, title: '' }])).statusCode, 400);
+  assert.equal((await add(A, [{ ...pdf, driveFileId: '../x' }])).statusCode, 400);
+  assert.equal((await add(A, [])).statusCode, 400);
+  assert.equal(await db.book.count(), 0);
+  await add(A, [pdf]);
+  const [book] = await list(A);
+  assert.equal((await save(A, book.id, { position: '1', percent: 1.5, clientUpdatedAt: new Date().toISOString() })).statusCode, 400);
+  assert.equal((await save(A, book.id, { position: '1', percent: 0.5, clientUpdatedAt: 'yesterday' })).statusCode, 400);
+});
+
+test('delete removes progress too', async () => {
+  await add(A, [pdf]);
+  const [book] = await list(A);
+  await save(A, book.id, { position: '5', percent: 0.1, clientUpdatedAt: new Date().toISOString() });
+  assert.deepEqual((await app.inject({ method: 'DELETE', url: `/api/books/${book.id}`, headers: as(A) })).json(), { success: true });
+  assert.equal(await db.bookProgress.count(), 0);
+  assert.deepEqual(await list(A), []);
+});
+
+test('a clock running ahead cannot lock out other devices', async () => {
+  await add(A, [pdf]);
+  const [book] = await list(A);
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  assert.deepEqual((await save(A, book.id, { position: '80', percent: 0.5, clientUpdatedAt: tomorrow })).json(), { accepted: true });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual((await save(A, book.id, { position: '81', percent: 0.51, clientUpdatedAt: new Date().toISOString() })).json(), { accepted: true });
+  assert.equal((await list(A))[0].progress.position, '81');
+});
+
+test('finished stays set when later saves omit it', async () => {
+  await add(A, [pdf]);
+  const [book] = await list(A);
+  await save(A, book.id, { position: '10', percent: 0.2, clientUpdatedAt: '2026-12-20T10:00:00.000Z', finished: true });
+  await save(A, book.id, { position: '11', percent: 0.21, clientUpdatedAt: '2026-12-20T10:00:05.000Z' });
+  const [after] = await list(A);
+  assert.equal(after.progress.position, '11');
+  assert.equal(after.progress.finished, true);
+});
