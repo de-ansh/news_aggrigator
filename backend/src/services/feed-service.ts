@@ -91,7 +91,7 @@ export function parseTddEdition(html: string, publishedAt: string): FeedEntry[] 
   return stories;
 }
 
-async function feedEntries(source: { feedUrl: string; lastFetchedAt: Date | null }): Promise<FeedEntry[]> {
+async function feedEntries(source: { id: number; feedUrl: string }): Promise<FeedEntry[]> {
   const feed = await parser.parseURL(source.feedUrl);
   const entries: FeedEntry[] = [];
   for (const item of feed.items) {
@@ -104,12 +104,20 @@ async function feedEntries(source: { feedUrl: string; lastFetchedAt: Date | null
 
   if (new URL(source.feedUrl).hostname !== 'tdd.cat') return entries;
 
-  // After the first fetch, only re-read editions from the last few days instead of the whole ~40-edition feed.
-  const since = source.lastFetchedAt ? source.lastFetchedAt.getTime() - 3 * 24 * 60 * 60 * 1000 : 0;
+  // Re-read only editions from 3 days before the newest story already saved, not the whole ~180-edition feed.
+  // The cutoff comes from saved rows rather than lastFetchedAt, so an edition whose stories were never saved is retried.
+  const newest = await prisma.article.findFirst({
+    where: { sourceId: source.id },
+    orderBy: { publishedAt: 'desc' },
+    select: { publishedAt: true },
+  });
+  const since = newest?.publishedAt ? newest.publishedAt.getTime() - 3 * 24 * 60 * 60 * 1000 : 0;
   const stories: FeedEntry[] = [];
   for (const edition of entries) {
     if (new Date(edition.publishedAt).getTime() < since) continue;
-    const res = await fetch(edition.url, { headers: FETCH_HEADERS });
+    if (new URL(edition.url).hostname !== 'tdd.cat') throw new Error(`Edition link outside tdd.cat: ${edition.url}`);
+    // The signal also bounds reading the body, so one stalled page can't hold up the shared refresh.
+    const res = await fetch(edition.url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error(`Edition ${edition.url}: HTTP ${res.status}`);
     stories.push(...parseTddEdition(await res.text(), edition.publishedAt));
   }
@@ -143,8 +151,9 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
             },
           });
           added++;
-        } catch {
-          // Duplicate, skip
+        } catch (err) {
+          // Only a duplicate guid is expected; anything else fails this source so it is reported and retried next run.
+          if ((err as { code?: string }).code !== 'P2002') throw err;
         }
       }
 
