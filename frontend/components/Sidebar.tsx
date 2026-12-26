@@ -139,6 +139,9 @@ export default function Sidebar({
           {/* Quick Links */}
           <nav className={styles.quickLinks}>
             <h3>Pages</h3>
+            <Link href="/library" className={styles.quickLink}>
+              Library
+            </Link>
             <Link href="/grouped" className={styles.quickLink}>
               By Source
             </Link>
