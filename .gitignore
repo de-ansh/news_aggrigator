@@ -6,3 +6,4 @@ backend/dist/
 .env*.local
 .env
 auth.env
+*.tsbuildinfo
