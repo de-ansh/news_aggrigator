@@ -34,30 +34,30 @@ const ENGINEERING_BLOGS = [
   { title: 'PlanetScale Blog', feedUrl: 'https://planetscale.com/blog/rss.xml' },
   { title: 'Railway Blog', feedUrl: 'https://blog.railway.app/rss.xml' },
   { title: 'Fly.io Blog', feedUrl: 'https://fly.io/blog/feed.xml' },
-  { title: 'Render Blog', feedUrl: 'https://render.com/blog/rss.xml' },
+  { title: 'Render Blog', feedUrl: 'https://render.com/blog/feed.xml' },
   { title: 'Prisma Blog', feedUrl: 'https://www.prisma.io/blog/rss.xml' },
   { title: 'HashiCorp Blog', feedUrl: 'https://www.hashicorp.com/blog/feed.xml' },
-  { title: 'DigitalOcean Blog', feedUrl: 'https://www.digitalocean.com/blog/feed' },
+  { title: 'DigitalOcean Blog', feedUrl: 'https://www.digitalocean.com/rss/blog.atom' },
   { title: 'Twilio Blog', feedUrl: 'https://www.twilio.com/blog/feed' },
   
   // Data & ML
   { title: 'OpenAI Blog', feedUrl: 'https://openai.com/blog/rss.xml' },
   { title: 'Anthropic Blog', feedUrl: 'https://www.anthropic.com/rss.xml' },
   { title: 'Hugging Face Blog', feedUrl: 'https://huggingface.co/blog/feed.xml' },
-  { title: 'Databricks Blog', feedUrl: 'https://www.databricks.com/blog/feed' },
-  { title: 'Snowflake Blog', feedUrl: 'https://www.snowflake.com/blog/feed/' },
+  { title: 'Databricks Blog', feedUrl: 'https://www.databricks.com/feed' },
+  { title: 'Snowflake Blog', feedUrl: 'https://www.snowflake.com/feed/' },
   
   // Infrastructure
   { title: 'Docker Blog', feedUrl: 'https://www.docker.com/blog/feed/' },
   { title: 'Kubernetes Blog', feedUrl: 'https://kubernetes.io/feed.xml' },
   { title: 'CNCF Blog', feedUrl: 'https://www.cncf.io/blog/feed/' },
   { title: 'Grafana Blog', feedUrl: 'https://grafana.com/blog/index.xml' },
-  { title: 'Datadog Blog', feedUrl: 'https://www.datadoghq.com/blog/feed/' },
+  { title: 'Datadog Blog', feedUrl: 'https://www.datadoghq.com/blog/index.xml' },
   
   // Security
   { title: 'Okta Developer', feedUrl: 'https://developer.okta.com/feed.xml' },
   { title: 'Auth0 Blog', feedUrl: 'https://auth0.com/blog/rss.xml' },
-  { title: '1Password Blog', feedUrl: 'https://blog.1password.com/rss/' },
+  { title: '1Password Blog', feedUrl: 'https://1password.com/blog/index.xml' },
   
   // Communication
   { title: 'Discord Engineering', feedUrl: 'https://discord.com/blog/rss.xml' },
@@ -65,10 +65,10 @@ const ENGINEERING_BLOGS = [
   
   // Gaming & Entertainment
   { title: 'Riot Games Tech', feedUrl: 'https://technology.riotgames.com/feed' },
-  { title: 'Epic Games Tech', feedUrl: 'https://www.unrealengine.com/en-US/feed' },
+  { title: 'Epic Games Tech', feedUrl: 'https://www.unrealengine.com/rss?lang=en-US' },
   
   // Other Notable
-  { title: 'Figma Engineering', feedUrl: 'https://www.figma.com/blog/feed/' },
+  { title: 'Figma Engineering', feedUrl: 'https://www.figma.com/blog/feed/atom.xml' },
   { title: 'Notion Tech', feedUrl: 'https://www.notion.so/blog/topic/tech/rss' },
   { title: 'Canva Engineering', feedUrl: 'https://canvatechblog.com/feed' },
   { title: 'Atlassian Engineering', feedUrl: 'https://blog.developer.atlassian.com/feed/' },

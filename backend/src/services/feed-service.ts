@@ -178,7 +178,8 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
 export async function extractPendingArticles(limit = 20, delayMs = 300, logErrors = false): Promise<{ success: number; failed: number; errors: Array<{ title: string; error: string }> }> {
   const articles = await prisma.article.findMany({
     where: { status: 'pending' },
-    orderBy: { createdAt: 'asc' },
+    // Newest first: a large backlog (e.g. an archive import) must not hold today's articles back for days.
+    orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
     take: limit,
     include: { source: true },
   });

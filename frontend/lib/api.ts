@@ -128,13 +128,15 @@ export async function saveProgress(
   id: number,
   p: { position: string; percent: number; finished?: boolean },
   keepalive = false,
-): Promise<void> {
-  await fetch(`${API_BASE}/api/books/${id}/progress`, {
+): Promise<boolean> {
+  /** Whether the server stored it. A page-turn save that fails is simply replaced by the next one. */
+  const res = await fetch(`${API_BASE}/api/books/${id}/progress`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...p, percent: Math.min(1, Math.max(0, p.percent)), clientUpdatedAt: new Date().toISOString() }),
     keepalive,
-  });
+  }).catch(() => null);
+  return res?.ok ?? false;
 }
 
 export interface GroupedSource {

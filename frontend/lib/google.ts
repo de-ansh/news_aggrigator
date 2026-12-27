@@ -1,5 +1,6 @@
 'use client';
 
+import { isRateLimited } from './drive-errors';
 import { readStoredToken, tokenStillValid } from './token-cache';
 
 // Google Drive access happens only in the browser: a short-lived drive.file token from Google Identity Services,
@@ -22,6 +23,9 @@ declare global {
 
 export class DriveAuthError extends Error {}
 export class DriveMissingError extends Error {}
+export class DriveBusyError extends Error {}
+
+const BUSY = 'Google Drive is busy right now. Try again in a minute.';
 
 export type PickedBook = { driveFileId: string; title: string; mimeType: string };
 
@@ -117,7 +121,8 @@ export async function pickBooks(token: string): Promise<PickedBook[]> {
       .setOrigin(window.location.origin)
       .setCallback((data: { action: string; docs?: { id: string; name: string; mimeType: string }[] }) => {
         if (data.action === picker.Action.PICKED) {
-          resolve((data.docs ?? []).map((d) => ({ driveFileId: d.id, title: d.name, mimeType: d.mimeType })));
+          // The server accepts titles up to 500 characters; a longer Drive file name must not fail the whole pick.
+          resolve((data.docs ?? []).map((d) => ({ driveFileId: d.id, title: d.name.slice(0, 500), mimeType: d.mimeType })));
         } else if (data.action === picker.Action.CANCEL) {
           resolve([]);
         }
@@ -132,9 +137,24 @@ export function driveFileUrl(fileId: string): string {
 }
 
 /** Downloads a book from the user's Drive. 401 → DriveAuthError (token expired); 403/404 → DriveMissingError. */
+/**
+ * Why Drive refused a file, for callers that only got a status code (pdf.js): a 403 is either rate limiting or a file
+ * the app can no longer open, and only the response body tells which.
+ */
+export async function driveRefusal(fileId: string, token: string): Promise<'busy' | 'missing' | 'auth' | 'ok'> {
+  const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (res.ok) return 'ok';
+  if (res.status === 401) return 'auth';
+  if (res.status === 403 && isRateLimited(await res.text())) return 'busy';
+  return 'missing';
+}
+
 export async function downloadBook(fileId: string, token: string): Promise<Response> {
   const res = await fetch(driveFileUrl(fileId), { headers: { Authorization: `Bearer ${token}` } });
   if (res.status === 401) throw new DriveAuthError('Google Drive access expired');
+  if (res.status === 403 && isRateLimited(await res.text())) throw new DriveBusyError(BUSY);
   if (res.status === 403 || res.status === 404) throw new DriveMissingError('This book is no longer available in your Google Drive');
   if (!res.ok) throw new Error(`Google Drive returned ${res.status}`);
   return res;
