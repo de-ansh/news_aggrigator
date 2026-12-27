@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { driveRefusal } from '@/lib/google';
 import { openDrivePdf, openPdfBytes } from '@/lib/pdf';
@@ -8,10 +8,13 @@ import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
 import { ContentsEntry, flattenContents } from '@/lib/contents';
 import { Contents, Scrubber } from './Contents';
+import { Marks } from './Marks';
+import { useMarks } from '@/lib/useMarks';
 
 type Dest = string | unknown[];
 
 type Props = {
+  bookId: number;
   fileId: string;
   /** Read from Drive with this token, or, when the book is stored on this device, from `data`. */
   token: string | null;
@@ -27,7 +30,7 @@ const THEME_KEY = 'reader.epub.theme'; // one Light/Dark choice for EPUBs and PD
 const ZOOMS = [1, 1.25, 1.5, 2, 3];
 const KEEP_RENDERED = 6; // drawn pages kept for instant turns; each can take tens of MB
 
-export default function PdfReader({ fileId, token, data, startPosition, onLocation, onMissing, onAuthError }: Props) {
+export default function PdfReader({ bookId, fileId, token, data, startPosition, onLocation, onMissing, onAuthError }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => Math.max(1, Number(startPosition) || 1));
   const [spread, setSpread] = useState(false);
@@ -36,6 +39,8 @@ export default function PdfReader({ fileId, token, data, startPosition, onLocati
   const [zoomIndex, setZoomIndex] = useState(0);
   const zoom = ZOOMS[zoomIndex];
   const rendered = useRef(new Map<string, Promise<HTMLCanvasElement>>());
+  const { marks, add, setNote, remove, problem } = useMarks(bookId);
+  const [showMarks, setShowMarks] = useState(false);
   const [outline, setOutline] = useState<ContentsEntry<Dest>[]>([]);
   const [showContents, setShowContents] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -185,6 +190,15 @@ export default function PdfReader({ fileId, token, data, startPosition, onLocati
     return () => window.removeEventListener('keydown', onKey);
   }, [go, step]);
 
+  // PDF pages are drawn as images here (no text layer), so marks are page bookmarks, each with an optional note.
+  const onScreen = useMemo(() => (spread && pdf && page < pdf.numPages ? [page, page + 1] : [page]), [spread, pdf, page]);
+  const bookmarksHere = marks.filter((m) => m.kind === 'bookmark' && onScreen.includes(Number(m.position)));
+  const sortedMarks = useMemo(() => [...marks].sort((a, b) => Number(a.position) - Number(b.position)), [marks]);
+  const toggleBookmark = async () => {
+    if (bookmarksHere.length) for (const m of bookmarksHere) await remove(m.id);
+    else await add({ kind: 'bookmark', position: String(page), excerpt: `Page ${page}` });
+  };
+
   if (error) return <p className={styles.message}>{error}</p>;
 
   return (
@@ -233,6 +247,24 @@ export default function PdfReader({ fileId, token, data, startPosition, onLocati
           >
             {dark ? 'Light' : 'Dark'}
           </button>
+          <button onClick={toggleBookmark} aria-pressed={bookmarksHere.length > 0} aria-label="Bookmark this page">
+            🔖
+          </button>
+          <button onClick={() => setShowMarks(true)}>Notes</button>
+        </div>
+      )}
+      {showMarks && (
+        <Marks
+          marks={sortedMarks}
+          onGo={(m) => setPage(Math.min(pdf?.numPages ?? 1, Math.max(1, Number(m.position))))}
+          onSetNote={setNote}
+          onRemove={remove}
+          onClose={() => setShowMarks(false)}
+        />
+      )}
+      {problem && (
+        <div className={styles.toast} role="status">
+          {problem}
         </div>
       )}
       {showContents && (

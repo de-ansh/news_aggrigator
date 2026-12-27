@@ -1,13 +1,17 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import type { Book as EpubBook, Rendition } from 'epubjs';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Book as EpubBook, Contents as EpubContents, EpubCFI, Rendition } from 'epubjs';
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
 import { ContentsEntry, flattenContents } from '@/lib/contents';
 import { Contents, Scrubber } from './Contents';
+import { Marks } from './Marks';
+import { useMarks } from '@/lib/useMarks';
+import type { Mark } from '@/lib/api';
 
 type Props = {
+  bookId: number;
   data: ArrayBuffer;
   startPosition: string | null;
   onLocation: (position: string, percent: number) => void;
@@ -20,7 +24,17 @@ const THEMES = {
   dark: { body: { background: '#1a1a1a', color: '#e8e8e8' } },
 };
 
-export default function EpubReader({ data, startPosition, onLocation }: Props) {
+const HIGHLIGHT_STYLE = { fill: '#f5c400', 'fill-opacity': '0.35', 'mix-blend-mode': 'multiply' };
+
+export default function EpubReader({ bookId, data, startPosition, onLocation }: Props) {
+  const { marks, add, setNote, remove, problem } = useMarks(bookId);
+  const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
+  // The page on screen, as the CFIs where it starts and ends, and the chapter file it is in.
+  const [here, setHere] = useState<{ start: string; end: string; href: string } | null>(null);
+  const [selection, setSelection] = useState<{ cfiRange: string; text: string; contents: EpubContents } | null>(null);
+  const [ready, setReady] = useState(false);
+  const cfiRef = useRef<EpubCFI | null>(null);
+  const drawn = useRef(new Map<number, string>()); // highlight id -> CFI range drawn on the page
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
   const bookRef = useRef<EpubBook | null>(null);
@@ -55,7 +69,8 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
     let cancelled = false;
     let onKey: ((e: KeyboardEvent) => void) | null = null;
     (async () => {
-      const { default: ePub } = await import('epubjs');
+      const { default: ePub, EpubCFI } = await import('epubjs');
+      cfiRef.current = new EpubCFI();
       book = ePub(data);
       bookRef.current = book;
       book.loaded.navigation
@@ -76,9 +91,15 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
         const dx = e.changedTouches[0].clientX - swipeX;
         if (Math.abs(dx) > 50) turn(dx < 0 ? 'next' : 'prev');
       });
+      // Selecting text offers to highlight it.
+      rendition.on('selected', (cfiRange: string, contents: EpubContents) => {
+        const text = contents.window.getSelection()?.toString().replace(/\s+/g, ' ').trim();
+        if (text) setSelection({ cfiRange, text: text.slice(0, 2000), contents });
+      });
       rendition.on('click', (e: MouseEvent) => {
         if ((e.target as Element | null)?.closest?.('a')) return; // a link, not a page turn
         if (e.view?.getSelection()?.toString()) return; // the reader is selecting text
+        setSelection(null);
         // The iframe can be wider than the screen (one column per page), so measure from where it sits on screen.
         const frameLeft = (e.view?.frameElement as Element | null)?.getBoundingClientRect().left ?? 0;
         const r = host.getBoundingClientRect();
@@ -98,8 +119,9 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
           onLocationRef.current(current, pct);
         }
       };
-      rendition.on('relocated', (location: { start: { cfi: string } }) => {
+      rendition.on('relocated', (location: { start: { cfi: string; href: string }; end: { cfi: string } }) => {
         current = location.start.cfi;
+        setHere({ start: location.start.cfi, end: location.end.cfi, href: location.start.href });
         report();
       });
       onKey = (e: KeyboardEvent) => {
@@ -114,6 +136,7 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
       } catch {
         await rendition.display(); // a saved position from an older edition of the file: start at the beginning
       }
+      if (!cancelled) setReady(true);
       // Percentages need generated locations; that can take a few seconds on a long book, so it runs after first display.
       await book.locations.generate(1600);
       if (cancelled) return;
@@ -126,6 +149,8 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
       book?.destroy();
       renditionRef.current = null;
       bookRef.current = null;
+      drawn.current.clear();
+      setReady(false);
     };
   }, [data]);
 
@@ -138,6 +163,64 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
     renditionRef.current?.themes.select(theme);
     localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
+
+  // Draw saved highlights on the book, and take deleted ones off it.
+  useEffect(() => {
+    const rendition = renditionRef.current;
+    if (!ready || !rendition) return;
+    const highlights = new Map(marks.filter((m) => m.kind === 'highlight').map((m) => [m.id, m.position]));
+    for (const [id, cfi] of drawn.current)
+      if (!highlights.has(id)) {
+        rendition.annotations.remove(cfi, 'highlight');
+        drawn.current.delete(id);
+      }
+    for (const [id, cfi] of highlights)
+      if (!drawn.current.has(id)) {
+        try {
+          rendition.annotations.highlight(cfi, { id }, () => setShowMarks({ editId: null }), 'reader-highlight', HIGHLIGHT_STYLE);
+          drawn.current.set(id, cfi);
+        } catch {
+          // a highlight saved against another edition of the file: listed, not drawn
+        }
+      }
+  }, [marks, ready]);
+
+  const compare = useCallback((a: string, b: string) => {
+    try {
+      return cfiRef.current?.compare(a, b) ?? 0;
+    } catch {
+      return 0;
+    }
+  }, []);
+
+  const sortedMarks = useMemo(() => [...marks].sort((a, b) => compare(a.position, b.position)), [marks, compare]);
+  const bookmarksHere = useMemo(
+    () => (here ? marks.filter((m) => m.kind === 'bookmark' && compare(m.position, here.start) >= 0 && compare(m.position, here.end) <= 0) : []),
+    [marks, here, compare],
+  );
+
+  // The chapter a position is in, from the table of contents, to label a bookmark.
+  const chapterOf = (href: string) => {
+    const file = (h: string) => h.split('#')[0];
+    const match = toc.filter((e) => file(e.target) === file(href) || file(href).endsWith('/' + file(e.target)) || file(e.target).endsWith('/' + file(href)));
+    return match[0]?.label;
+  };
+
+  const toggleBookmark = async () => {
+    if (!here) return;
+    if (bookmarksHere.length) for (const m of bookmarksHere) await remove(m.id);
+    else await add({ kind: 'bookmark', position: here.start, excerpt: chapterOf(here.href) ?? (percent === null ? '' : `${Math.round(percent * 100)}%`) });
+  };
+
+  const highlightSelection = async (withNote: boolean) => {
+    if (!selection) return;
+    const created = await add({ kind: 'highlight', position: selection.cfiRange, excerpt: selection.text });
+    selection.contents.window.getSelection()?.removeAllRanges();
+    setSelection(null);
+    if (created && withNote) setShowMarks({ editId: created.id });
+  };
+
+  const goToMark = (m: Mark) => jump(m.position);
 
   if (error) return <p className={styles.message}>{error}</p>;
 
@@ -170,6 +253,10 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
         <button onClick={() => turn('next')} aria-label="Next page">
           →
         </button>
+        <button onClick={toggleBookmark} aria-pressed={bookmarksHere.length > 0} aria-label="Bookmark this page" disabled={!here}>
+          🔖
+        </button>
+        <button onClick={() => setShowMarks({ editId: null })}>Notes</button>
       </div>
       <div
         ref={hostRef}
@@ -198,6 +285,23 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
         </div>
       )}
       {showContents && <Contents entries={toc} onPick={jump} onClose={() => setShowContents(false)} />}
+      {selection && (
+        <div className={styles.selectionBar} role="toolbar" aria-label="Selected text">
+          <button onClick={() => highlightSelection(false)}>Highlight</button>
+          <button onClick={() => highlightSelection(true)}>Highlight + note</button>
+          <button onClick={() => setSelection(null)} aria-label="Cancel">
+            ✕
+          </button>
+        </div>
+      )}
+      {showMarks && (
+        <Marks marks={sortedMarks} editId={showMarks.editId} onGo={goToMark} onSetNote={setNote} onRemove={remove} onClose={() => setShowMarks(null)} />
+      )}
+      {problem && (
+        <div className={styles.toast} role="status">
+          {problem}
+        </div>
+      )}
     </div>
   );
 }

@@ -75,6 +75,7 @@ model Book {
   mimeType    String        @map("mime_type")
   addedAt     DateTime      @default(now()) @map("added_at")
   progress    BookProgress?
+  marks       BookMark[]
 
   @@unique([userEmail, driveFileId])
   @@index([userEmail])
@@ -92,4 +93,22 @@ model BookProgress {
   book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
 
   @@map("book_progress")
+}
+
+// Bookmarks and highlights (each may carry a note), kept with the book so they sync across devices.
+model BookMark {
+  id        Int      @id @default(autoincrement())
+  bookId    Int      @map("book_id")
+  kind      String // "bookmark" or "highlight"
+  // Where it is: an EPUB CFI (a CFI range for a highlight) or a PDF page number.
+  position  String
+  // The highlighted text, or the chapter or page a bookmark is in.
+  excerpt   String   @default("")
+  note      String   @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@index([bookId])
+  @@map("book_marks")
 }
