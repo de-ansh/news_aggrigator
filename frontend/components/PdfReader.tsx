@@ -6,6 +6,10 @@ import { driveRefusal } from '@/lib/google';
 import { openDrivePdf, openPdfBytes } from '@/lib/pdf';
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
+import { ContentsEntry, flattenContents } from '@/lib/contents';
+import { Contents, Scrubber } from './Contents';
+
+type Dest = string | unknown[];
 
 type Props = {
   fileId: string;
@@ -19,12 +23,21 @@ type Props = {
 };
 
 const SPREAD_MIN_WIDTH = 1100;
+const THEME_KEY = 'reader.epub.theme'; // one Light/Dark choice for EPUBs and PDFs
+const ZOOMS = [1, 1.25, 1.5, 2, 3];
+const KEEP_RENDERED = 6; // drawn pages kept for instant turns; each can take tens of MB
 
 export default function PdfReader({ fileId, token, data, startPosition, onLocation, onMissing, onAuthError }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => Math.max(1, Number(startPosition) || 1));
   const [spread, setSpread] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dark, setDark] = useState(false);
+  const [zoomIndex, setZoomIndex] = useState(0);
+  const zoom = ZOOMS[zoomIndex];
+  const rendered = useRef(new Map<string, Promise<HTMLCanvasElement>>());
+  const [outline, setOutline] = useState<ContentsEntry<Dest>[]>([]);
+  const [showContents, setShowContents] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const touchX = useRef<number | null>(null);
   // Saved only when the page actually changes. Re-reporting the same page (on open, or when a token renewal reloads
@@ -43,6 +56,10 @@ export default function PdfReader({ fileId, token, data, startPosition, onLocati
         if (cancelled) return;
         setPdf(doc);
         setPage((p) => Math.min(p, doc.numPages));
+        doc
+          .getOutline()
+          .then((items) => !cancelled && setOutline(flattenContents(items ?? [], (n) => n.title, (n) => n.items, (n) => n.dest as Dest | null)))
+          .catch(() => {});
       } catch (e) {
         if (cancelled) return;
         const status = (e as { status?: number }).status;
@@ -66,35 +83,66 @@ export default function PdfReader({ fileId, token, data, startPosition, onLocati
   }, [fileId, token, data, onMissing, onAuthError]);
 
   useEffect(() => {
+    const saved = localStorage.getItem(THEME_KEY);
+    setDark(saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }, []);
+
+  useEffect(() => {
     const check = () => setSpread(window.innerWidth >= SPREAD_MIN_WIDTH);
     check();
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
   }, []);
 
-  // Render the current page (and the next one in a two-page spread), fit to the stage.
+  useEffect(() => rendered.current.clear(), [pdf]);
+
+  // Draw page n fitted to the stage (perRow pages side by side), at the current zoom. Drawings are kept by size, so a
+  // page drawn ahead, or one just left, shows instantly.
+  const draw = useCallback(
+    (n: number, perRow: number): Promise<HTMLCanvasElement> => {
+      const stage = stageRef.current;
+      if (!pdf || !stage) return Promise.reject(new Error('not ready'));
+      const key = `${n}:${perRow}:${stage.clientWidth}x${stage.clientHeight}:${zoom}`;
+      const cache = rendered.current;
+      let canvas = cache.get(key);
+      if (canvas) cache.delete(key); // re-added below as the most recent
+      else
+        canvas = (async () => {
+          const p = await pdf.getPage(n);
+          const base = p.getViewport({ scale: 1 });
+          const fit = Math.min((stage.clientWidth / perRow - 16) / base.width, (stage.clientHeight - 16) / base.height);
+          const dpr = window.devicePixelRatio || 1;
+          const viewport = p.getViewport({ scale: fit * zoom * dpr });
+          const c = document.createElement('canvas');
+          c.width = viewport.width;
+          c.height = viewport.height;
+          c.style.width = `${viewport.width / dpr}px`;
+          c.style.height = `${viewport.height / dpr}px`;
+          await p.render({ canvas: c, viewport }).promise;
+          return c;
+        })();
+      cache.set(key, canvas);
+      canvas.catch(() => cache.get(key) === canvas && cache.delete(key));
+      while (cache.size > KEEP_RENDERED) cache.delete(cache.keys().next().value!);
+      return canvas;
+    },
+    [pdf, zoom],
+  );
+
+  // Render the current page (and the next one in a two-page spread), then draw the following view ahead of time.
   useEffect(() => {
     const stage = stageRef.current;
     if (!pdf || !stage) return;
     let cancelled = false;
-    const pages = spread && page < pdf.numPages ? [page, page + 1] : [page];
+    const view = (first: number) => (spread && first < pdf.numPages ? [first, first + 1] : [first]);
+    const pages = view(page);
     (async () => {
-      const canvases: HTMLCanvasElement[] = [];
-      for (const n of pages) {
-        const p = await pdf.getPage(n);
-        const base = p.getViewport({ scale: 1 });
-        const fit = Math.min((stage.clientWidth / pages.length - 16) / base.width, (stage.clientHeight - 16) / base.height);
-        const dpr = window.devicePixelRatio || 1;
-        const viewport = p.getViewport({ scale: fit * dpr });
-        const canvas = document.createElement('canvas');
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        canvas.style.width = `${viewport.width / dpr}px`;
-        canvas.style.height = `${viewport.height / dpr}px`;
-        await p.render({ canvas, viewport }).promise;
-        canvases.push(canvas);
-      }
-      if (!cancelled) stage.replaceChildren(...canvases);
+      const canvases = await Promise.all(pages.map((n) => draw(n, pages.length)));
+      if (cancelled) return;
+      stage.replaceChildren(...canvases);
+      if (zoom > 1) stage.scrollTo(0, 0);
+      const next = page + pages.length;
+      if (next <= pdf.numPages) for (const n of view(next)) draw(n, view(next).length).catch(() => {});
     })().catch((e) => {
       if (cancelled) return;
       if ((e as { status?: number }).status === 401) onAuthError(); // token expired while loading pages
@@ -107,11 +155,24 @@ export default function PdfReader({ fileId, token, data, startPosition, onLocati
     return () => {
       cancelled = true;
     };
-  }, [pdf, page, spread, onLocation, onAuthError]);
+  }, [pdf, page, spread, zoom, draw, onLocation, onAuthError]);
 
   const step = spread ? 2 : 1;
   const go = useCallback(
     (delta: number) => setPage((p) => (pdf ? Math.min(pdf.numPages, Math.max(1, p + delta)) : p)),
+    [pdf],
+  );
+
+  // An outline entry points at a named or explicit destination; only its page matters here.
+  const openDest = useCallback(
+    async (dest: Dest) => {
+      if (!pdf) return;
+      const explicit = typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
+      const ref = explicit?.[0];
+      if (ref == null) return;
+      const index = typeof ref === 'number' ? ref : await pdf.getPageIndex(ref as Parameters<PDFDocumentProxy['getPageIndex']>[0]);
+      setPage(index + 1);
+    },
     [pdf],
   );
 
@@ -130,15 +191,16 @@ export default function PdfReader({ fileId, token, data, startPosition, onLocati
     <div className={styles.reader}>
       <div
         ref={stageRef}
-        className={styles.stage}
+        className={`${styles.stage} ${dark ? styles.dark : ''} ${zoom > 1 ? styles.zoomed : ''}`}
         onClick={(e) => {
+          if (zoom > 1) return;
           const r = e.currentTarget.getBoundingClientRect();
           const side = tapSide((e.clientX - r.left) / r.width);
           if (side) go(side === 'next' ? step : -step);
         }}
         onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
         onTouchEnd={(e) => {
-          if (touchX.current === null) return;
+          if (touchX.current === null || zoom > 1) return;
           const dx = e.changedTouches[0].clientX - touchX.current;
           if (Math.abs(dx) > 50) go(dx < 0 ? step : -step);
           touchX.current = null;
@@ -147,10 +209,34 @@ export default function PdfReader({ fileId, token, data, startPosition, onLocati
         {!pdf && <p className={styles.message}>Opening…</p>}
       </div>
       {pdf && (
-        <div className={styles.footer}>
-          Page {page}
-          {spread && page < pdf.numPages ? `–${page + 1}` : ''} of {pdf.numPages} · {Math.round((page / pdf.numPages) * 100)}%
+        <div className={styles.footerBar}>
+          {outline.length > 0 && <button onClick={() => setShowContents(true)}>Contents</button>}
+          <Scrubber
+            value={page}
+            min={1}
+            max={pdf.numPages}
+            label="Page"
+            format={(v) => `Page ${v}${spread && v < pdf.numPages ? `–${v + 1}` : ''} of ${pdf.numPages}`}
+            onJump={setPage}
+          />
+          <button onClick={() => setZoomIndex((z) => Math.max(0, z - 1))} disabled={zoomIndex === 0} aria-label="Zoom out">
+            −
+          </button>
+          <button onClick={() => setZoomIndex((z) => Math.min(ZOOMS.length - 1, z + 1))} disabled={zoomIndex === ZOOMS.length - 1} aria-label="Zoom in">
+            +
+          </button>
+          <button
+            onClick={() => {
+              localStorage.setItem(THEME_KEY, dark ? 'light' : 'dark');
+              setDark(!dark);
+            }}
+          >
+            {dark ? 'Light' : 'Dark'}
+          </button>
         </div>
+      )}
+      {showContents && (
+        <Contents entries={outline} onPick={(d) => void openDest(d).catch(() => {})} onClose={() => setShowContents(false)} />
       )}
     </div>
   );

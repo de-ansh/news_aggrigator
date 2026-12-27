@@ -58,3 +58,146 @@
   text-align: center;
   padding: 2rem;
 }
+
+.footerBar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem 0.75rem calc(0.25rem + env(safe-area-inset-bottom));
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.footerBar > button,
+.contentsHeader button {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 0.25rem 0.6rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.scrubber {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.scrubber input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+  height: 28px; /* a comfortable touch target */
+}
+
+.scrubber span {
+  min-width: 7.5em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.contentsBackdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  z-index: 50;
+  user-select: none;
+}
+
+.contents {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(360px, 88vw);
+  background: var(--bg);
+  color: var(--text);
+  overflow-y: auto;
+  box-shadow: 2px 0 16px rgba(0, 0, 0, 0.2);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.contentsHeader {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.contentsHeader h2 {
+  font-size: 1rem;
+  margin: 0;
+}
+
+.contents ol {
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem 0;
+}
+
+.contents li button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 0.95rem;
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+}
+
+.contents li button:hover,
+.contents li button:focus-visible {
+  background: var(--bg-alt);
+}
+
+/* Night reading for PDFs: invert the page, then turn the hues back so photos and colours look roughly right. */
+.stage.dark {
+  background: #111;
+}
+
+.stage.dark canvas {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* Zoomed in: the page is larger than the screen and pans; margin auto keeps it centred when it fits. */
+.stage.zoomed {
+  overflow: auto;
+  align-items: flex-start;
+  justify-content: flex-start;
+  cursor: grab;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+
+.stage.zoomed canvas {
+  margin: auto;
+  flex-shrink: 0;
+}
+
+.footerBar > button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Phones: the slider gets a full row, the buttons sit under it. */
+@media (max-width: 600px) {
+  .footerBar {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 0.4rem;
+  }
+
+  .scrubber {
+    flex-basis: 100%;
+    order: -1;
+  }
+}
