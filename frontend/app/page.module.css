@@ -236,21 +236,16 @@
   }
 }
 
-@media (max-width: 600px) {
-  .articleList {
-    grid-template-columns: 1fr;
-    gap: 1rem;
-  }
+.ctaLink {
+  display: inline-block;
+  margin-top: 0.75rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-alt);
+  color: var(--text);
+}
 
-  .sourceArticles {
-    grid-template-columns: 1fr;
-  }
-
-  .main {
-    padding: 1rem;
-  }
-
-  .articleItem {
-    padding: 1rem;
-  }
+.ctaLink:hover {
+  border-color: var(--accent);
 }

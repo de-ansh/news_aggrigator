@@ -95,39 +95,46 @@ export default function Home() {
     return () => observer.disconnect();
   }, [hasMore, loadingMore, loadMore]);
 
+  const handleStar = async (id: number) => {
+    await toggleArticleStar(id);
+    setArticles(
+      articles.map(a => (a.id === id ? { ...a, is_starred: a.is_starred ? 0 : 1 } : a)),
+    );
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
+      const isTypingTarget = (target: EventTarget | null) => {
+        if (!target || !(target instanceof HTMLElement)) return false
+        const isEditable = target.getAttribute('contenteditable') === 'true'
+        return (
+          isEditable ||
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+          target.closest('[role="textbox"]') !== null
+        )
+      }
 
-      if (viewMode === 'bySource') return; // Disable keyboard nav in source view
+      if (isTypingTarget(e.target)) return
+      if (viewMode === 'bySource') return // Disable keyboard nav in source view
 
       if (e.key === 'j' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSelectedIndex(i => Math.min(i + 1, articles.length - 1));
+        e.preventDefault()
+        setSelectedIndex(i => Math.min(i + 1, articles.length - 1))
       } else if (e.key === 'k' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSelectedIndex(i => Math.max(i - 1, 0));
+        e.preventDefault()
+        setSelectedIndex(i => Math.max(i - 1, 0))
       } else if (e.key === 'Enter' && articles[selectedIndex]) {
-        e.preventDefault();
-        window.location.href = `/article/${articles[selectedIndex].id}`;
+        e.preventDefault()
+        window.location.href = `/article/${articles[selectedIndex].id}`
       } else if (e.key === 's' && articles[selectedIndex]) {
-        e.preventDefault();
-        handleStar(articles[selectedIndex].id);
+        e.preventDefault()
+        handleStar(articles[selectedIndex].id)
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [articles, selectedIndex, viewMode]);
-
-  const handleStar = async (id: number) => {
-    await toggleArticleStar(id);
-    setArticles(articles.map(a => 
-      a.id === id ? { ...a, is_starred: a.is_starred ? 0 : 1 } : a
-    ));
-  };
-
-
 
   return (
     <div className={styles.pageWrapper}>
@@ -160,18 +167,20 @@ export default function Home() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className={styles.searchInput}
-              autoFocus
             />
           </div>
         </header>
 
         <main className={styles.main}>
           {loading ? (
-            <div className={styles.loading}>Loading...</div>
+            <div className={styles.loading}>Loading…</div>
           ) : articles.length === 0 ? (
             <div className={styles.empty}>
               <p>No articles yet</p>
-              <p>Add some RSS feeds in Sources, then run the fetch and extract jobs.</p>
+              <p>Add RSS feeds in Sources, then run fetch and extract.</p>
+              <p>
+                <Link href="/sources" className={styles.ctaLink}>Go to Sources</Link>
+              </p>
             </div>
           ) : viewMode === 'bySource' ? (
             <div className={styles.articleList}>
