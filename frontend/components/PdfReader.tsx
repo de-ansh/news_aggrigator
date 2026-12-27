@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { driveRefusal } from '@/lib/google';
-import { openDrivePdf } from '@/lib/pdf';
+import { openDrivePdf, openPdfBytes } from '@/lib/pdf';
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
 
 type Props = {
   fileId: string;
-  token: string;
+  /** Read from Drive with this token, or, when the book is stored on this device, from `data`. */
+  token: string | null;
+  data: ArrayBuffer | null;
   startPosition: string | null;
   onLocation: (position: string, percent: number) => void;
   onMissing: () => void;
@@ -18,7 +20,7 @@ type Props = {
 
 const SPREAD_MIN_WIDTH = 1100;
 
-export default function PdfReader({ fileId, token, startPosition, onLocation, onMissing, onAuthError }: Props) {
+export default function PdfReader({ fileId, token, data, startPosition, onLocation, onMissing, onAuthError }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => Math.max(1, Number(startPosition) || 1));
   const [spread, setSpread] = useState(false);
@@ -35,7 +37,7 @@ export default function PdfReader({ fileId, token, startPosition, onLocation, on
     let task: { destroy: () => Promise<void> } | null = null;
     (async () => {
       try {
-        const loading = await openDrivePdf(fileId, token);
+        const loading = data ? await openPdfBytes(data) : await openDrivePdf(fileId, token ?? '');
         task = loading;
         const doc = await loading.promise;
         if (cancelled) return;
@@ -48,7 +50,7 @@ export default function PdfReader({ fileId, token, startPosition, onLocation, on
         else if (status === 404) onMissing();
         else if (status === 403) {
           // A 403 is either rate limiting or a file the app can no longer open; ask Drive which.
-          const why = await driveRefusal(fileId, token).catch(() => 'busy' as const);
+          const why = await driveRefusal(fileId, token ?? '').catch(() => 'busy' as const);
           if (cancelled) return;
           if (why === 'missing') onMissing();
           else if (why === 'auth') onAuthError();
@@ -61,7 +63,7 @@ export default function PdfReader({ fileId, token, startPosition, onLocation, on
       cancelled = true;
       task?.destroy();
     };
-  }, [fileId, token, onMissing, onAuthError]);
+  }, [fileId, token, data, onMissing, onAuthError]);
 
   useEffect(() => {
     const check = () => setSpread(window.innerWidth >= SPREAD_MIN_WIDTH);
