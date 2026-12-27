@@ -59,6 +59,8 @@
   padding: 2rem;
 }
 
+.chapterLeft { font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
+
 .footerBar {
   display: flex;
   align-items: center;
@@ -362,5 +364,3 @@
   font-weight: 600;
   box-shadow: inset 3px 0 0 var(--accent);
 }
-
-.chapterLeft { font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
