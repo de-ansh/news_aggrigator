@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { driveFileUrl } from '@/lib/google';
 import styles from './Reader.module.css';
+import { tapSide } from '@/lib/tap';
 
 type Props = {
   fileId: string;
@@ -127,9 +128,9 @@ export default function PdfReader({ fileId, token, startPosition, onLocation, on
         ref={stageRef}
         className={styles.stage}
         onClick={(e) => {
-          const x = e.clientX / e.currentTarget.clientWidth;
-          if (x < 1 / 3) go(-step);
-          else if (x > 2 / 3) go(step);
+          const r = e.currentTarget.getBoundingClientRect();
+          const side = tapSide((e.clientX - r.left) / r.width);
+          if (side) go(side === 'next' ? step : -step);
         }}
         onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
         onTouchEnd={(e) => {

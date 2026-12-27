@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Book as EpubBook, Rendition } from 'epubjs';
 import styles from './Reader.module.css';
+import { tapSide } from '@/lib/tap';
 
 type Props = {
   data: ArrayBuffer;
@@ -57,6 +58,24 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
       rendition.themes.register('dark', THEMES.dark);
       rendition.themes.select(themeRef.current); // saved theme and size apply from the first page
       rendition.themes.fontSize(`${fontSizeRef.current}%`);
+      rendition.themes.default({ body: { 'touch-action': 'manipulation' } }); // no double-tap zoom eating quick taps
+
+      // The book is drawn in an iframe, so taps and swipes on the text arrive as rendition events, not on the host div.
+      let swipeX = 0;
+      rendition.on('touchstart', (e: TouchEvent) => (swipeX = e.changedTouches[0].clientX));
+      rendition.on('touchend', (e: TouchEvent) => {
+        const dx = e.changedTouches[0].clientX - swipeX;
+        if (Math.abs(dx) > 50) turn(dx < 0 ? 'next' : 'prev');
+      });
+      rendition.on('click', (e: MouseEvent) => {
+        if ((e.target as Element | null)?.closest?.('a')) return; // a link, not a page turn
+        if (e.view?.getSelection()?.toString()) return; // the reader is selecting text
+        // The iframe can be wider than the screen (one column per page), so measure from where it sits on screen.
+        const frameLeft = (e.view?.frameElement as Element | null)?.getBoundingClientRect().left ?? 0;
+        const r = host.getBoundingClientRect();
+        const side = tapSide((frameLeft + e.clientX - r.left) / r.width);
+        if (side) turn(side);
+      });
 
       let locationsReady = false;
       let current: string | null = null;

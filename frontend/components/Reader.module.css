@@ -13,6 +13,7 @@
   gap: 8px;
   overflow: hidden;
   cursor: pointer;
+  touch-action: manipulation; /* phones: no double-tap zoom swallowing quick taps */
 }
 
 .stage canvas {
@@ -25,6 +26,7 @@
   width: 100%;
   max-width: 760px;
   margin: 0 auto;
+  touch-action: manipulation;
 }
 
 .footer {
