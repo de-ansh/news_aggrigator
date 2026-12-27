@@ -40,6 +40,11 @@ export default function PdfReader({ fileId, token, startPosition, onLocation, on
           httpHeaders: { Authorization: `Bearer ${token}` },
           disableAutoFetch: true,
           rangeChunkSize: 1 << 20,
+          // Without these, scanned books (JBIG2 page images) render as blank pages, and some fonts and CJK text go missing.
+          wasmUrl: '/pdfjs/wasm/',
+          standardFontDataUrl: '/pdfjs/standard_fonts/',
+          cMapUrl: '/pdfjs/cmaps/',
+          iccUrl: '/pdfjs/iccs/',
         });
         task = loading;
         const doc = await loading.promise;
