@@ -42,11 +42,25 @@ const save = (user: string, id: number, body: Record<string, unknown>) =>
   app.inject({ method: 'PUT', url: `/api/books/${id}/progress`, headers: as(user), payload: body });
 
 test('adds books and skips duplicates', async () => {
-  assert.deepEqual((await add(A, [pdf, epub])).json(), { added: 2 });
-  assert.deepEqual((await add(A, [pdf])).json(), { added: 0 });
+  assert.deepEqual((await add(A, [pdf, epub])).json(), { added: 2, skipped: [] });
+  assert.deepEqual((await add(A, [pdf])).json(), { added: 0, skipped: [pdf.title] });
   const books = await list(A);
   assert.equal(books.length, 2);
   assert.ok(books.every((b: { progress: unknown }) => b.progress === null));
+});
+
+test('skips a second copy of a book already on the shelf, even as a different Drive file with a slightly different name', async () => {
+  await add(A, [pdf]);
+  const copy = { ...pdf, driveFileId: 'file-cccccccccc', title: 'Designing Data-Intensive Applications (1).pdf' };
+  const sameBatch = [
+    { driveFileId: 'file-dddddddddd', title: 'Refactoring.pdf', mimeType: 'application/pdf' },
+    { driveFileId: 'file-eeeeeeeeee', title: 'Refactoring (1).pdf', mimeType: 'application/pdf' },
+  ];
+  assert.deepEqual((await add(A, [copy, ...sameBatch])).json(), { added: 1, skipped: [copy.title, 'Refactoring (1).pdf'] });
+  assert.equal((await list(A)).length, 2);
+  // Another user's shelf, and the EPUB of the same book, are not duplicates.
+  assert.equal((await add(B, [copy])).json().added, 1);
+  assert.equal((await add(A, [{ ...epub, title: pdf.title.replace('.pdf', '.epub') }])).json().added, 1);
 });
 
 test("only lists the caller's books", async () => {

@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { PrismaClient } from '@prisma/client';
 import { isFinished, isNewer } from './progress.js';
+import { sameBookKey } from './titles.js';
 
 // Books live in each user's Google Drive; this API stores only which files a user added and where they are in each.
 // Every query is scoped by request.userEmail, so another user's book id behaves exactly like a missing one.
@@ -74,17 +75,28 @@ export async function bookRoutes(fastify: FastifyInstance, opts: { db: PrismaCli
       },
     },
     async (request) => {
+      // A book already on the shelf is skipped: the same Drive file, or another copy of the same book in the same format.
+      const shelf = await db.book.findMany({ where: { userEmail: request.userEmail }, select: { title: true, mimeType: true } });
+      const onShelf = new Set(shelf.map((b) => sameBookKey(b.title, b.mimeType)));
       let added = 0;
+      const skipped: string[] = [];
       for (const book of request.body.books) {
+        const key = sameBookKey(book.title, book.mimeType);
+        if (onShelf.has(key)) {
+          skipped.push(book.title);
+          continue;
+        }
         try {
           await db.book.create({ data: { ...book, userEmail: request.userEmail } });
           added++;
+          onShelf.add(key);
         } catch (err) {
-          // Already on this user's shelf (SQLite has no createMany skipDuplicates).
+          // The same Drive file already on this user's shelf (SQLite has no createMany skipDuplicates).
           if ((err as { code?: string }).code !== 'P2002') throw err;
+          skipped.push(book.title);
         }
       }
-      return { added };
+      return { added, skipped };
     },
   );
 

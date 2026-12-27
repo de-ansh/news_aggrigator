@@ -9,16 +9,27 @@ const WIDTH = 320; // px; library cards are about 150 px wide, so this stays sha
 const key = (fileId: string) => `reader.cover.${fileId}`;
 const queue = limit(2); // a long shelf must not open 40 books at once
 
-/** Page 1 of a PDF: pdf.js range-loads only what that page needs. */
+const COVER_TIMEOUT = 60_000; // a cover that can't be drawn by then must not hold up the rest of the shelf
+// Most PDFs draw page 1 from 1-3 MB; a few need 50 MB (a huge cover image). Those keep their title card.
+const COVER_MAX_BYTES = 12 * 1024 * 1024;
+const NO_COVER = 'none';
+
+/** Page 1 of a PDF: only the byte ranges that page needs are downloaded. */
 async function drawPdfCover(fileId: string, token: string, canvas: HTMLCanvasElement): Promise<void> {
-  const task = await openDrivePdf(fileId, token);
+  let fail: (e: Error & { status?: number }) => void = () => {};
+  const failed = new Promise<never>((_, reject) => (fail = reject));
+  const timer = setTimeout(() => fail(new Error('cover timed out')), COVER_TIMEOUT);
+  // A failed range would leave pdf.js waiting for data forever; give up instead.
+  const task = await openDrivePdf(fileId, token, (status) => fail(Object.assign(new Error(`cover range failed: ${status}`), { status })), COVER_MAX_BYTES);
   try {
-    const page = await (await task.promise).getPage(1);
+    const doc = await Promise.race([task.promise, failed]);
+    const page = await Promise.race([doc.getPage(1), failed]);
     const viewport = page.getViewport({ scale: WIDTH / page.getViewport({ scale: 1 }).width });
     canvas.width = viewport.width;
     canvas.height = viewport.height;
-    await page.render({ canvas, viewport }).promise;
+    await Promise.race([page.render({ canvas, viewport }).promise, failed]);
   } finally {
+    clearTimeout(timer);
     task.destroy();
   }
 }
@@ -59,7 +70,7 @@ async function drawEpubCover(fileId: string, token: string, canvas: HTMLCanvasEl
  */
 export function bookCover(fileId: string, mimeType: string, token: string): Promise<string | null> {
   const saved = localStorage.getItem(key(fileId));
-  if (saved) return Promise.resolve(saved);
+  if (saved) return Promise.resolve(saved === NO_COVER ? null : saved);
   return queue(async () => {
     try {
       const canvas = document.createElement('canvas');
@@ -71,7 +82,9 @@ export function bookCover(fileId: string, mimeType: string, token: string): Prom
         // storage full: the cover still shows now, and is drawn again next visit
       }
       return url;
-    } catch {
+    } catch (e) {
+      // Too big to draw: remembered, so it isn't downloaded again on every visit. Other failures are retried next time.
+      if ((e as { status?: number }).status === 413) localStorage.setItem(key(fileId), NO_COVER);
       return null;
     }
   });
