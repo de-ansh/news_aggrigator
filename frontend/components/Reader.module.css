@@ -201,3 +201,113 @@
     order: -1;
   }
 }
+
+.controls button[aria-pressed='true'],
+.footerBar > button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.marksEmpty {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  padding: 1rem;
+}
+
+.marks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.marks li {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.markHighlight {
+  border-left: 4px solid #f5c400;
+}
+
+.markBookmark {
+  border-left: 4px solid var(--accent);
+}
+
+.markGo {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 0.95rem;
+  line-height: 1.4;
+  padding: 0;
+  cursor: pointer;
+}
+
+.markNote {
+  margin: 0.4rem 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+
+.marks textarea {
+  width: 100%;
+  margin-top: 0.5rem;
+  font: inherit;
+  font-size: 16px; /* iOS zooms into smaller inputs */
+  color: var(--text);
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.4rem;
+}
+
+.markActions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.markActions button,
+.selectionBar button {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 0.2rem 0.6rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+/* Shown over the book while text is selected. */
+.selectionBar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(4rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  z-index: 40;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(4rem + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  background: #333;
+  color: #fff;
+  font-size: 0.85rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 6px;
+  z-index: 60;
+}

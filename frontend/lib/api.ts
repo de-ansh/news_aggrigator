@@ -208,3 +208,31 @@ export function getReadingTime(wordCount: number | null): string {
   if (!wordCount) return '';
   return `${Math.ceil(wordCount / 200)} min read`;
 }
+
+export interface Mark {
+  id: number;
+  kind: 'bookmark' | 'highlight';
+  /** An EPUB CFI (a CFI range for a highlight) or a PDF page number. */
+  position: string;
+  /** The highlighted text, or the chapter or page a bookmark is in. */
+  excerpt: string;
+  note: string;
+  createdAt: string;
+}
+
+export type NewMark = Pick<Mark, 'kind' | 'position' | 'excerpt'> & { note?: string };
+
+async function marksCall<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}/api/books/${path}`, {
+    ...init,
+    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
+  });
+  if (!res.ok) throw new Error(`Marks request failed: ${res.status}`);
+  return res.json();
+}
+
+export const fetchMarks = (bookId: number) => marksCall<Mark[]>(`${bookId}/marks`);
+export const addMark = (bookId: number, mark: NewMark) => marksCall<Mark>(`${bookId}/marks`, { method: 'POST', body: JSON.stringify(mark) });
+export const updateMarkNote = (bookId: number, markId: number, note: string) =>
+  marksCall<Mark>(`${bookId}/marks/${markId}`, { method: 'PATCH', body: JSON.stringify({ note }) });
+export const deleteMark = (bookId: number, markId: number) => marksCall<{ success: boolean }>(`${bookId}/marks/${markId}`, { method: 'DELETE' });
