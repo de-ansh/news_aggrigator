@@ -30,18 +30,30 @@ export default function ArticlePage() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        router.push('/');
-      } else if (e.key === 's' && article) {
-        e.preventDefault();
-        handleStar();
+      const isTypingTarget = (target: EventTarget | null) => {
+        if (!target || !(target instanceof HTMLElement)) return false
+        const isEditable = target.getAttribute('contenteditable') === 'true'
+        return (
+          isEditable ||
+          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+          target.closest('[role="textbox"]') !== null
+        )
       }
-    };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [article, router]);
+      if (isTypingTarget(e.target)) return
+
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        router.push('/')
+      } else if (e.key === 's' && article) {
+        e.preventDefault()
+        handleStar()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [article, router])
 
   const handleStar = async () => {
     if (!article) return;
@@ -54,7 +66,16 @@ export default function ArticlePage() {
   }
 
   if (!article) {
-    return <div className={styles.loading}>Article not found</div>;
+    return (
+      <div className={styles.loading}>
+        <p>Article not found.</p>
+        <p>
+          <button className={styles.linkButton} onClick={() => router.push('/')}>
+            ← Back to list
+          </button>
+        </p>
+      </div>
+    )
   }
 
   return (
