@@ -24,3 +24,19 @@ test('continue reading shows at most three', () => {
   assert.deepEqual(shelves(books).continueReading.map((b) => b.id), [4, 3, 2]);
   assert.equal(shelves(books).reading.length, 4);
 });
+
+test('search finds books whose title contains every word typed, in any order and case', async () => {
+  const { searchBooks } = await import('./shelves.ts');
+  const books = [
+    { title: 'The Robert C Martin Clean Code Collection.epub' },
+    { title: 'Head_First_Design_Patterns_2nd_Edition.pdf' },
+    { title: 'Gang of Four.pdf' },
+  ];
+  const titles = (q: string) => searchBooks(books, q).map((b) => b.title);
+  assert.deepEqual(titles('clean code'), ['The Robert C Martin Clean Code Collection.epub']);
+  assert.deepEqual(titles('PATTERNS head'), ['Head_First_Design_Patterns_2nd_Edition.pdf']); // underscores count as spaces
+  assert.deepEqual(titles('  four  '), ['Gang of Four.pdf']);
+  assert.deepEqual(titles('pdf'), []); // the file extension is not part of the title
+  assert.deepEqual(titles('rust'), []);
+  assert.equal(searchBooks(books, '').length, 3);
+});
