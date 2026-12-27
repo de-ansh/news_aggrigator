@@ -9,6 +9,7 @@ import { DriveAuthError, DriveBusyError, DriveMissingError, clearDriveToken, dow
 import { renewDelay } from '@/lib/token-cache';
 import { debounce } from '@/lib/debounce';
 import { useMe } from '@/lib/useMe';
+import { readOfflineBook, removeOfflineBook, saveOfflineBook } from '@/lib/offline-books';
 import styles from './page.module.css';
 
 // Both readers touch window/canvas, so they load only in the browser.
@@ -25,6 +26,8 @@ export default function BookPage() {
   const [needsConnect, setNeedsConnect] = useState(false);
   const [missing, setMissing] = useState(false);
   const [epubData, setEpubData] = useState<ArrayBuffer | null>(null);
+  // The copy stored on this device: undefined while checking, null when there is none.
+  const [stored, setStored] = useState<ArrayBuffer | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [finishFailed, setFinishFailed] = useState(false);
   const [finished, setFinished] = useState(false);
@@ -45,6 +48,17 @@ export default function BookPage() {
       .catch(() => setError('Could not load this book.'));
   }, [id]);
 
+  const fileId = book?.driveFileId;
+  useEffect(() => {
+    if (!fileId) return;
+    readOfflineBook(fileId)
+      .catch(() => null)
+      .then((data) => {
+        setStored(data);
+        if (data && book?.mimeType === 'application/epub+zip') setEpubData(data);
+      });
+  }, [fileId, book?.mimeType]);
+
   const connect = useCallback(
     () => {
       if (!me) return;
@@ -59,8 +73,8 @@ export default function BookPage() {
   );
 
   useEffect(() => {
-    if (book && me && googleConfigured()) connect();
-  }, [book, me, connect]);
+    if (book && me && googleConfigured() && stored === null) connect();
+  }, [book, me, connect, stored]);
 
   // Drive tokens last about an hour, and the cached one may be older than this page; renew 5 minutes before it expires,
   // so a long PDF session keeps loading pages.
@@ -87,7 +101,10 @@ export default function BookPage() {
     let cancelled = false;
     downloadBook(book.driveFileId, tokenRef.current)
       .then((res) => res.arrayBuffer())
-      .then((buf) => !cancelled && setEpubData(buf))
+      .then((buf) => {
+        saveOfflineBook(book.driveFileId, buf).catch(() => {}); // next time it opens from this device
+        if (!cancelled) setEpubData(buf);
+      })
       .catch((e) => {
         if (cancelled) return;
         if (e instanceof DriveMissingError) setMissing(true);
@@ -102,6 +119,17 @@ export default function BookPage() {
       cancelled = true;
     };
   }, [book, hasToken, connect, downloadAttempt]);
+
+  // A PDF is read from Drive page by page; meanwhile the whole file is fetched once in the background and stored,
+  // so the next open is instant and works offline.
+  // shortcut: a very large scan is downloaded in full on first open, even on mobile data; add a size limit if that bites.
+  useEffect(() => {
+    if (!book || !hasToken || !tokenRef.current || stored !== null || book.mimeType !== 'application/pdf') return;
+    downloadBook(book.driveFileId, tokenRef.current)
+      .then((res) => res.arrayBuffer())
+      .then((buf) => saveOfflineBook(book.driveFileId, buf))
+      .catch(() => {}); // not stored this time; reading from Drive is unaffected
+  }, [book, hasToken, stored]);
 
   // Saves at most every 2 s while reading; the last position is flushed when leaving the page.
   const saver = useMemo(
@@ -145,6 +173,7 @@ export default function BookPage() {
 
   const removeFromShelf = async () => {
     await removeBook(id).catch(() => {});
+    if (book) await removeOfflineBook(book.driveFileId).catch(() => {});
     router.push('/library');
   };
 
@@ -156,6 +185,16 @@ export default function BookPage() {
   else if (book === undefined) body = <p className={styles.message}>Loading…</p>;
   else if (book === null) body = <p className={styles.message}>Book not found.</p>;
   else if (!googleConfigured()) body = <p className={styles.message}>Book library isn&apos;t set up yet.</p>;
+  else if (stored === undefined) body = <p className={styles.message}>Opening…</p>;
+  else if (stored && book.mimeType === 'application/pdf')
+    body = (
+      <PdfReader fileId={book.driveFileId} token={null} data={stored} startPosition={startPosition}
+        onLocation={onLocation}
+        onMissing={onMissing}
+        onAuthError={onAuthError}
+      />
+    );
+  else if (stored && epubData) body = <EpubReader data={epubData} startPosition={startPosition} onLocation={onLocation} />;
   else if (missing)
     body = (
       <div className={styles.message}>
@@ -177,7 +216,7 @@ export default function BookPage() {
   else if (!token) body = <p className={styles.message}>Connecting to Google Drive…</p>;
   else if (book.mimeType === 'application/pdf')
     body = (
-      <PdfReader fileId={book.driveFileId} token={token} startPosition={startPosition}
+      <PdfReader fileId={book.driveFileId} token={token} data={null} startPosition={startPosition}
         onLocation={onLocation}
         onMissing={onMissing}
         onAuthError={onAuthError}

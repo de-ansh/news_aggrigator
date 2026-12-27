@@ -1,4 +1,5 @@
 import type { PickedBook } from './google';
+import { ProgressBody, queueProgress, sendPending } from './pending-progress';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -129,14 +130,27 @@ export async function saveProgress(
   p: { position: string; percent: number; finished?: boolean },
   keepalive = false,
 ): Promise<boolean> {
-  /** Whether the server stored it. A page-turn save that fails is simply replaced by the next one. */
+  /** Whether the server has it. A save that can't get through (offline) is kept and sent when the app is back online. */
+  const body = { ...p, percent: Math.min(1, Math.max(0, p.percent)), clientUpdatedAt: new Date().toISOString() };
+  const result = await putProgress(id, body, keepalive);
+  if (result === 'retry') queueProgress(localStorage, id, body);
+  return result === 'ok';
+}
+
+async function putProgress(id: number, body: ProgressBody, keepalive = false): Promise<'ok' | 'rejected' | 'retry'> {
   const res = await fetch(`${API_BASE}/api/books/${id}/progress`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...p, percent: Math.min(1, Math.max(0, p.percent)), clientUpdatedAt: new Date().toISOString() }),
+    body: JSON.stringify(body),
     keepalive,
   }).catch(() => null);
-  return res?.ok ?? false;
+  if (!res || res.status >= 500) return 'retry';
+  return res.ok ? 'ok' : 'rejected'; // a 4xx (book removed, bad input) will never succeed: drop it
+}
+
+/** Send saves made while offline. Called on load and whenever the browser comes back online. */
+export function sendPendingProgress(): Promise<void> {
+  return sendPending(localStorage, async (id, body) => (await putProgress(id, body)) !== 'retry');
 }
 
 export interface GroupedSource {
