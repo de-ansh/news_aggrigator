@@ -7,7 +7,7 @@ import { openDrivePdf, openPdfBytes } from '@/lib/pdf';
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
 import { ContentsEntry, flattenContents } from '@/lib/contents';
-import { Contents, Scrubber } from './Contents';
+import { Contents, Scrubber, useContentsPanel } from './Contents';
 import { Marks } from './Marks';
 import { useMarks } from '@/lib/useMarks';
 
@@ -42,7 +42,9 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   const { marks, add, setNote, remove, problem } = useMarks(bookId);
   const [showMarks, setShowMarks] = useState(false);
   const [outline, setOutline] = useState<ContentsEntry<Dest>[]>([]);
-  const [showContents, setShowContents] = useState(false);
+  const panel = useContentsPanel();
+  const [outlinePages, setOutlinePages] = useState<(number | null)[]>([]);
+  const [stageSize, setStageSize] = useState('');
   const stageRef = useRef<HTMLDivElement>(null);
   const touchX = useRef<number | null>(null);
   // Saved only when the page actually changes. Re-reporting the same page (on open, or when a token renewal reloads
@@ -99,7 +101,9 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
     return () => window.removeEventListener('resize', check);
   }, []);
 
-  useEffect(() => rendered.current.clear(), [pdf]);
+  useEffect(() => {
+    rendered.current.clear();
+  }, [pdf]);
 
   // Draw page n fitted to the stage (perRow pages side by side), at the current zoom. Drawings are kept by size, so a
   // page drawn ahead, or one just left, shows instantly.
@@ -160,7 +164,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
     return () => {
       cancelled = true;
     };
-  }, [pdf, page, spread, zoom, draw, onLocation, onAuthError]);
+  }, [pdf, page, spread, zoom, draw, stageSize, onLocation, onAuthError]);
 
   const step = spread ? 2 : 1;
   const go = useCallback(
@@ -169,17 +173,40 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   );
 
   // An outline entry points at a named or explicit destination; only its page matters here.
-  const openDest = useCallback(
-    async (dest: Dest) => {
-      if (!pdf) return;
+  const pageOfDest = useCallback(
+    async (dest: Dest): Promise<number | null> => {
+      if (!pdf) return null;
       const explicit = typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
       const ref = explicit?.[0];
-      if (ref == null) return;
+      if (ref == null) return null;
       const index = typeof ref === 'number' ? ref : await pdf.getPageIndex(ref as Parameters<PDFDocumentProxy['getPageIndex']>[0]);
-      setPage(index + 1);
+      return index + 1;
     },
     [pdf],
   );
+  const openDest = useCallback(async (dest: Dest) => {
+    const p = await pageOfDest(dest);
+    if (p) setPage(p);
+  }, [pageOfDest]);
+
+  // Each outline entry's page, so the contents can mark the section being read.
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all(outline.map((e) => pageOfDest(e.target).catch(() => null))).then((pages) => !cancelled && setOutlinePages(pages));
+    return () => {
+      cancelled = true;
+    };
+  }, [outline, pageOfDest]);
+  const activeSection = outlinePages.reduce<number>((best, p, i) => (p !== null && p <= page && (best < 0 || p >= (outlinePages[best] ?? 0)) ? i : best), -1);
+
+  // Re-fit the page when the stage changes size (contents shown or hidden, window resized).
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const ro = new ResizeObserver(() => setStageSize(`${stage.clientWidth}x${stage.clientHeight}`));
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -202,74 +229,83 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   if (error) return <p className={styles.message}>{error}</p>;
 
   return (
-    <div className={styles.reader}>
-      <div
-        ref={stageRef}
-        className={`${styles.stage} ${dark ? styles.dark : ''} ${zoom > 1 ? styles.zoomed : ''}`}
-        onClick={(e) => {
-          if (zoom > 1) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          const side = tapSide((e.clientX - r.left) / r.width);
-          if (side) go(side === 'next' ? step : -step);
-        }}
-        onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
-        onTouchEnd={(e) => {
-          if (touchX.current === null || zoom > 1) return;
-          const dx = e.changedTouches[0].clientX - touchX.current;
-          if (Math.abs(dx) > 50) go(dx < 0 ? step : -step);
-          touchX.current = null;
-        }}
-      >
-        {!pdf && <p className={styles.message}>Opening…</p>}
-      </div>
-      {pdf && (
-        <div className={styles.footerBar}>
-          {outline.length > 0 && <button onClick={() => setShowContents(true)}>Contents</button>}
-          <Scrubber
-            value={page}
-            min={1}
-            max={pdf.numPages}
-            label="Page"
-            format={(v) => `Page ${v}${spread && v < pdf.numPages ? `–${v + 1}` : ''} of ${pdf.numPages}`}
-            onJump={setPage}
+    <div className={styles.layout}>
+      {panel.docked && outline.length > 0 && (
+        <Contents docked entries={outline} onPick={(d) => void openDest(d).catch(() => {})} onClose={panel.toggle} activeIndex={activeSection} />
+      )}
+      <div className={styles.reader}>
+        <div
+          ref={stageRef}
+          className={`${styles.stage} ${dark ? styles.dark : ''} ${zoom > 1 ? styles.zoomed : ''}`}
+          onClick={(e) => {
+            if (zoom > 1) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            const side = tapSide((e.clientX - r.left) / r.width);
+            if (side) go(side === 'next' ? step : -step);
+          }}
+          onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
+          onTouchEnd={(e) => {
+            if (touchX.current === null || zoom > 1) return;
+            const dx = e.changedTouches[0].clientX - touchX.current;
+            if (Math.abs(dx) > 50) go(dx < 0 ? step : -step);
+            touchX.current = null;
+          }}
+        >
+          {!pdf && <p className={styles.message}>Opening…</p>}
+        </div>
+        {pdf && (
+          <div className={styles.footerBar}>
+            {outline.length > 0 && (
+              <button onClick={panel.toggle} aria-pressed={panel.docked}>
+                Contents
+              </button>
+            )}
+            <Scrubber
+              value={page}
+              min={1}
+              max={pdf.numPages}
+              label="Page"
+              format={(v) => `Page ${v}${spread && v < pdf.numPages ? `–${v + 1}` : ''} of ${pdf.numPages}`}
+              onJump={setPage}
+            />
+            <button onClick={() => setZoomIndex((z) => Math.max(0, z - 1))} disabled={zoomIndex === 0} aria-label="Zoom out">
+              −
+            </button>
+            <button onClick={() => setZoomIndex((z) => Math.min(ZOOMS.length - 1, z + 1))} disabled={zoomIndex === ZOOMS.length - 1} aria-label="Zoom in">
+              +
+            </button>
+            <button
+              onClick={() => {
+                localStorage.setItem(THEME_KEY, dark ? 'light' : 'dark');
+                setDark(!dark);
+              }}
+            >
+              {dark ? 'Light' : 'Dark'}
+            </button>
+            <button onClick={toggleBookmark} aria-pressed={bookmarksHere.length > 0} aria-label="Bookmark this page">
+              🔖
+            </button>
+            <button onClick={() => setShowMarks(true)}>Notes</button>
+          </div>
+        )}
+        {showMarks && (
+          <Marks
+            marks={sortedMarks}
+            onGo={(m) => setPage(Math.min(pdf?.numPages ?? 1, Math.max(1, Number(m.position))))}
+            onSetNote={setNote}
+            onRemove={remove}
+            onClose={() => setShowMarks(false)}
           />
-          <button onClick={() => setZoomIndex((z) => Math.max(0, z - 1))} disabled={zoomIndex === 0} aria-label="Zoom out">
-            −
-          </button>
-          <button onClick={() => setZoomIndex((z) => Math.min(ZOOMS.length - 1, z + 1))} disabled={zoomIndex === ZOOMS.length - 1} aria-label="Zoom in">
-            +
-          </button>
-          <button
-            onClick={() => {
-              localStorage.setItem(THEME_KEY, dark ? 'light' : 'dark');
-              setDark(!dark);
-            }}
-          >
-            {dark ? 'Light' : 'Dark'}
-          </button>
-          <button onClick={toggleBookmark} aria-pressed={bookmarksHere.length > 0} aria-label="Bookmark this page">
-            🔖
-          </button>
-          <button onClick={() => setShowMarks(true)}>Notes</button>
-        </div>
-      )}
-      {showMarks && (
-        <Marks
-          marks={sortedMarks}
-          onGo={(m) => setPage(Math.min(pdf?.numPages ?? 1, Math.max(1, Number(m.position))))}
-          onSetNote={setNote}
-          onRemove={remove}
-          onClose={() => setShowMarks(false)}
-        />
-      )}
-      {problem && (
-        <div className={styles.toast} role="status">
-          {problem}
-        </div>
-      )}
-      {showContents && (
-        <Contents entries={outline} onPick={(d) => void openDest(d).catch(() => {})} onClose={() => setShowContents(false)} />
-      )}
+        )}
+        {problem && (
+          <div className={styles.toast} role="status">
+            {problem}
+          </div>
+        )}
+        {panel.overlay && (
+          <Contents entries={outline} onPick={(d) => void openDest(d).catch(() => {})} onClose={panel.closeOverlay} activeIndex={activeSection} />
+        )}
+      </div>
     </div>
   );
 }
