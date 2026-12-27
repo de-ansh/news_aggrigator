@@ -5,11 +5,14 @@ import { Article, fetchArticles, fetchStarredArticles, fetchGroupedArticles, Gro
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
 import Link from 'next/link';
+import { LIST_KEY } from '@/lib/reading';
 
 const PAGE_SIZE = 50;
 
 export default function Home() {
   const [articles, setArticles] = useState<Article[]>([]);
+  // The order an opened article's "Next article" follows.
+  useEffect(() => sessionStorage.setItem(LIST_KEY, JSON.stringify(articles.map((a) => a.id))), [articles]);
   const [groupedArticles, setGroupedArticles] = useState<GroupedSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);

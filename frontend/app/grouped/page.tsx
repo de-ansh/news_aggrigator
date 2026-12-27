@@ -11,6 +11,7 @@ import {
   getReadingTime 
 } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
+import { LIST_KEY } from '@/lib/reading';
 import styles from './page.module.css';
 
 const PAGE_SIZE = 20;
@@ -28,6 +29,8 @@ export default function GroupedPage() {
   const [loading, setLoading] = useState(true);
   const [expandedSources, setExpandedSources] = useState<Set<number>>(new Set());
   const [sourceStates, setSourceStates] = useState<Map<number, SourceState>>(new Map());
+  // The order an opened article's "Next article" follows: as shown, source by source.
+  useEffect(() => sessionStorage.setItem(LIST_KEY, JSON.stringify([...sourceStates.values()].flatMap((s) => s.articles.map((a) => a.id)))), [sourceStates]);
 
   useEffect(() => {
     loadGroups();
