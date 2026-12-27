@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Book, addBooks, fetchBooks, removeBook, saveProgress } from '@/lib/api';
-import { getDriveToken, googleConfigured, pickBooks, savedDriveToken } from '@/lib/google';
+import { disconnectDrive, driveLoginState, getDriveToken, googleConfigured, pickBooks, quietDriveToken, savedDriveToken } from '@/lib/google';
 import { bookCover } from '@/lib/covers';
 import { Kind, SortBy, arrange, progressLabel, searchBooks, shelves } from '@/lib/shelves';
 import { offlineBookIds } from '@/lib/offline-books';
@@ -173,6 +173,13 @@ export default function LibraryPage() {
   const [sort, setSort] = useState<SortBy>('read');
   const [kind, setKind] = useState<Kind>('all');
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
+  const [driveLogin, setDriveLogin] = useState<'connected' | 'not-connected' | 'not-available' | null>(null);
+  // A token without any popup, when the server keeps this user's Drive login: covers fill in on open.
+  useEffect(() => {
+    if (!me || !googleConfigured()) return;
+    quietDriveToken(me.email).then((t) => t && setConnected(true)).catch(() => {});
+    driveLoginState().then(setDriveLogin).catch(() => {});
+  }, [me]);
   useEffect(() => {
     try {
       const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
@@ -221,6 +228,7 @@ export default function LibraryPage() {
     try {
       const token = await getDriveToken(me.email);
       setConnected(true);
+      driveLoginState().then(setDriveLogin).catch(() => {});
       // On touchscreens (iPad) Google's picker selects only one file per tap, so reopen it until the user cancels.
       const oneAtATime = window.matchMedia('(pointer: coarse)').matches;
       for (;;) {
@@ -328,6 +336,21 @@ export default function LibraryPage() {
             <Shelf title="Finished" books={s.finished} {...card} />
             {books && books.length > 0 && shown.length === 0 && <p className={styles.empty}>No {kind.toUpperCase()} books on your shelf.</p>}
           </>
+        )}
+        {driveLogin === 'connected' && (
+          <p className={styles.driveLine}>
+            Google Drive stays connected on all your devices.{' '}
+            <button
+              onClick={async () => {
+                if (!confirm('Disconnect Google Drive? You will be asked to connect again to open books from Drive.')) return;
+                await disconnectDrive().catch(() => setError('Could not disconnect Google Drive.'));
+                setConnected(false);
+                setDriveLogin('not-connected');
+              }}
+            >
+              Disconnect
+            </button>
+          </p>
         )}
       </main>
     </div>
