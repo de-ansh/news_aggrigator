@@ -1,6 +1,6 @@
 'use client';
 
-import { tokenStillValid } from './token-cache';
+import { readStoredToken, tokenStillValid } from './token-cache';
 
 // Google Drive access happens only in the browser: a short-lived drive.file token from Google Identity Services,
 // the Google Picker to choose books, and downloads straight from the Drive API. The backend never sees a token or a book.
@@ -51,13 +51,17 @@ function loadScript(src: string): Promise<void> {
 }
 
 let cached: { token: string; expiresAt: number } | null = null;
+// Saved in the browser too, so a reload, a new tab or a phone reopening a discarded tab doesn't ask Google again.
+// Tied to the signed-in email and cleared on sign-out. shortcut: a drive.file token readable by page scripts for up to
+// an hour; move token handling to the server (refresh tokens) if the app ever runs third-party scripts.
+const STORE_KEY = 'reader.driveToken';
 
 /**
  * A drive.file access token for the signed-in user. Reused while it has more than a minute left.
- * interactive=false asks Google without forcing the consent screen; browsers may still block its popup outside a click,
- * so callers fall back to a "Connect Google Drive" button that calls this with interactive=true.
+ * Browsers may block Google's popup when this runs outside a click, so callers fall back to a "Connect Google Drive" button.
  */
-export async function getDriveToken(loginHint: string, interactive: boolean): Promise<string> {
+export async function getDriveToken(loginHint: string): Promise<string> {
+  if (!cached) cached = readStoredToken(localStorage.getItem(STORE_KEY), loginHint, Date.now());
   if (cached && tokenStillValid(cached.expiresAt, Date.now())) return cached.token;
   await loadScript('https://accounts.google.com/gsi/client');
   return new Promise((resolve, reject) => {
@@ -68,11 +72,13 @@ export async function getDriveToken(loginHint: string, interactive: boolean): Pr
       callback: (res: { access_token?: string; expires_in?: number; error?: string }) => {
         if (!res.access_token) return reject(new DriveAuthError(res.error || 'Google Drive access was not granted'));
         cached = { token: res.access_token, expiresAt: Date.now() + (res.expires_in ?? 3600) * 1000 };
+        localStorage.setItem(STORE_KEY, JSON.stringify({ email: loginHint, ...cached }));
         resolve(res.access_token);
       },
       error_callback: (err: { type?: string }) => reject(new DriveAuthError(err.type || 'Google Drive sign-in failed')),
     });
-    client.requestAccessToken({ prompt: interactive ? 'consent' : '' });
+    // '' shows Google's consent screen only when it is needed (first time, or access was withdrawn); 'consent' forced it every time.
+    client.requestAccessToken({ prompt: '' });
   });
 }
 
@@ -84,6 +90,7 @@ export function driveTokenExpiresAt(): number | null {
 /** Forget the cached token, e.g. after Drive answered 401. */
 export function clearDriveToken(): void {
   cached = null;
+  localStorage.removeItem(STORE_KEY);
 }
 
 /** Opens Google Picker on the user's Drive, limited to PDF and EPUB, with multi-select. Resolves [] on cancel. */
