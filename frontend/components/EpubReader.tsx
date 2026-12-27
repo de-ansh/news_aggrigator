@@ -5,7 +5,7 @@ import type { Book as EpubBook, Contents as EpubContents, EpubCFI, Rendition } f
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
 import { ContentsEntry, flattenContents } from '@/lib/contents';
-import { Contents, Scrubber } from './Contents';
+import { Contents, Scrubber, useContentsPanel } from './Contents';
 import { Marks } from './Marks';
 import { useMarks } from '@/lib/useMarks';
 import type { Mark } from '@/lib/api';
@@ -39,7 +39,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   const renditionRef = useRef<Rendition | null>(null);
   const bookRef = useRef<EpubBook | null>(null);
   const [toc, setToc] = useState<ContentsEntry<string>[]>([]);
-  const [showContents, setShowContents] = useState(false);
+  const panel = useContentsPanel();
   const [fontSize, setFontSize] = useState(100);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [percent, setPercent] = useState<number | null>(null);
@@ -49,6 +49,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   const startRef = useRef(startPosition);
   // Only a page turn by the reader is saved, never the position the book was opened at (see PdfReader).
   const navigated = useRef(false);
+  const jumpingTo = useRef<string | null>(null); // a contents/slider/mark jump not yet shown
   const fontSizeRef = useRef(fontSize);
   fontSizeRef.current = fontSize;
   const themeRef = useRef(theme);
@@ -68,6 +69,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
     let book: EpubBook | null = null;
     let cancelled = false;
     let onKey: ((e: KeyboardEvent) => void) | null = null;
+    let resizer: ResizeObserver | null = null;
     (async () => {
       const { default: ePub, EpubCFI } = await import('epubjs');
       cfiRef.current = new EpubCFI();
@@ -137,6 +139,17 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
         await rendition.display(); // a saved position from an older edition of the file: start at the beginning
       }
       if (!cancelled) setReady(true);
+      // Re-lay the pages when the book area changes width (contents shown or hidden, window resized).
+      let last = `${host.clientWidth}x${host.clientHeight}`;
+      resizer = new ResizeObserver(() => {
+        const size = `${host.clientWidth}x${host.clientHeight}`;
+        if (size === last || !host.clientWidth) return;
+        last = size;
+        rendition.resize(host.clientWidth, host.clientHeight);
+        // epubjs re-lays the pages at where it last was: a jump still on its way there would be undone.
+        if (jumpingTo.current) rendition.display(jumpingTo.current).catch(() => {});
+      });
+      resizer.observe(host);
       // Percentages need generated locations; that can take a few seconds on a long book, so it runs after first display.
       await book.locations.generate(1600);
       if (cancelled) return;
@@ -146,6 +159,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
     return () => {
       cancelled = true;
       if (onKey) window.removeEventListener('keyup', onKey);
+      resizer?.disconnect();
       book?.destroy();
       renditionRef.current = null;
       bookRef.current = null;
@@ -199,12 +213,13 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
     [marks, here, compare],
   );
 
-  // The chapter a position is in, from the table of contents, to label a bookmark.
-  const chapterOf = (href: string) => {
+  // The chapter a position is in, from the table of contents: marked in the contents, and the label of a bookmark.
+  const chapterIndex = (href: string) => {
     const file = (h: string) => h.split('#')[0];
-    const match = toc.filter((e) => file(e.target) === file(href) || file(href).endsWith('/' + file(e.target)) || file(e.target).endsWith('/' + file(href)));
-    return match[0]?.label;
+    return toc.findIndex((e) => file(e.target) === file(href) || file(href).endsWith('/' + file(e.target)) || file(e.target).endsWith('/' + file(href)));
   };
+  const chapterOf = (href: string) => toc[chapterIndex(href)]?.label;
+  const activeChapter = here ? chapterIndex(here.href) : -1;
 
   const toggleBookmark = async () => {
     if (!here) return;
@@ -227,7 +242,11 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   // A jump from the contents or the slider is the reader moving on, so it is saved like a page turn.
   function jump(target: string) {
     navigated.current = true;
-    renditionRef.current?.display(target).catch(() => {});
+    jumpingTo.current = target;
+    renditionRef.current
+      ?.display(target)
+      .catch(() => {})
+      .finally(() => jumpingTo.current === target && (jumpingTo.current = null));
   }
 
   function turn(direction: 'next' | 'prev') {
@@ -237,71 +256,78 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   }
 
   return (
-    <div className={styles.reader}>
-      <div className={styles.controls}>
-        {toc.length > 0 && <button onClick={() => setShowContents(true)}>Contents</button>}
-        <button onClick={() => setFontSize((s) => Math.max(80, s - 10))} aria-label="Smaller text">
-          A−
-        </button>
-        <button onClick={() => setFontSize((s) => Math.min(200, s + 10))} aria-label="Larger text">
-          A+
-        </button>
-        <button onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>{theme === 'dark' ? 'Light' : 'Dark'}</button>
-        <button onClick={() => turn('prev')} aria-label="Previous page">
-          ←
-        </button>
-        <button onClick={() => turn('next')} aria-label="Next page">
-          →
-        </button>
-        <button onClick={toggleBookmark} aria-pressed={bookmarksHere.length > 0} aria-label="Bookmark this page" disabled={!here}>
-          🔖
-        </button>
-        <button onClick={() => setShowMarks({ editId: null })}>Notes</button>
-      </div>
-      <div
-        ref={hostRef}
-        className={styles.epub}
-        onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
-        onTouchEnd={(e) => {
-          const dx = e.changedTouches[0].clientX - touchX.current;
-          if (Math.abs(dx) > 50) turn(dx < 0 ? 'next' : 'prev');
-        }}
-      />
-      {percent === null ? (
-        <div className={styles.footer}>Preparing…</div>
-      ) : (
-        <div className={styles.footerBar}>
-          <Scrubber
-            value={Math.round(percent * 1000)}
-            min={0}
-            max={1000}
-            label="Position in book"
-            format={(v) => `${Math.round(v / 10)}%`}
-            onJump={(v) => {
-              const cfi = bookRef.current?.locations.cfiFromPercentage(v / 1000);
-              if (cfi) jump(cfi);
-            }}
-          />
-        </div>
-      )}
-      {showContents && <Contents entries={toc} onPick={jump} onClose={() => setShowContents(false)} />}
-      {selection && (
-        <div className={styles.selectionBar} role="toolbar" aria-label="Selected text">
-          <button onClick={() => highlightSelection(false)}>Highlight</button>
-          <button onClick={() => highlightSelection(true)}>Highlight + note</button>
-          <button onClick={() => setSelection(null)} aria-label="Cancel">
-            ✕
+    <div className={styles.layout}>
+      {panel.docked && toc.length > 0 && <Contents docked entries={toc} onPick={jump} onClose={panel.toggle} activeIndex={activeChapter} />}
+      <div className={styles.reader}>
+        <div className={styles.controls}>
+          {toc.length > 0 && (
+            <button onClick={panel.toggle} aria-pressed={panel.docked}>
+              Contents
+            </button>
+          )}
+          <button onClick={() => setFontSize((s) => Math.max(80, s - 10))} aria-label="Smaller text">
+            A−
           </button>
+          <button onClick={() => setFontSize((s) => Math.min(200, s + 10))} aria-label="Larger text">
+            A+
+          </button>
+          <button onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>{theme === 'dark' ? 'Light' : 'Dark'}</button>
+          <button onClick={() => turn('prev')} aria-label="Previous page">
+            ←
+          </button>
+          <button onClick={() => turn('next')} aria-label="Next page">
+            →
+          </button>
+          <button onClick={toggleBookmark} aria-pressed={bookmarksHere.length > 0} aria-label="Bookmark this page" disabled={!here}>
+            🔖
+          </button>
+          <button onClick={() => setShowMarks({ editId: null })}>Notes</button>
         </div>
-      )}
-      {showMarks && (
-        <Marks marks={sortedMarks} editId={showMarks.editId} onGo={goToMark} onSetNote={setNote} onRemove={remove} onClose={() => setShowMarks(null)} />
-      )}
-      {problem && (
-        <div className={styles.toast} role="status">
-          {problem}
-        </div>
-      )}
+        <div
+          ref={hostRef}
+          className={styles.epub}
+          onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
+          onTouchEnd={(e) => {
+            const dx = e.changedTouches[0].clientX - touchX.current;
+            if (Math.abs(dx) > 50) turn(dx < 0 ? 'next' : 'prev');
+          }}
+        />
+        {percent === null ? (
+          <div className={styles.footer}>Preparing…</div>
+        ) : (
+          <div className={styles.footerBar}>
+            <Scrubber
+              value={Math.round(percent * 1000)}
+              min={0}
+              max={1000}
+              label="Position in book"
+              format={(v) => `${Math.round(v / 10)}%`}
+              onJump={(v) => {
+                const cfi = bookRef.current?.locations.cfiFromPercentage(v / 1000);
+                if (cfi) jump(cfi);
+              }}
+            />
+          </div>
+        )}
+        {panel.overlay && <Contents entries={toc} onPick={jump} onClose={panel.closeOverlay} activeIndex={activeChapter} />}
+        {selection && (
+          <div className={styles.selectionBar} role="toolbar" aria-label="Selected text">
+            <button onClick={() => highlightSelection(false)}>Highlight</button>
+            <button onClick={() => highlightSelection(true)}>Highlight + note</button>
+            <button onClick={() => setSelection(null)} aria-label="Cancel">
+              ✕
+            </button>
+          </div>
+        )}
+        {showMarks && (
+          <Marks marks={sortedMarks} editId={showMarks.editId} onGo={goToMark} onSetNote={setNote} onRemove={remove} onClose={() => setShowMarks(null)} />
+        )}
+        {problem && (
+          <div className={styles.toast} role="status">
+            {problem}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,16 +1,93 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ContentsEntry } from '@/lib/contents';
 import styles from './Reader.module.css';
 
-/** The book's chapter list as a panel; picking a chapter jumps there. */
-export function Contents<T>({ entries, onPick, onClose }: { entries: ContentsEntry<T>[]; onPick: (target: T) => void; onClose: () => void }) {
+const DOCK_KEY = 'reader.contentsDock';
+const WIDE = '(min-width: 1000px)';
+
+/**
+ * Where the contents show: on wide screens docked beside the book (open unless the reader hid it, remembered),
+ * on narrower ones as a panel over the book, opened by the Contents button.
+ */
+export function useContentsPanel() {
+  const [wide, setWide] = useState(false);
+  const [docked, setDocked] = useState(true);
+  const [overlay, setOverlay] = useState(false);
   useEffect(() => {
+    const mq = window.matchMedia(WIDE);
+    const update = () => setWide(mq.matches);
+    update();
+    setDocked(localStorage.getItem(DOCK_KEY) !== 'hidden');
+    mq.addEventListener('change', update);
+    return () => mq.removeEventListener('change', update);
+  }, []);
+  const toggle = useCallback(() => {
+    if (!wide) return setOverlay((o) => !o);
+    setDocked((d) => {
+      localStorage.setItem(DOCK_KEY, d ? 'hidden' : 'shown');
+      return !d;
+    });
+  }, [wide]);
+  const closeOverlay = useCallback(() => setOverlay(false), []);
+  return { docked: wide && docked, overlay: !wide && overlay, toggle, closeOverlay };
+}
+
+type ContentsProps<T> = {
+  entries: ContentsEntry<T>[];
+  onPick: (target: T) => void;
+  onClose: () => void;
+  /** Beside the book: stays open after a pick. Otherwise a panel over the book. */
+  docked?: boolean;
+  /** The entry the reader is in, marked and kept in view. */
+  activeIndex?: number;
+};
+
+/** The book's chapter list; picking a chapter jumps there. */
+export function Contents<T>({ entries, onPick, onClose, docked = false, activeIndex = -1 }: ContentsProps<T>) {
+  const activeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (docked) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, docked]);
+  // A block body: Chrome's scrollIntoView now returns a promise, and React would call it as the effect's cleanup.
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [activeIndex]);
+
+  const list = (
+    <ol>
+      {entries.map((e, i) => (
+        <li key={i}>
+          <button
+            ref={i === activeIndex ? activeRef : undefined}
+            aria-current={i === activeIndex ? 'true' : undefined}
+            style={{ paddingLeft: `${0.75 + e.depth}rem` }}
+            onClick={() => (onPick(e.target), docked || onClose())}
+          >
+            {e.label}
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+
+  if (docked)
+    return (
+      <nav className={styles.contentsDock} aria-label="Contents">
+        <div className={styles.contentsHeader}>
+          <h2>Contents</h2>
+          <button onClick={onClose} aria-label="Hide contents">
+            ✕
+          </button>
+        </div>
+        {list}
+      </nav>
+    );
+
   return (
     <div className={styles.contentsBackdrop} onClick={onClose}>
       <nav className={styles.contents} aria-label="Contents" onClick={(e) => e.stopPropagation()}>
@@ -20,15 +97,7 @@ export function Contents<T>({ entries, onPick, onClose }: { entries: ContentsEnt
             ✕
           </button>
         </div>
-        <ol>
-          {entries.map((e, i) => (
-            <li key={i}>
-              <button style={{ paddingLeft: `${0.75 + e.depth}rem` }} onClick={() => (onPick(e.target), onClose())}>
-                {e.label}
-              </button>
-            </li>
-          ))}
-        </ol>
+        {list}
       </nav>
     </div>
   );
