@@ -18,6 +18,7 @@ WORKDIR /app
 ENV NODE_ENV=production PORT=4001 HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /app/frontend/.next/standalone ./
 COPY --from=build --chown=node:node /app/frontend/.next/static ./frontend/.next/static
+COPY --from=build --chown=node:node /app/frontend/public ./frontend/public
 USER node
 EXPOSE 4001
 # The server's auto-deploy waits for this to turn healthy and rolls back if it doesn't.

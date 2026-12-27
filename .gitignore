@@ -8,3 +8,6 @@ backend/dist/
 auth.env
 *.tsbuildinfo
 .superpowers/
+
+# copied from pdfjs-dist at build time (scripts/copy-pdfjs-assets.mjs)
+frontend/public/pdfjs/
