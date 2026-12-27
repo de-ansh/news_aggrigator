@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { clearCovers } from '@/lib/covers';
 import { clearDriveToken } from '@/lib/google';
 import { useMe } from '@/lib/useMe';
 import styles from './Sidebar.module.css';
@@ -161,7 +162,7 @@ export default function Sidebar({
           </p>
           {me && me.email !== 'local' && (
             <p className={styles.hint}>
-              {me.email} • <a href="/oauth2/sign_out" onClick={clearDriveToken}>Sign out</a>
+              {me.email} • <a href="/oauth2/sign_out" onClick={() => (clearDriveToken(), clearCovers())}>Sign out</a>
             </p>
           )}
         </div>

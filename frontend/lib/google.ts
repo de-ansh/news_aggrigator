@@ -82,6 +82,12 @@ export async function getDriveToken(loginHint: string): Promise<string> {
   });
 }
 
+/** The Drive token this browser already holds for this user, without asking Google. null if there is none. */
+export function savedDriveToken(email: string): string | null {
+  if (!cached) cached = readStoredToken(localStorage.getItem(STORE_KEY), email, Date.now());
+  return cached && tokenStillValid(cached.expiresAt, Date.now()) ? cached.token : null;
+}
+
 /** When the cached token expires (ms since epoch), or null if there is none. */
 export function driveTokenExpiresAt(): number | null {
   return cached?.expiresAt ?? null;
