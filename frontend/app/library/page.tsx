@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Book, addBooks, fetchBooks, removeBook } from '@/lib/api';
 import { getDriveToken, googleConfigured, pickBooks, savedDriveToken } from '@/lib/google';
-import { pdfCover } from '@/lib/covers';
+import { bookCover } from '@/lib/covers';
 import { searchBooks, shelves } from '@/lib/shelves';
 import { useMe } from '@/lib/useMe';
 import styles from './page.module.css';
@@ -15,10 +15,10 @@ function BookCard({ book, email, connected, onRemove }: { book: Book; email?: st
   const [cover, setCover] = useState<string | null>(null);
   useEffect(() => {
     // Only with a Drive token this browser already has: opening the library must not pop up a Google sign-in.
-    const token = email && book.mimeType === 'application/pdf' ? savedDriveToken(email) : null;
+    const token = email ? savedDriveToken(email) : null;
     if (!token) return;
     let cancelled = false;
-    pdfCover(book.driveFileId, token).then((url) => !cancelled && setCover(url));
+    bookCover(book.driveFileId, book.mimeType, token).then((url) => !cancelled && setCover(url));
     return () => {
       cancelled = true;
     };
