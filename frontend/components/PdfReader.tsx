@@ -11,6 +11,8 @@ import { ContentsEntry, flattenContents } from '@/lib/contents';
 import { Contents, Scrubber, useContentsPanel } from './Contents';
 import { Marks } from './Marks';
 import { useMarks } from '@/lib/useMarks';
+import { findMatches, parsePdfMark, pdfMarkPosition, snippet } from '@/lib/text-search';
+import { BookSearch, type SearchRun } from './BookSearch';
 
 type Dest = string | unknown[];
 
@@ -42,9 +44,14 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   const [dark, setDark] = useState(false);
   const [zoomIndex, setZoomIndex] = useState(0);
   const zoom = ZOOMS[zoomIndex];
-  const rendered = useRef(new Map<string, Promise<HTMLCanvasElement>>());
+  const rendered = useRef(new Map<string, Promise<HTMLDivElement>>());
   const { marks, add, setNote, remove, problem } = useMarks(bookId);
-  const [showMarks, setShowMarks] = useState(false);
+  const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [found, setFound] = useState(''); // words from the last search picked, marked on the pages shown
+  const [picked, setPicked] = useState<{ page: number; start: number; end: number; text: string } | null>(null);
+  const [shown, setShown] = useState(0); // bumped each time new pages are put on the stage, so marks are drawn on them
+  const hadSelection = useRef(false);
   const [outline, setOutline] = useState<ContentsEntry<Dest>[]>([]);
   const panel = useContentsPanel();
   const [outlinePages, setOutlinePages] = useState<(number | null)[]>([]);
@@ -127,7 +134,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   // Draw page n fitted to the stage (perRow pages side by side), at the current zoom. Drawings are kept by size, so a
   // page drawn ahead, or one just left, shows instantly.
   const draw = useCallback(
-    (n: number, perRow: number): Promise<HTMLCanvasElement> => {
+    (n: number, perRow: number): Promise<HTMLDivElement> => {
       const stage = stageRef.current;
       if (!pdf || !stage) return Promise.reject(new Error('not ready'));
       const key = `${n}:${perRow}:${stage.clientWidth}x${stage.clientHeight}:${zoom}`;
@@ -140,14 +147,27 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
           const base = p.getViewport({ scale: 1 });
           const fit = Math.min((stage.clientWidth / perRow - 16) / base.width, (stage.clientHeight - 16) / base.height);
           const dpr = window.devicePixelRatio || 1;
-          const viewport = p.getViewport({ scale: fit * zoom * dpr });
+          const scale = fit * zoom;
+          const viewport = p.getViewport({ scale: scale * dpr });
           const c = document.createElement('canvas');
           c.width = viewport.width;
           c.height = viewport.height;
-          c.style.width = `${viewport.width / dpr}px`;
-          c.style.height = `${viewport.height / dpr}px`;
+          const box = document.createElement('div');
+          box.className = styles.pdfPage;
+          box.dataset.page = String(n);
+          box.style.width = c.style.width = `${viewport.width / dpr}px`;
+          box.style.height = c.style.height = `${viewport.height / dpr}px`;
+          const paint = document.createElement('div');
+          paint.className = styles.pageMarks;
+          // The page's text, invisible over the image, so it can be selected, copied and highlighted (scanned pages have none).
+          const layer = document.createElement('div');
+          layer.className = `textLayer ${styles.textLayer}`;
+          layer.style.setProperty('--total-scale-factor', String(scale));
+          box.append(c, paint, layer);
           await p.render({ canvas: c, viewport }).promise;
-          return c;
+          const { TextLayer } = await import('pdfjs-dist');
+          await new TextLayer({ textContentSource: p.streamTextContent(), container: layer, viewport: p.getViewport({ scale }) }).render().catch(() => {});
+          return box;
         })();
       cache.set(key, canvas);
       canvas.catch(() => cache.get(key) === canvas && cache.delete(key));
@@ -167,9 +187,10 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
     const pages = view(page);
     setTurning(true);
     (async () => {
-      const canvases = await Promise.all(pages.map((n) => draw(n, pages.length)));
+      const boxes = await Promise.all(pages.map((n) => draw(n, pages.length)));
       if (cancelled) return;
-      stage.replaceChildren(...canvases);
+      stage.replaceChildren(...boxes);
+      setShown((x) => x + 1);
       setTurning(false);
       if (zoom > 1) stage.scrollTo(0, 0);
       // Draw ahead (two views) and keep the one behind, so turning either way is instant.
@@ -255,6 +276,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return; // typing a search or a note
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') go(step);
       if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(-step);
     };
@@ -262,10 +284,81 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
     return () => window.removeEventListener('keydown', onKey);
   }, [go, step]);
 
-  // PDF pages are drawn as images here (no text layer), so marks are page bookmarks, each with an optional note.
+  // Marks: page bookmarks ("12") and highlights of a page's text ("12:40-95"), each with an optional note.
   const onScreen = useMemo(() => (spread && pdf && page < pdf.numPages ? [page, page + 1] : [page]), [spread, pdf, page]);
   const bookmarksHere = marks.filter((m) => m.kind === 'bookmark' && onScreen.includes(Number(m.position)));
-  const sortedMarks = useMemo(() => [...marks].sort((a, b) => Number(a.position) - Number(b.position)), [marks]);
+  const sortedMarks = useMemo(() => {
+    const at = (position: string) => {
+      const m = parsePdfMark(position);
+      return m ? m.page * 1e6 + (m.start ?? -1) : 0;
+    };
+    return [...marks].sort((a, b) => at(a.position) - at(b.position));
+  }, [marks]);
+
+  // Selected text on a page: where it starts and ends in that page's text, for a highlight.
+  useEffect(() => {
+    const onSelect = () => {
+      const sel = document.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount) return; // kept until the page is tapped, so the buttons can use it
+      const range = sel.getRangeAt(0);
+      const boxOf = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest<HTMLElement>(`.${styles.pdfPage}`);
+      const box = boxOf(range.startContainer);
+      const layer = box?.querySelector('.textLayer');
+      if (!box || !layer || box !== boxOf(range.endContainer) || !stageRef.current?.contains(box)) return setPicked(null);
+      const upTo = (node: Node, offset: number) => {
+        const r = document.createRange();
+        r.setStart(layer, 0);
+        r.setEnd(node, offset);
+        return r.toString().length;
+      };
+      const start = upTo(range.startContainer, range.startOffset);
+      const end = upTo(range.endContainer, range.endOffset);
+      const text = range.toString().replace(/\s+/g, ' ').trim();
+      setPicked(text && end > start ? { page: Number(box.dataset.page), start, end, text: text.slice(0, 2000) } : null);
+    };
+    document.addEventListener('selectionchange', onSelect);
+    return () => document.removeEventListener('selectionchange', onSelect);
+  }, []);
+  useEffect(() => setPicked(null), [page]);
+
+  const highlightPicked = async (withNote: boolean) => {
+    if (!picked) return;
+    const created = await add({ kind: 'highlight', position: pdfMarkPosition(picked.page, picked.start, picked.end), excerpt: picked.text });
+    document.getSelection()?.removeAllRanges();
+    setPicked(null);
+    if (created && withNote) setShowMarks({ editId: created.id });
+  };
+
+  // Draw highlights, and the words of the last search, over the pages on the stage.
+  useEffect(() => {
+    for (const box of Array.from(stageRef.current?.querySelectorAll<HTMLElement>(`.${styles.pdfPage}`) ?? [])) {
+      const n = Number(box.dataset.page);
+      const layer = box.querySelector('.textLayer');
+      const paint = box.querySelector(`.${styles.pageMarks}`);
+      if (!layer || !paint) continue;
+      const ranges: { start: number; end: number; cls: string }[] = [];
+      for (const m of marks) {
+        const at = m.kind === 'highlight' ? parsePdfMark(m.position) : null;
+        if (at?.page === n && at.start !== null && at.end !== null) ranges.push({ start: at.start, end: at.end, cls: styles.markHighlight });
+      }
+      if (found) for (const f of findMatches(layer.textContent ?? '', found)) ranges.push({ ...f, cls: styles.markFound });
+      paintRanges(box, layer, paint, ranges);
+    }
+  }, [marks, found, shown]);
+
+  // Search: page by page through the text, results as they come.
+  const runSearch = useCallback<SearchRun<number>>(
+    async (query, foundSome, progress, signal) => {
+      if (!pdf) return;
+      for (let n = 1; n <= pdf.numPages && !signal.aborted; n++) {
+        const content = await (await pdf.getPage(n)).getTextContent();
+        const text = content.items.map((i) => ('str' in i ? i.str + (i.hasEOL ? ' ' : '') : '')).join('');
+        foundSome(findMatches(text, query).map((m) => ({ label: `Page ${n}`, excerpt: snippet(text, m.start, m.end, 50), target: n })));
+        if (n % 10 === 0) progress(`Searching… page ${n} of ${pdf.numPages}`);
+      }
+    },
+    [pdf],
+  );
   const toggleBookmark = async () => {
     if (bookmarksHere.length) for (const m of bookmarksHere) await remove(m.id);
     else await add({ kind: 'bookmark', position: String(page), excerpt: `Page ${page}` });
@@ -282,7 +375,14 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
         <div
           ref={stageRef}
           className={`${styles.stage} ${dark ? styles.dark : ''} ${zoom > 1 ? styles.zoomed : ''} ${turning ? styles.turning : ''}`}
+          onPointerDownCapture={() => (hadSelection.current = !document.getSelection()?.isCollapsed)}
           onClick={(e) => {
+            // A click that ends selecting text, or one that clears a selection, neither turns the page nor shows the toolbar.
+            if (hadSelection.current || !document.getSelection()?.isCollapsed) {
+              hadSelection.current = false;
+              if (document.getSelection()?.isCollapsed) setPicked(null);
+              return;
+            }
             const r = e.currentTarget.getBoundingClientRect();
             const side = zoom > 1 ? null : tapSide((e.clientX - r.left) / r.width);
             if (side) return go(side === 'next' ? step : -step);
@@ -302,7 +402,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
               touch.current = null;
               shift(0, true);
               pinch.current = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-            } else if (e.touches.length === 1 && zoom === 1) {
+            } else if (e.touches.length === 1 && zoom === 1 && document.getSelection()?.isCollapsed !== false) {
               touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), dx: 0 };
             }
           }}
@@ -374,16 +474,55 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
             <button onClick={toggleBookmark} aria-pressed={bookmarksHere.length > 0} aria-label="Bookmark this page">
               🔖
             </button>
-            <button onClick={() => setShowMarks(true)}>Notes</button>
+            <button
+              onClick={() => {
+                setFound('');
+                setSearching(true);
+              }}
+              aria-label="Search in book"
+            >
+              Search
+            </button>
+            <button onClick={() => setShowMarks({ editId: null })}>Notes</button>
+          </div>
+        )}
+        {picked && (
+          <div className={styles.selectionBar} role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>
+            <button onClick={() => highlightPicked(false)}>Highlight</button>
+            <button onClick={() => highlightPicked(true)}>Highlight + note</button>
+            <button
+              onClick={() => {
+                document.getSelection()?.removeAllRanges();
+                setPicked(null);
+              }}
+              aria-label="Cancel"
+            >
+              ✕
+            </button>
           </div>
         )}
         {showMarks && (
           <Marks
             marks={sortedMarks}
-            onGo={(m) => setPage(Math.min(pdf?.numPages ?? 1, Math.max(1, Number(m.position))))}
+            editId={showMarks.editId}
+            onGo={(m) => setPage(Math.min(pdf?.numPages ?? 1, Math.max(1, parsePdfMark(m.position)?.page ?? 1)))}
             onSetNote={setNote}
             onRemove={remove}
-            onClose={() => setShowMarks(false)}
+            onClose={() => setShowMarks(null)}
+          />
+        )}
+        {searching && (
+          <BookSearch
+            run={runSearch}
+            onPick={(hit, query) => {
+              setFound(query);
+              setSearching(false);
+              setPage(hit.target);
+            }}
+            onClose={() => {
+              setFound('');
+              setSearching(false);
+            }}
           />
         )}
         {problem && (
@@ -397,4 +536,31 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
       </div>
     </div>
   );
+}
+
+/** Coloured boxes over the given character ranges of a page's text layer. */
+function paintRanges(box: HTMLElement, layer: Element, paint: Element, ranges: { start: number; end: number; cls: string }[]) {
+  paint.replaceChildren();
+  if (!ranges.length) return;
+  const nodes: [Text, number][] = [];
+  const walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  let pos = 0;
+  for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+    nodes.push([t, pos]);
+    pos += t.length;
+  }
+  const origin = box.getBoundingClientRect();
+  for (const { start, end, cls } of ranges)
+    for (const [t, at] of nodes) {
+      if (at + t.length <= start || at >= end) continue;
+      const r = document.createRange();
+      r.setStart(t, Math.max(0, start - at));
+      r.setEnd(t, Math.min(t.length, end - at));
+      for (const rect of Array.from(r.getClientRects())) {
+        const d = document.createElement('div');
+        d.className = cls;
+        d.style.cssText = `left:${rect.left - origin.left}px;top:${rect.top - origin.top}px;width:${rect.width}px;height:${rect.height}px`;
+        paint.append(d);
+      }
+    }
 }

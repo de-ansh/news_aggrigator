@@ -11,6 +11,8 @@ import { Contents, Scrubber, useContentsPanel } from './Contents';
 import { Marks } from './Marks';
 import { useMarks } from '@/lib/useMarks';
 import type { Mark } from '@/lib/api';
+import { findMatches, snippet } from '@/lib/text-search';
+import { BookSearch, type SearchRun } from './BookSearch';
 
 type Props = {
   bookId: number;
@@ -34,6 +36,8 @@ const HIGHLIGHT_STYLE = { fill: '#f5c400', 'fill-opacity': '0.35', 'mix-blend-mo
 export default function EpubReader({ bookId, data, startPosition, onLocation }: Props) {
   const { marks, add, setNote, remove, problem } = useMarks(bookId);
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const foundMark = useRef<string | null>(null); // the search result jumped to, marked until the next search
   // The page on screen, as the CFIs where it starts and ends, and the chapter file it is in.
   const [here, setHere] = useState<{ start: string; end: string; href: string } | null>(null);
   const [selection, setSelection] = useState<{ cfiRange: string; text: string; contents: EpubContents } | null>(null);
@@ -124,6 +128,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
         report();
       });
       onKey = (e: KeyboardEvent) => {
+        if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return; // typing a search or a note
         if (e.key === 'ArrowRight' || e.key === 'PageDown') turn('next');
         if (e.key === 'ArrowLeft' || e.key === 'PageUp') turn('prev');
       };
@@ -230,6 +235,49 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
 
   const goToMark = (m: Mark) => jump(m.position);
 
+  // Search: chapter by chapter, each loaded on its own (not shown), matched in its text.
+  const runSearch: SearchRun<string> = async (query, foundSome, progress, signal) => {
+    const book = bookRef.current;
+    if (!book) return;
+    const sections: { href: string; load: (l: unknown) => Promise<unknown>; unload: () => void; document: Document; cfiFromRange: (r: Range) => string }[] = [];
+    book.spine.each((s: (typeof sections)[number]) => sections.push(s));
+    for (const [i, section] of sections.entries()) {
+      if (signal.aborted) return;
+      await section.load(book.load.bind(book));
+      const nodes: [Text, number][] = [];
+      let text = '';
+      const walk = section.document.createTreeWalker(section.document.body ?? section.document, NodeFilter.SHOW_TEXT);
+      for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+        nodes.push([t, text.length]);
+        text += t.data;
+      }
+      // An offset in the chapter's text, as a point in the text node that holds it.
+      const point = (at: number) => {
+        let k = nodes.length - 1;
+        while (k > 0 && nodes[k][1] > at) k--;
+        return [nodes[k][0], Math.min(nodes[k][0].length, at - nodes[k][1])] as const;
+      };
+      const label = chapterOf(section.href) ?? `Part ${i + 1}`;
+      const hits = findMatches(text, query).flatMap((m) => {
+        try {
+          const range = section.document.createRange();
+          range.setStart(...point(m.start));
+          range.setEnd(...point(m.end));
+          return [{ label, excerpt: snippet(text, m.start, m.end, 50), target: section.cfiFromRange(range) }];
+        } catch {
+          return [];
+        }
+      });
+      section.unload();
+      foundSome(hits);
+      progress(`Searching… ${i + 1} of ${sections.length}`);
+    }
+  };
+  const clearFound = () => {
+    if (foundMark.current) renditionRef.current?.annotations.remove(foundMark.current, 'underline');
+    foundMark.current = null;
+  };
+
   if (error) return <p className={styles.message}>{error}</p>;
 
   // A jump from the contents or the slider is the reader moving on, so it is saved like a page turn.
@@ -272,6 +320,15 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
           <button onClick={toggleBookmark} aria-pressed={bookmarksHere.length > 0} aria-label="Bookmark this page" disabled={!here}>
             🔖
           </button>
+          <button
+            onClick={() => {
+              clearFound();
+              setSearching(true);
+            }}
+            aria-label="Search in book"
+          >
+            Search
+          </button>
           <button onClick={() => setShowMarks({ editId: null })}>Notes</button>
         </div>
         <div
@@ -311,6 +368,23 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
               ✕
             </button>
           </div>
+        )}
+        {searching && (
+          <BookSearch
+            run={runSearch}
+            onPick={(hit) => {
+              setSearching(false);
+              clearFound();
+              jump(hit.target);
+              try {
+                renditionRef.current?.annotations.underline(hit.target, {}, undefined, 'reader-found', { stroke: '#e07000', 'stroke-width': '2px' });
+                foundMark.current = hit.target;
+              } catch {
+                // not drawable: the jump alone shows the place
+              }
+            }}
+            onClose={() => setSearching(false)}
+          />
         )}
         {showMarks && (
           <Marks marks={sortedMarks} editId={showMarks.editId} onGo={goToMark} onSetNote={setNote} onRemove={remove} onClose={() => setShowMarks(null)} />
