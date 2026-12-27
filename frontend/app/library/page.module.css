@@ -35,6 +35,18 @@
 .main { max-width: 1000px; margin: 0 auto; padding: 1rem; }
 
 .empty { color: var(--text-muted); }
+
+.search {
+  width: 100%;
+  margin-bottom: 1.5rem;
+  padding: 0.65rem 0.9rem;
+  font-size: 1rem; /* 16px or more: phones don't zoom in when the box is tapped */
+  color: var(--text);
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.search:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .error { color: #c0392b; }
 
 .shelf { margin-bottom: 2rem; }

@@ -12,3 +12,14 @@ export function shelves<T extends Shelvable>(books: T[]): { continueReading: T[]
     notStarted: books.filter((b) => !b.progress),
   };
 }
+
+const words = (s: string) => s.toLowerCase().replace(/\.(pdf|epub)$/, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** Books whose title has every word of the query (any order, any case; underscores and dashes count as spaces). */
+export function searchBooks<T extends { title: string }>(books: T[], query: string): T[] {
+  const wanted = words(query);
+  return books.filter((b) => {
+    const have = words(b.title).join(' ');
+    return wanted.every((w) => have.includes(w));
+  });
+}

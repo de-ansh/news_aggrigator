@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Book, addBooks, fetchBooks, removeBook } from '@/lib/api';
 import { getDriveToken, googleConfigured, pickBooks, savedDriveToken } from '@/lib/google';
 import { pdfCover } from '@/lib/covers';
-import { shelves } from '@/lib/shelves';
+import { searchBooks, shelves } from '@/lib/shelves';
 import { useMe } from '@/lib/useMe';
 import styles from './page.module.css';
 
@@ -64,12 +64,30 @@ function Shelf({ title, books, email, connected, onRemove }: ShelfProps) {
   );
 }
 
+function SearchResults({ books, query, ...rest }: Omit<ShelfProps, 'title'> & { query: string }) {
+  if (books.length === 0) return <p className={styles.empty} role="status">No books match “{query}”.</p>;
+  return <Shelf title={`${books.length} ${books.length === 1 ? 'book' : 'books'} found`} books={books} {...rest} />;
+}
+
 export default function LibraryPage() {
   const me = useMe();
   const [books, setBooks] = useState<Book[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+
+  // "/" jumps to the search box from anywhere on the page, as on most sites with search.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || (e.target as HTMLElement).closest('input, textarea')) return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const load = useCallback(() => {
     fetchBooks()
@@ -133,10 +151,28 @@ export default function LibraryPage() {
         {books?.length === 0 && googleConfigured() && (
           <p className={styles.empty}>No books yet. Use “Add books” to pick PDFs or EPUBs from your Google Drive.</p>
         )}
-        <Shelf title="Continue reading" books={s.continueReading} email={me?.email} connected={connected} onRemove={handleRemove} />
-        <Shelf title="Reading" books={s.reading.slice(3)} email={me?.email} connected={connected} onRemove={handleRemove} />
-        <Shelf title="Not started" books={s.notStarted} email={me?.email} connected={connected} onRemove={handleRemove} />
-        <Shelf title="Finished" books={s.finished} email={me?.email} connected={connected} onRemove={handleRemove} />
+        {books && books.length > 0 && (
+          <input
+            ref={searchRef}
+            type="search"
+            className={styles.search}
+            placeholder="Search your books"
+            aria-label="Search your books by title"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+          />
+        )}
+        {query.trim() && books ? (
+          <SearchResults books={searchBooks(books, query)} query={query.trim()} email={me?.email} connected={connected} onRemove={handleRemove} />
+        ) : (
+          <>
+            <Shelf title="Continue reading" books={s.continueReading} email={me?.email} connected={connected} onRemove={handleRemove} />
+            <Shelf title="Reading" books={s.reading.slice(3)} email={me?.email} connected={connected} onRemove={handleRemove} />
+            <Shelf title="Not started" books={s.notStarted} email={me?.email} connected={connected} onRemove={handleRemove} />
+            <Shelf title="Finished" books={s.finished} email={me?.email} connected={connected} onRemove={handleRemove} />
+          </>
+        )}
       </main>
     </div>
   );
