@@ -136,6 +136,7 @@ export default function Home() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [articles, selectedIndex, viewMode]);
 
+  return (
     <div className={styles.pageWrapper}>
       <Sidebar 
         activeFilter={filter}
