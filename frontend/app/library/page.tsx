@@ -62,7 +62,7 @@ export default function LibraryPage() {
     setAdding(true);
     setError(null);
     try {
-      const token = await getDriveToken(me.email, true);
+      const token = await getDriveToken(me.email);
       // On touchscreens (iPad) Google's picker selects only one file per tap, so reopen it until the user cancels.
       const oneAtATime = window.matchMedia('(pointer: coarse)').matches;
       for (;;) {

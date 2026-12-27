@@ -45,9 +45,9 @@ export default function BookPage() {
   }, [id]);
 
   const connect = useCallback(
-    (interactive: boolean) => {
+    () => {
       if (!me) return;
-      getDriveToken(me.email, interactive)
+      getDriveToken(me.email)
         .then((t) => {
           setToken(t);
           setNeedsConnect(false);
@@ -58,7 +58,7 @@ export default function BookPage() {
   );
 
   useEffect(() => {
-    if (book && me && googleConfigured()) connect(false);
+    if (book && me && googleConfigured()) connect();
   }, [book, me, connect]);
 
   // Drive tokens last about an hour, and the cached one may be older than this page; renew 5 minutes before it expires,
@@ -68,14 +68,14 @@ export default function BookPage() {
     const expiresAt = driveTokenExpiresAt() ?? Date.now() + 60 * 60_000;
     const timer = setTimeout(() => {
       clearDriveToken();
-      connect(false);
+      connect();
     }, renewDelay(expiresAt, Date.now()));
     return () => clearTimeout(timer);
   }, [token, connect]);
 
   const onAuthError = useCallback(() => {
     clearDriveToken();
-    connect(false);
+    connect();
   }, [connect]);
 
   // EPUBs are read whole, so download once: a renewed token must not re-download (that would reopen the book at its
@@ -93,7 +93,7 @@ export default function BookPage() {
         else if (e instanceof DriveAuthError && !retriedAuth.current) {
           retriedAuth.current = true;
           clearDriveToken();
-          connect(false);
+          connect();
           setDownloadAttempt((n) => n + 1);
         } else setError('Could not download this book from Google Drive.');
       });
@@ -167,7 +167,7 @@ export default function BookPage() {
     body = (
       <div className={styles.message}>
         <p>Connect Google Drive to open this book.</p>
-        <button className={styles.action} onClick={() => connect(true)}>
+        <button className={styles.action} onClick={() => connect()}>
           Connect Google Drive
         </button>
       </div>

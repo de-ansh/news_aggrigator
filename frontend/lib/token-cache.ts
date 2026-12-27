@@ -7,3 +7,14 @@ export function tokenStillValid(expiresAt: number, now: number): boolean {
 export function renewDelay(expiresAt: number, now: number): number {
   return Math.max(0, expiresAt - now - 5 * 60_000);
 }
+
+/** A Drive token saved in the browser, if it belongs to this user and is still valid; null for anything else. */
+export function readStoredToken(raw: string | null, email: string, now: number): { token: string; expiresAt: number } | null {
+  try {
+    const v = JSON.parse(raw ?? 'null');
+    if (v?.email !== email || typeof v.token !== 'string' || typeof v.expiresAt !== 'number') return null;
+    return tokenStillValid(v.expiresAt, now) ? { token: v.token, expiresAt: v.expiresAt } : null;
+  } catch {
+    return null;
+  }
+}
