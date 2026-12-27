@@ -39,6 +39,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (req.method !== 'GET') return; // saves go straight to the server; the app queues them when offline
+  // Drive tokens and the sign-in callback (its address holds a one-time code) must never be stored or replayed.
+  if (url.pathname.startsWith('/api/drive/') || url.pathname.startsWith('/drive/')) return;
 
   if (url.pathname.startsWith('/_next/static/')) {
     event.respondWith(

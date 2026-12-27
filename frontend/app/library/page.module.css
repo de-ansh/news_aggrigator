@@ -229,3 +229,6 @@
   font-size: 0.85rem;
   font-weight: 600;
 }
+
+.driveLine { margin-top: 2rem; font-size: 0.8rem; color: var(--text-muted); }
+.driveLine button { background: none; border: none; color: var(--accent); font-size: inherit; cursor: pointer; padding: 0; text-decoration: underline; }

@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { Book, fetchBooks, removeBook, saveProgress } from '@/lib/api';
-import { DriveAuthError, DriveBusyError, DriveMissingError, clearDriveToken, downloadBook, driveTokenExpiresAt, getDriveToken, googleConfigured } from '@/lib/google';
+import { DriveAuthError, DriveBusyError, DriveMissingError, clearDriveToken, downloadBook, driveTokenExpiresAt, getDriveToken, googleConfigured, quietDriveToken } from '@/lib/google';
 import { renewDelay } from '@/lib/token-cache';
 import { debounce } from '@/lib/debounce';
 import { useMe } from '@/lib/useMe';
@@ -59,10 +59,11 @@ export default function BookPage() {
       });
   }, [fileId, book?.mimeType]);
 
+  // On load and on renewals: without a popup (the server-kept login, if any). From the Connect button: may ask Google.
   const connect = useCallback(
-    () => {
+    (interactive = false) => {
       if (!me) return;
-      getDriveToken(me.email)
+      (interactive ? getDriveToken(me.email) : quietDriveToken(me.email).then((t) => t ?? Promise.reject(new DriveAuthError('not connected'))))
         .then((t) => {
           setToken(t);
           setNeedsConnect(false);
@@ -208,7 +209,7 @@ export default function BookPage() {
     body = (
       <div className={styles.message}>
         <p>Connect Google Drive to open this book.</p>
-        <button className={styles.action} onClick={() => connect()}>
+        <button className={styles.action} onClick={() => connect(true)}>
           Connect Google Drive
         </button>
       </div>

@@ -112,3 +112,14 @@ model BookMark {
   @@index([bookId])
   @@map("book_marks")
 }
+
+/// A user's long-lived Google Drive login (drive.file only), so the browser can get fresh 1-hour tokens without asking.
+/// refreshToken is AES-256-GCM encrypted with DRIVE_TOKEN_KEY; it never leaves the server.
+model DriveLogin {
+  userEmail    String   @id @map("user_email")
+  refreshToken String   @map("refresh_token")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("drive_logins")
+}

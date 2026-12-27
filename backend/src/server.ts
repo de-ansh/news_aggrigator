@@ -4,6 +4,8 @@ import { Prisma } from '@prisma/client';
 import { prisma, disconnectPrisma } from './lib/prisma.js';
 import { startScheduler } from './scheduler.js';
 import { bookRoutes } from './books/routes.js';
+import { driveRoutes, googleOAuth } from './drive/routes.js';
+import { parseKey } from './drive/crypto.js';
 import { getStats, fetchAllFeeds } from './services/feed-service.js';
 
 const fastify = Fastify({ logger: true });
@@ -43,6 +45,19 @@ fastify.get('/api/me', async (request) => ({ email: request.userEmail, isAdmin: 
 
 // Books (each user's own, from their Google Drive)
 await fastify.register(bookRoutes, { db: prisma });
+
+// Google Drive logins kept on the server (optional): only when all four settings are present, otherwise the browser
+// keeps asking Google for 1-hour tokens itself.
+{
+  const key = parseKey(process.env.DRIVE_TOKEN_KEY);
+  const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: secret, DRIVE_REDIRECT_URI: redirectUri } = process.env;
+  const ready = key && clientId && secret && redirectUri;
+  await fastify.register(driveRoutes, {
+    db: prisma,
+    config: ready ? { key, clientId, redirectUri, authUrl: 'https://accounts.google.com/o/oauth2/v2/auth' } : null,
+    google: googleOAuth(clientId ?? '', secret ?? '', redirectUri ?? ''),
+  });
+}
 
 // Sources (admin only)
 fastify.get('/api/sources', { preHandler: requireAdmin }, async () => {

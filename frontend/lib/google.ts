@@ -2,9 +2,11 @@
 
 import { isRateLimited } from './drive-errors';
 import { readStoredToken, tokenStillValid } from './token-cache';
+import { acceptReply, loginUrl, type LoginConfig } from './drive-login';
 
-// Google Drive access happens only in the browser: a short-lived drive.file token from Google Identity Services,
-// the Google Picker to choose books, and downloads straight from the Drive API. The backend never sees a token or a book.
+// Google Drive access: the browser uses short-lived drive.file tokens for the Picker and for downloads straight from the
+// Drive API; the backend never sees a book. When the server keeps the user's Drive login (backend/src/drive/), tokens
+// come from /api/drive/token without asking Google; otherwise from Google Identity Services, about once an hour.
 
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 
@@ -56,17 +58,119 @@ function loadScript(src: string): Promise<void> {
 
 let cached: { token: string; expiresAt: number } | null = null;
 // Saved in the browser too, so a reload, a new tab or a phone reopening a discarded tab doesn't ask Google again.
-// Tied to the signed-in email and cleared on sign-out. shortcut: a drive.file token readable by page scripts for up to
-// an hour; move token handling to the server (refresh tokens) if the app ever runs third-party scripts.
+// Tied to the signed-in email and cleared on sign-out. A drive.file token readable by page scripts for up to an hour;
+// the long-lived login, when there is one, stays on the server.
 const STORE_KEY = 'reader.driveToken';
 
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+type ServerDrive = { configured: false } | ({ configured: true; connected: boolean } & LoginConfig);
+let server: ServerDrive | null = null; // what /api/drive/status said, once asked
+let refused = false; // Drive refused the current token: the next server token must be a fresh one
+
+const remember = (email: string, token: string, expiresAt: number) => {
+  cached = { token, expiresAt };
+  localStorage.setItem(STORE_KEY, JSON.stringify({ email, ...cached }));
+  return token;
+};
+
+/** A token from the server-kept Drive login, or null when there is none (not set up, or never connected). */
+let asking: Promise<void> | null = null; // one status request shared by everything asking at page load
+async function loadStatus(): Promise<ServerDrive | null> {
+  if (!server)
+    await (asking ??= fetch(`${API_BASE}/api/drive/status`, { cache: 'no-store' })
+      .then(async (res) => {
+        if (res.ok) server = await res.json(); // offline or old server: not remembered, asked again next time
+      })
+      .catch(() => {})
+      .finally(() => (asking = null)));
+  return server;
+}
+
+async function serverToken(email: string): Promise<string | null> {
+  await loadStatus();
+  if (!server?.configured || !server.connected) return null;
+  const res = await fetch(`${API_BASE}/api/drive/token${refused ? '?fresh=1' : ''}`, { cache: 'no-store' }).catch(() => null);
+  if (res?.status === 404) server = { ...server, connected: false };
+  if (!res?.ok) return null;
+  refused = false;
+  const t: { accessToken: string; expiresAt: number } = await res.json();
+  return remember(email, t.accessToken, t.expiresAt);
+}
+
 /**
- * A drive.file access token for the signed-in user. Reused while it has more than a minute left.
- * Browsers may block Google's popup when this runs outside a click, so callers fall back to a "Connect Google Drive" button.
+ * Without any popup: the token this browser holds, or one from the server-kept login. null if neither exists, so
+ * pages can fill covers and open books on load, and show "Connect" only when needed.
+ */
+export async function quietDriveToken(email: string): Promise<string | null> {
+  if (!cached) cached = readStoredToken(localStorage.getItem(STORE_KEY), email, Date.now());
+  if (cached && tokenStillValid(cached.expiresAt, Date.now())) return cached.token;
+  return serverToken(email);
+}
+
+/** Google's sign-in in a popup (opened by the caller, inside the tap), then the server stores the login. */
+function serverLogin(win: Window, config: LoginConfig, email: string): Promise<string> {
+  const state = crypto.randomUUID();
+  win.location.href = loginUrl(config, state, email);
+  return new Promise((resolve, reject) => {
+    const done = () => {
+      window.removeEventListener('message', onMessage);
+      clearInterval(watch);
+    };
+    const onMessage = async (e: MessageEvent) => {
+      const reply = acceptReply(e, window.location.origin, state);
+      if (!reply) return;
+      done();
+      win.close();
+      if ('error' in reply) return reject(new DriveAuthError(reply.error === 'access_denied' ? 'Google Drive access was not granted' : 'Google Drive sign-in failed'));
+      const res = await fetch(`${API_BASE}/api/drive/connect`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: reply.code }) }).catch(() => null);
+      if (!res?.ok) return reject(new DriveAuthError((await res?.json().catch(() => null))?.error ?? 'Could not connect Google Drive'));
+      const t: { accessToken: string; expiresAt: number } = await res.json();
+      if (server?.configured) server = { ...server, connected: true };
+      resolve(remember(email, t.accessToken, t.expiresAt));
+    };
+    // Closed without finishing (the reader changed their mind).
+    const watch = setInterval(() => {
+      if (win.closed) {
+        done();
+        reject(new DriveAuthError('Google Drive sign-in was closed'));
+      }
+    }, 500);
+    window.addEventListener('message', onMessage);
+  });
+}
+
+/** Disconnect: the server forgets (and revokes) the Drive login; this browser forgets its token. */
+export async function disconnectDrive(): Promise<void> {
+  await fetch(`${API_BASE}/api/drive/connect`, { method: 'DELETE' });
+  if (server?.configured) server = { ...server, connected: false };
+  clearDriveToken();
+}
+
+/** Whether the server keeps this user's Drive login. */
+export async function driveLoginState(): Promise<'connected' | 'not-connected' | 'not-available'> {
+  await loadStatus();
+  if (!server?.configured) return 'not-available';
+  return server.connected ? 'connected' : 'not-connected';
+}
+
+/**
+ * A drive.file access token for the signed-in user, asking the user only if needed. Call it from a tap: Safari allows
+ * a popup only straight from one, so when the server-kept login is known to be missing, the popup opens first.
  */
 export async function getDriveToken(loginHint: string): Promise<string> {
   if (!cached) cached = readStoredToken(localStorage.getItem(STORE_KEY), loginHint, Date.now());
   if (cached && tokenStillValid(cached.expiresAt, Date.now())) return cached.token;
+  const needLogin = server?.configured && !server.connected;
+  const win = needLogin ? window.open('about:blank', 'drive-login', 'width=500,height=650') : null;
+  if (!needLogin) {
+    const t = await serverToken(loginHint);
+    if (t) return t;
+  }
+  if (server?.configured) {
+    const popup = win ?? window.open('about:blank', 'drive-login', 'width=500,height=650');
+    if (!popup) throw new DriveAuthError('Allow pop-ups for this site to connect Google Drive');
+    return serverLogin(popup, server, loginHint);
+  }
   await loadScript('https://accounts.google.com/gsi/client');
   return new Promise((resolve, reject) => {
     const client = window.google.accounts.oauth2.initTokenClient({
@@ -75,9 +179,7 @@ export async function getDriveToken(loginHint: string): Promise<string> {
       login_hint: loginHint,
       callback: (res: { access_token?: string; expires_in?: number; error?: string }) => {
         if (!res.access_token) return reject(new DriveAuthError(res.error || 'Google Drive access was not granted'));
-        cached = { token: res.access_token, expiresAt: Date.now() + (res.expires_in ?? 3600) * 1000 };
-        localStorage.setItem(STORE_KEY, JSON.stringify({ email: loginHint, ...cached }));
-        resolve(res.access_token);
+        resolve(remember(loginHint, res.access_token, Date.now() + (res.expires_in ?? 3600) * 1000));
       },
       error_callback: (err: { type?: string }) => reject(new DriveAuthError(err.type || 'Google Drive sign-in failed')),
     });
@@ -97,9 +199,10 @@ export function driveTokenExpiresAt(): number | null {
   return cached?.expiresAt ?? null;
 }
 
-/** Forget the cached token, e.g. after Drive answered 401. */
+/** Forget the cached token, e.g. after Drive answered 401 (the server is then asked for a fresh one). */
 export function clearDriveToken(): void {
   cached = null;
+  refused = true;
   localStorage.removeItem(STORE_KEY);
 }
 
