@@ -24,3 +24,11 @@ export async function removeOfflineBook(fileId: string): Promise<void> {
   if (typeof caches === 'undefined') return;
   await (await caches.open(CACHE)).delete(key(fileId));
 }
+
+/** The Drive file ids of every book stored on this device, for the Library's "Offline" mark. */
+export async function offlineBookIds(): Promise<Set<string>> {
+  if (typeof caches === 'undefined') return new Set();
+  const keys = await (await caches.open(CACHE)).keys().catch(() => []);
+  const prefix = '/offline-book/';
+  return new Set(keys.map((r) => new URL(r.url).pathname).filter((p) => p.startsWith(prefix)).map((p) => decodeURIComponent(p.slice(prefix.length))));
+}

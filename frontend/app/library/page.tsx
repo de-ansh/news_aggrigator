@@ -2,16 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Book, addBooks, fetchBooks, removeBook } from '@/lib/api';
+import { Book, addBooks, fetchBooks, removeBook, saveProgress } from '@/lib/api';
 import { getDriveToken, googleConfigured, pickBooks, savedDriveToken } from '@/lib/google';
 import { bookCover } from '@/lib/covers';
-import { searchBooks, shelves } from '@/lib/shelves';
+import { Kind, SortBy, arrange, progressLabel, searchBooks, shelves } from '@/lib/shelves';
+import { offlineBookIds } from '@/lib/offline-books';
 import { useMe } from '@/lib/useMe';
 import styles from './page.module.css';
 
-function BookCard({ book, email, connected, onRemove }: { book: Book; email?: string; connected: boolean; onRemove: (book: Book) => void }) {
-  const percent = Math.round((book.progress?.percent ?? 0) * 100);
-  const title = book.title.replace(/\.(pdf|epub)$/i, '');
+function useCover(book: Book, email: string | undefined, connected: boolean) {
   const [cover, setCover] = useState<string | null>(null);
   useEffect(() => {
     // Only with a Drive token this browser already has: opening the library must not pop up a Google sign-in.
@@ -23,50 +22,143 @@ function BookCard({ book, email, connected, onRemove }: { book: Book; email?: st
       cancelled = true;
     };
   }, [book.driveFileId, book.mimeType, email, connected]); // connected: retry once Add books has connected Drive
+  return cover;
+}
+
+const plainTitle = (b: Book) => b.title.replace(/\.(pdf|epub)$/i, '');
+// A steady colour per title, so books without a cover image are told apart at a glance.
+const hue = (title: string) => [...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+
+type CardProps = { book: Book; email?: string; connected: boolean; offline: boolean; onRemove: (book: Book) => void; onFinish: (book: Book) => void };
+
+function Cover({ book, cover, offline }: { book: Book; cover: string | null; offline: boolean }) {
+  return (
+    <Link
+      href={`/book/${book.id}`}
+      className={styles.cover}
+      aria-label={`Open ${plainTitle(book)}`}
+      style={cover ? undefined : { background: `linear-gradient(160deg, hsl(${hue(book.title)} 35% 32%), hsl(${hue(book.title)} 30% 20%))`, color: '#f4f1ea' }}
+    >
+      {cover ? (
+        <img src={cover} alt="" className={styles.coverImage} />
+      ) : (
+        <>
+          <span className={styles.badge}>{book.mimeType === 'application/pdf' ? 'PDF' : 'EPUB'}</span>
+          <span className={styles.coverTitle}>{plainTitle(book)}</span>
+        </>
+      )}
+      {offline && <span className={styles.offline}>Offline</span>}
+    </Link>
+  );
+}
+
+/** The ⋯ menu: the rarely used actions, kept away from the cover so they aren't hit by mistake. */
+function BookMenu({ book, onRemove, onFinish }: Pick<CardProps, 'book' | 'onRemove' | 'onFinish'>) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [open]);
+  return (
+    <div className={styles.menuWrap} ref={ref}>
+      <button className={styles.more} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={`More for ${plainTitle(book)}`}>
+        ⋯
+      </button>
+      {open && (
+        <div className={styles.menu} role="menu">
+          {!book.progress?.finished && (
+            <button role="menuitem" onClick={() => (setOpen(false), onFinish(book))}>
+              Mark as finished
+            </button>
+          )}
+          <button role="menuitem" className={styles.danger} onClick={() => (setOpen(false), onRemove(book))}>
+            Remove from shelf
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BookCard({ book, email, connected, offline, onRemove, onFinish }: CardProps) {
+  const cover = useCover(book, email, connected);
+  const percent = Math.round((book.progress?.percent ?? 0) * 100);
   return (
     <div className={styles.card}>
-      <Link href={`/book/${book.id}`} className={styles.cover}>
-        {cover ? (
-          <img src={cover} alt={title} className={styles.coverImage} />
-        ) : (
-          <>
-            <span className={styles.badge}>{book.mimeType === 'application/pdf' ? 'PDF' : 'EPUB'}</span>
-            <span className={styles.title}>{title}</span>
-          </>
-        )}
+      <Cover book={book} cover={cover} offline={offline} />
+      <Link href={`/book/${book.id}`} className={styles.cardTitle}>
+        {plainTitle(book)}
       </Link>
       <div className={styles.meta}>
-        <div className={styles.bar} aria-label={`${percent}% read`}>
+        <div className={styles.bar} aria-hidden>
           <div style={{ width: `${percent}%` }} />
         </div>
-        <span>{book.progress?.finished ? 'Finished' : book.progress ? `${percent}%` : 'New'}</span>
-        <button className={styles.remove} onClick={() => onRemove(book)} aria-label={`Remove ${book.title} from shelf`}>
-          ✕
-        </button>
+        <span>{progressLabel(book)}</span>
+        <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} />
       </div>
     </div>
   );
 }
 
-type ShelfProps = { title: string; books: Book[]; email?: string; connected: boolean; onRemove: (book: Book) => void };
+/** A book being read: bigger, with where the reader is and a Resume button. */
+function ContinueCard({ book, email, connected, offline, onRemove, onFinish }: CardProps) {
+  const cover = useCover(book, email, connected);
+  const percent = Math.round((book.progress?.percent ?? 0) * 100);
+  return (
+    <div className={styles.continueCard}>
+      <Cover book={book} cover={cover} offline={offline} />
+      <div className={styles.continueText}>
+        <Link href={`/book/${book.id}`} className={styles.continueTitle}>
+          {plainTitle(book)}
+        </Link>
+        <span className={styles.continueWhere}>{progressLabel(book)}</span>
+        <div className={styles.bar} aria-label={`${percent}% read`}>
+          <div style={{ width: `${percent}%` }} />
+        </div>
+        <div className={styles.continueActions}>
+          <Link href={`/book/${book.id}`} className={styles.resume}>
+            Resume
+          </Link>
+          <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
-function Shelf({ title, books, email, connected, onRemove }: ShelfProps) {
+type ShelfProps = Omit<CardProps, 'book' | 'offline'> & { title: string; books: Book[]; offlineIds: Set<string>; large?: boolean };
+
+function Shelf({ title, books, offlineIds, large, ...rest }: ShelfProps) {
   if (books.length === 0) return null;
+  const Card = large ? ContinueCard : BookCard;
   return (
     <section className={styles.shelf}>
-      <h2>{title}</h2>
-      <div className={styles.grid}>
+      <h2>
+        {title} <span className={styles.count}>{books.length}</span>
+      </h2>
+      <div className={large ? styles.continueGrid : styles.grid}>
         {books.map((b) => (
-          <BookCard key={b.id} book={b} email={email} connected={connected} onRemove={onRemove} />
+          <Card key={b.id} book={b} offline={offlineIds.has(b.driveFileId)} {...rest} />
         ))}
       </div>
     </section>
   );
 }
 
+const VIEW_KEY = 'reader.library.view';
+
 function SearchResults({ books, query, ...rest }: Omit<ShelfProps, 'title'> & { query: string }) {
   if (books.length === 0) return <p className={styles.empty} role="status">No books match “{query}”.</p>;
-  return <Shelf title={`${books.length} ${books.length === 1 ? 'book' : 'books'} found`} books={books} {...rest} />;
+  return <Shelf title={`${books.length === 1 ? 'Book' : 'Books'} found`} books={books} {...rest} />;
 }
 
 export default function LibraryPage() {
@@ -78,6 +170,23 @@ export default function LibraryPage() {
   const [connected, setConnected] = useState(false);
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
+  const [sort, setSort] = useState<SortBy>('read');
+  const [kind, setKind] = useState<Kind>('all');
+  const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
+      if (['read', 'added', 'title'].includes(v.sort)) setSort(v.sort);
+      if (['all', 'pdf', 'epub'].includes(v.kind)) setKind(v.kind);
+    } catch {}
+    offlineBookIds().then(setOfflineIds).catch(() => {});
+  }, []);
+  const changeView = (next: { sort?: SortBy; kind?: Kind }) => {
+    const v = { sort, kind, ...next };
+    setSort(v.sort);
+    setKind(v.kind);
+    localStorage.setItem(VIEW_KEY, JSON.stringify(v));
+  };
 
   // "/" jumps to the search box from anywhere on the page, as on most sites with search.
   useEffect(() => {
@@ -143,7 +252,17 @@ export default function LibraryPage() {
     load();
   };
 
-  const s = shelves(books ?? []);
+  const handleFinish = async (book: Book) => {
+    const p = book.progress;
+    const saved = await saveProgress(book.id, { position: p?.position ?? '1', percent: p?.percent ?? 0, finished: true });
+    if (!saved) setError('Could not mark the book as finished.');
+    load();
+  };
+
+  const shown = arrange(books ?? [], sort, kind);
+  const s = shelves(shown);
+  const continuing = new Set(s.continueReading.map((b) => b.id));
+  const card = { email: me?.email, connected, offlineIds, onRemove: handleRemove, onFinish: handleFinish };
 
   return (
     <div className={styles.container}>
@@ -174,25 +293,40 @@ export default function LibraryPage() {
           <p className={styles.empty}>No books yet. Use “Add books” to pick PDFs or EPUBs from your Google Drive.</p>
         )}
         {books && books.length > 0 && (
-          <input
-            ref={searchRef}
-            type="search"
-            className={styles.search}
-            placeholder="Search your books"
-            aria-label="Search your books by title"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
-          />
+          <div className={styles.toolbar}>
+            <input
+              ref={searchRef}
+              type="search"
+              className={styles.search}
+              placeholder="Search your books"
+              aria-label="Search your books by title"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+            />
+            <div className={styles.segmented} role="group" aria-label="Show">
+              {(['all', 'pdf', 'epub'] as const).map((k) => (
+                <button key={k} aria-pressed={kind === k} onClick={() => changeView({ kind: k })}>
+                  {k === 'all' ? 'All' : k.toUpperCase()}
+                </button>
+              ))}
+            </div>
+            <select className={styles.sort} value={sort} onChange={(e) => changeView({ sort: e.target.value as SortBy })} aria-label="Sort by">
+              <option value="read">Recently read</option>
+              <option value="added">Recently added</option>
+              <option value="title">Title</option>
+            </select>
+          </div>
         )}
         {query.trim() && books ? (
-          <SearchResults books={searchBooks(books, query)} query={query.trim()} email={me?.email} connected={connected} onRemove={handleRemove} />
+          <SearchResults books={searchBooks(shown, query)} query={query.trim()} {...card} />
         ) : (
           <>
-            <Shelf title="Continue reading" books={s.continueReading} email={me?.email} connected={connected} onRemove={handleRemove} />
-            <Shelf title="Reading" books={s.reading.slice(3)} email={me?.email} connected={connected} onRemove={handleRemove} />
-            <Shelf title="Not started" books={s.notStarted} email={me?.email} connected={connected} onRemove={handleRemove} />
-            <Shelf title="Finished" books={s.finished} email={me?.email} connected={connected} onRemove={handleRemove} />
+            <Shelf title="Continue reading" books={s.continueReading} large {...card} />
+            <Shelf title="Reading" books={s.reading.filter((b) => !continuing.has(b.id))} {...card} />
+            <Shelf title="Not started" books={s.notStarted} {...card} />
+            <Shelf title="Finished" books={s.finished} {...card} />
+            {books && books.length > 0 && shown.length === 0 && <p className={styles.empty}>No {kind.toUpperCase()} books on your shelf.</p>}
           </>
         )}
       </main>
