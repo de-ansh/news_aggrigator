@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { Book as EpubBook, Rendition } from 'epubjs';
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
+import { ContentsEntry, flattenContents } from '@/lib/contents';
+import { Contents, Scrubber } from './Contents';
 
 type Props = {
   data: ArrayBuffer;
@@ -21,6 +23,9 @@ const THEMES = {
 export default function EpubReader({ data, startPosition, onLocation }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
+  const bookRef = useRef<EpubBook | null>(null);
+  const [toc, setToc] = useState<ContentsEntry<string>[]>([]);
+  const [showContents, setShowContents] = useState(false);
   const [fontSize, setFontSize] = useState(100);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [percent, setPercent] = useState<number | null>(null);
@@ -52,6 +57,10 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
     (async () => {
       const { default: ePub } = await import('epubjs');
       book = ePub(data);
+      bookRef.current = book;
+      book.loaded.navigation
+        .then((nav) => !cancelled && setToc(flattenContents(nav.toc, (n) => n.label, (n) => n.subitems, (n) => n.href)))
+        .catch(() => {});
       const rendition = book.renderTo(host, { width: '100%', height: '100%', flow: 'paginated', spread: 'auto' });
       renditionRef.current = rendition;
       rendition.themes.register('light', THEMES.light);
@@ -116,6 +125,7 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
       if (onKey) window.removeEventListener('keyup', onKey);
       book?.destroy();
       renditionRef.current = null;
+      bookRef.current = null;
     };
   }, [data]);
 
@@ -131,6 +141,12 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
 
   if (error) return <p className={styles.message}>{error}</p>;
 
+  // A jump from the contents or the slider is the reader moving on, so it is saved like a page turn.
+  function jump(target: string) {
+    navigated.current = true;
+    renditionRef.current?.display(target).catch(() => {});
+  }
+
   function turn(direction: 'next' | 'prev') {
     navigated.current = true;
     if (direction === 'next') renditionRef.current?.next();
@@ -140,6 +156,7 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
   return (
     <div className={styles.reader}>
       <div className={styles.controls}>
+        {toc.length > 0 && <button onClick={() => setShowContents(true)}>Contents</button>}
         <button onClick={() => setFontSize((s) => Math.max(80, s - 10))} aria-label="Smaller text">
           A−
         </button>
@@ -163,7 +180,24 @@ export default function EpubReader({ data, startPosition, onLocation }: Props) {
           if (Math.abs(dx) > 50) turn(dx < 0 ? 'next' : 'prev');
         }}
       />
-      <div className={styles.footer}>{percent === null ? 'Preparing…' : `${Math.round(percent * 100)}%`}</div>
+      {percent === null ? (
+        <div className={styles.footer}>Preparing…</div>
+      ) : (
+        <div className={styles.footerBar}>
+          <Scrubber
+            value={Math.round(percent * 1000)}
+            min={0}
+            max={1000}
+            label="Position in book"
+            format={(v) => `${Math.round(v / 10)}%`}
+            onJump={(v) => {
+              const cfi = bookRef.current?.locations.cfiFromPercentage(v / 1000);
+              if (cfi) jump(cfi);
+            }}
+          />
+        </div>
+      )}
+      {showContents && <Contents entries={toc} onPick={jump} onClose={() => setShowContents(false)} />}
     </div>
   );
 }
