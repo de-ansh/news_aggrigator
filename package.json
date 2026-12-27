@@ -16,5 +16,15 @@
   "devDependencies": {
     "concurrently": "^9.2.5"
   },
-  "packageManager": "pnpm@9.15.0"
+  "packageManager": "pnpm@9.15.0",
+  "pnpm": {
+    "overrides": {
+      "epubjs>@xmldom/xmldom": "0.8.15",
+      "next>postcss": "8.5.35",
+      "node-cron>uuid": "11.1.1",
+      "@prisma/config>deepmerge-ts": "8.0.0",
+      "@prisma/config>effect": "3.22.1",
+      "@types/jsdom>parse5": "8.1.1"
+    }
+  }
 }
