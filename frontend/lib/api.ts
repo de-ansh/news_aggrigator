@@ -109,7 +109,8 @@ export async function fetchBooks(): Promise<Book[]> {
   return res.json();
 }
 
-export async function addBooks(books: PickedBook[]): Promise<{ added: number }> {
+/** skipped: titles already on the shelf (the same Drive file, or another copy of the same book). */
+export async function addBooks(books: PickedBook[]): Promise<{ added: number; skipped: string[] }> {
   const res = await fetch(`${API_BASE}/api/books`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

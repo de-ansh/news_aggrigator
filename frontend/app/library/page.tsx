@@ -73,6 +73,7 @@ export default function LibraryPage() {
   const me = useMe();
   const [books, setBooks] = useState<Book[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [connected, setConnected] = useState(false);
   const [query, setQuery] = useState('');
@@ -89,18 +90,25 @@ export default function LibraryPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const load = useCallback(() => {
-    fetchBooks()
-      .then(setBooks)
-      .catch(() => setError('Could not load your library.'));
-  }, []);
+  const load = useCallback(
+    () =>
+      fetchBooks()
+        .then(setBooks)
+        .catch(() => setError('Could not load your library.')),
+    [],
+  );
 
-  useEffect(load, [load]);
+  useEffect(() => void load(), [load]);
 
   const handleAdd = async () => {
     if (!me) return;
     setAdding(true);
     setError(null);
+    setNotice(null);
+    // Google's picker (and the shelf reloading under it) can move the page; come back to where the reader was.
+    const y = window.scrollY;
+    const restore = () => requestAnimationFrame(() => window.scrollTo({ top: y }));
+    const skippedAll: string[] = [];
     try {
       const token = await getDriveToken(me.email);
       setConnected(true);
@@ -108,11 +116,20 @@ export default function LibraryPage() {
       const oneAtATime = window.matchMedia('(pointer: coarse)').matches;
       for (;;) {
         const picked = await pickBooks(token);
+        restore();
         if (picked.length === 0) break;
-        await addBooks(picked);
-        load();
+        const { skipped } = await addBooks(picked);
+        skippedAll.push(...skipped);
+        await load();
+        restore();
         if (!oneAtATime) break;
       }
+      if (skippedAll.length)
+        setNotice(
+          skippedAll.length === 1
+            ? `“${skippedAll[0].replace(/\.(pdf|epub)$/i, '')}” is already on your shelf.`
+            : `${skippedAll.length} books were already on your shelf and were skipped.`,
+        );
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not add books.');
     } finally {
@@ -147,6 +164,11 @@ export default function LibraryPage() {
       <main className={styles.main}>
         {!googleConfigured() && <p className={styles.empty}>Book library isn&apos;t set up yet.</p>}
         {error && <p className={styles.error}>{error}</p>}
+        {notice && (
+          <p className={styles.notice} role="status">
+            {notice}
+          </p>
+        )}
         {books === null && !error && <p className={styles.empty}>Loading…</p>}
         {books?.length === 0 && googleConfigured() && (
           <p className={styles.empty}>No books yet. Use “Add books” to pick PDFs or EPUBs from your Google Drive.</p>

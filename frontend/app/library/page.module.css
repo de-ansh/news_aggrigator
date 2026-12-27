@@ -48,6 +48,7 @@
 }
 .search:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .error { color: #c0392b; }
+.notice { color: var(--text-muted); }
 
 .shelf { margin-bottom: 2rem; }
 .shelf h2 { font-size: 1rem; font-weight: 600; margin-bottom: 0.75rem; color: var(--text-muted); }

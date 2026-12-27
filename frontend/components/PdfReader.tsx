@@ -55,7 +55,14 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
     let task: { destroy: () => Promise<void> } | null = null;
     (async () => {
       try {
-        const loading = data ? await openPdfBytes(data) : await openDrivePdf(fileId, token ?? '');
+        const loading = data
+          ? await openPdfBytes(data)
+          : await openDrivePdf(fileId, token ?? '', (status) => {
+              // A page's bytes failed to arrive: an expired token reconnects (and reopens); anything else is shown.
+              if (cancelled) return;
+              if (status === 401) onAuthError();
+              else setError('Could not load this page from Google Drive. Try again in a minute.');
+            });
         task = loading;
         const doc = await loading.promise;
         if (cancelled) return;
