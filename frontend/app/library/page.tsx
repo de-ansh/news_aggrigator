@@ -3,18 +3,37 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Book, addBooks, fetchBooks, removeBook } from '@/lib/api';
-import { getDriveToken, googleConfigured, pickBooks } from '@/lib/google';
+import { getDriveToken, googleConfigured, pickBooks, savedDriveToken } from '@/lib/google';
+import { pdfCover } from '@/lib/covers';
 import { shelves } from '@/lib/shelves';
 import { useMe } from '@/lib/useMe';
 import styles from './page.module.css';
 
-function BookCard({ book, onRemove }: { book: Book; onRemove: (book: Book) => void }) {
+function BookCard({ book, email, connected, onRemove }: { book: Book; email?: string; connected: boolean; onRemove: (book: Book) => void }) {
   const percent = Math.round((book.progress?.percent ?? 0) * 100);
+  const title = book.title.replace(/\.(pdf|epub)$/i, '');
+  const [cover, setCover] = useState<string | null>(null);
+  useEffect(() => {
+    // Only with a Drive token this browser already has: opening the library must not pop up a Google sign-in.
+    const token = email && book.mimeType === 'application/pdf' ? savedDriveToken(email) : null;
+    if (!token) return;
+    let cancelled = false;
+    pdfCover(book.driveFileId, token).then((url) => !cancelled && setCover(url));
+    return () => {
+      cancelled = true;
+    };
+  }, [book.driveFileId, book.mimeType, email, connected]); // connected: retry once Add books has connected Drive
   return (
     <div className={styles.card}>
       <Link href={`/book/${book.id}`} className={styles.cover}>
-        <span className={styles.badge}>{book.mimeType === 'application/pdf' ? 'PDF' : 'EPUB'}</span>
-        <span className={styles.title}>{book.title.replace(/\.(pdf|epub)$/i, '')}</span>
+        {cover ? (
+          <img src={cover} alt={title} className={styles.coverImage} />
+        ) : (
+          <>
+            <span className={styles.badge}>{book.mimeType === 'application/pdf' ? 'PDF' : 'EPUB'}</span>
+            <span className={styles.title}>{title}</span>
+          </>
+        )}
       </Link>
       <div className={styles.meta}>
         <div className={styles.bar} aria-label={`${percent}% read`}>
@@ -29,14 +48,16 @@ function BookCard({ book, onRemove }: { book: Book; onRemove: (book: Book) => vo
   );
 }
 
-function Shelf({ title, books, onRemove }: { title: string; books: Book[]; onRemove: (book: Book) => void }) {
+type ShelfProps = { title: string; books: Book[]; email?: string; connected: boolean; onRemove: (book: Book) => void };
+
+function Shelf({ title, books, email, connected, onRemove }: ShelfProps) {
   if (books.length === 0) return null;
   return (
     <section className={styles.shelf}>
       <h2>{title}</h2>
       <div className={styles.grid}>
         {books.map((b) => (
-          <BookCard key={b.id} book={b} onRemove={onRemove} />
+          <BookCard key={b.id} book={b} email={email} connected={connected} onRemove={onRemove} />
         ))}
       </div>
     </section>
@@ -48,6 +69,7 @@ export default function LibraryPage() {
   const [books, setBooks] = useState<Book[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [connected, setConnected] = useState(false);
 
   const load = useCallback(() => {
     fetchBooks()
@@ -63,6 +85,7 @@ export default function LibraryPage() {
     setError(null);
     try {
       const token = await getDriveToken(me.email);
+      setConnected(true);
       // On touchscreens (iPad) Google's picker selects only one file per tap, so reopen it until the user cancels.
       const oneAtATime = window.matchMedia('(pointer: coarse)').matches;
       for (;;) {
@@ -110,10 +133,10 @@ export default function LibraryPage() {
         {books?.length === 0 && googleConfigured() && (
           <p className={styles.empty}>No books yet. Use “Add books” to pick PDFs or EPUBs from your Google Drive.</p>
         )}
-        <Shelf title="Continue reading" books={s.continueReading} onRemove={handleRemove} />
-        <Shelf title="Reading" books={s.reading.slice(3)} onRemove={handleRemove} />
-        <Shelf title="Not started" books={s.notStarted} onRemove={handleRemove} />
-        <Shelf title="Finished" books={s.finished} onRemove={handleRemove} />
+        <Shelf title="Continue reading" books={s.continueReading} email={me?.email} connected={connected} onRemove={handleRemove} />
+        <Shelf title="Reading" books={s.reading.slice(3)} email={me?.email} connected={connected} onRemove={handleRemove} />
+        <Shelf title="Not started" books={s.notStarted} email={me?.email} connected={connected} onRemove={handleRemove} />
+        <Shelf title="Finished" books={s.finished} email={me?.email} connected={connected} onRemove={handleRemove} />
       </main>
     </div>
   );

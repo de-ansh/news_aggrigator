@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { driveFileUrl } from '@/lib/google';
+import { openDrivePdf } from '@/lib/pdf';
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
 
@@ -33,20 +33,8 @@ export default function PdfReader({ fileId, token, startPosition, onLocation, on
     let cancelled = false;
     let task: { destroy: () => Promise<void> } | null = null;
     (async () => {
-      const pdfjs = await import('pdfjs-dist');
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
       try {
-        const loading = pdfjs.getDocument({
-          url: driveFileUrl(fileId),
-          httpHeaders: { Authorization: `Bearer ${token}` },
-          disableAutoFetch: true,
-          rangeChunkSize: 1 << 20,
-          // Without these, scanned books (JBIG2 page images) render as blank pages, and some fonts and CJK text go missing.
-          wasmUrl: '/pdfjs/wasm/',
-          standardFontDataUrl: '/pdfjs/standard_fonts/',
-          cMapUrl: '/pdfjs/cmaps/',
-          iccUrl: '/pdfjs/iccs/',
-        });
+        const loading = await openDrivePdf(fileId, token);
         task = loading;
         const doc = await loading.promise;
         if (cancelled) return;
