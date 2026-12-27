@@ -1,8 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Book as EpubBook, Contents as EpubContents, EpubCFI, Rendition } from 'epubjs';
 import styles from './Reader.module.css';
+import { FONTS, LINE_HEIGHT, PALETTE, Settings, WIDTH_PX, chapterMinutesLeft } from '@/lib/reading';
+import { ReadingSettings, useReadingSettings } from './ReadingSettings';
 import { tapSide } from '@/lib/tap';
 import { ContentsEntry, flattenContents } from '@/lib/contents';
 import { Contents, Scrubber, useContentsPanel } from './Contents';
@@ -17,12 +19,15 @@ type Props = {
   onLocation: (position: string, percent: number) => void;
 };
 
-const SIZE_KEY = 'reader.epub.fontSize';
-const THEME_KEY = 'reader.epub.theme';
-const THEMES = {
-  light: { body: { background: '#fafafa', color: '#1a1a1a' } },
-  dark: { body: { background: '#1a1a1a', color: '#e8e8e8' } },
-};
+/** Text size, font, line spacing and theme inside the book's pages (width is the page area, set on the host). */
+function applySettings(rendition: Rendition, s: Settings, theme: keyof typeof PALETTE) {
+  rendition.themes.select(theme);
+  rendition.themes.fontSize(`${s.size}%`);
+  rendition.themes.override('font-family', FONTS[s.font]);
+  rendition.themes.override('line-height', String(LINE_HEIGHT[s.spacing]));
+}
+
+const bodyOf = (t: keyof typeof PALETTE) => ({ body: { background: PALETTE[t].background, color: PALETTE[t].color } });
 
 const HIGHLIGHT_STYLE = { fill: '#f5c400', 'fill-opacity': '0.35', 'mix-blend-mode': 'multiply' };
 
@@ -40,8 +45,8 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   const bookRef = useRef<EpubBook | null>(null);
   const [toc, setToc] = useState<ContentsEntry<string>[]>([]);
   const panel = useContentsPanel();
-  const [fontSize, setFontSize] = useState(100);
-  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  const { settings, theme, change } = useReadingSettings();
+  const [chapterLeft, setChapterLeft] = useState<number | null>(null);
   const [percent, setPercent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const touchX = useRef(0);
@@ -50,18 +55,10 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   // Only a page turn by the reader is saved, never the position the book was opened at (see PdfReader).
   const navigated = useRef(false);
   const jumpingTo = useRef<string | null>(null); // a contents/slider/mark jump not yet shown
-  const fontSizeRef = useRef(fontSize);
-  fontSizeRef.current = fontSize;
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
+  const settingsRef = useRef({ settings, theme });
+  settingsRef.current = { settings, theme };
   const onLocationRef = useRef(onLocation);
   onLocationRef.current = onLocation;
-
-  useEffect(() => {
-    setFontSize(Number(localStorage.getItem(SIZE_KEY)) || 100);
-    const saved = localStorage.getItem(THEME_KEY);
-    setTheme(saved === 'dark' || saved === 'light' ? saved : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  }, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -80,10 +77,8 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
         .catch(() => {});
       const rendition = book.renderTo(host, { width: '100%', height: '100%', flow: 'paginated', spread: 'auto' });
       renditionRef.current = rendition;
-      rendition.themes.register('light', THEMES.light);
-      rendition.themes.register('dark', THEMES.dark);
-      rendition.themes.select(themeRef.current); // saved theme and size apply from the first page
-      rendition.themes.fontSize(`${fontSizeRef.current}%`);
+      for (const t of ['light', 'sepia', 'dark'] as const) rendition.themes.register(t, bodyOf(t));
+      applySettings(rendition, settingsRef.current.settings, settingsRef.current.theme); // from the first page
       rendition.themes.default({ body: { 'touch-action': 'manipulation' } }); // no double-tap zoom eating quick taps
 
       // The book is drawn in an iframe, so taps and swipes on the text arrive as rendition events, not on the host div.
@@ -110,12 +105,14 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
       });
 
       let locationsReady = false;
+      let locations: string[] = [];
       let current: string | null = null;
       let lastReported: string | null = null; // a re-layout (e.g. resize) re-fires 'relocated' at the same spot
       const report = () => {
         if (!current || !locationsReady || !book) return;
         const pct = book.locations.percentageFromCfi(current);
         setPercent(pct);
+        setChapterLeft(chapterMinutesLeft(locations, book.locations.locationFromCfi(current) as unknown as number));
         if (navigated.current && current !== lastReported) {
           lastReported = current;
           onLocationRef.current(current, pct);
@@ -153,6 +150,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
       // Percentages need generated locations; that can take a few seconds on a long book, so it runs after first display.
       await book.locations.generate(1600);
       if (cancelled) return;
+      locations = JSON.parse(book.locations.save());
       locationsReady = true;
       report();
     })().catch(() => !cancelled && setError('Could not open this EPUB.'));
@@ -169,14 +167,9 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   }, [data]);
 
   useEffect(() => {
-    renditionRef.current?.themes.fontSize(`${fontSize}%`);
-    localStorage.setItem(SIZE_KEY, String(fontSize));
-  }, [fontSize]);
+    if (renditionRef.current) applySettings(renditionRef.current, settings, theme);
+  }, [settings, theme]);
 
-  useEffect(() => {
-    renditionRef.current?.themes.select(theme);
-    localStorage.setItem(THEME_KEY, theme);
-  }, [theme]);
 
   // Draw saved highlights on the book, and take deleted ones off it.
   useEffect(() => {
@@ -255,8 +248,12 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
     else renditionRef.current?.prev();
   }
 
+  const p = PALETTE[theme];
+  // The whole reading area takes the theme, not just the pages, so Sepia isn't a beige box in a grey page.
+  const themeVars = { '--bg': p.background, '--bg-alt': p.bgAlt, '--text': p.color, '--text-muted': p.muted, '--border': p.border, '--accent': p.accent, background: p.background, color: p.color } as CSSProperties;
+
   return (
-    <div className={styles.layout}>
+    <div className={styles.layout} style={themeVars}>
       {panel.docked && toc.length > 0 && <Contents docked entries={toc} onPick={jump} onClose={panel.toggle} activeIndex={activeChapter} />}
       <div className={styles.reader}>
         <div className={styles.controls}>
@@ -265,13 +262,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
               Contents
             </button>
           )}
-          <button onClick={() => setFontSize((s) => Math.max(80, s - 10))} aria-label="Smaller text">
-            A−
-          </button>
-          <button onClick={() => setFontSize((s) => Math.min(200, s + 10))} aria-label="Larger text">
-            A+
-          </button>
-          <button onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}>{theme === 'dark' ? 'Light' : 'Dark'}</button>
+          <ReadingSettings settings={settings} change={change} />
           <button onClick={() => turn('prev')} aria-label="Previous page">
             ←
           </button>
@@ -286,6 +277,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
         <div
           ref={hostRef}
           className={styles.epub}
+          style={{ maxWidth: WIDTH_PX[settings.width] + 80 }}
           onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
           onTouchEnd={(e) => {
             const dx = e.changedTouches[0].clientX - touchX.current;
@@ -307,6 +299,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
                 if (cfi) jump(cfi);
               }}
             />
+            {chapterLeft !== null && <span className={styles.chapterLeft}>{chapterLeft} min left in chapter</span>}
           </div>
         )}
         {panel.overlay && <Contents entries={toc} onPick={jump} onClose={panel.closeOverlay} activeIndex={activeChapter} />}
