@@ -175,7 +175,7 @@ async function processArticle(article: { id: number; title: string; canonicalUrl
 
     const result = extractContent(html, article.canonicalUrl);
 
-    if (result.error) {
+    if (!result.content) {
       console.log(`  ✗ ${article.title.substring(0, 50)}: ${result.error}`);
       await prisma.article.update({
         where: { id: article.id },

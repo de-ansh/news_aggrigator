@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { Book, fetchBooks, removeBook, saveProgress } from '@/lib/api';
-import { DriveAuthError, DriveMissingError, clearDriveToken, downloadBook, driveTokenExpiresAt, getDriveToken, googleConfigured } from '@/lib/google';
+import { DriveAuthError, DriveBusyError, DriveMissingError, clearDriveToken, downloadBook, driveTokenExpiresAt, getDriveToken, googleConfigured } from '@/lib/google';
 import { renewDelay } from '@/lib/token-cache';
 import { debounce } from '@/lib/debounce';
 import { useMe } from '@/lib/useMe';
@@ -26,6 +26,7 @@ export default function BookPage() {
   const [missing, setMissing] = useState(false);
   const [epubData, setEpubData] = useState<ArrayBuffer | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [finishFailed, setFinishFailed] = useState(false);
   const [finished, setFinished] = useState(false);
   const last = useRef<{ position: string; percent: number } | null>(null);
   const keepalive = useRef(false);
@@ -95,7 +96,7 @@ export default function BookPage() {
           clearDriveToken();
           connect();
           setDownloadAttempt((n) => n + 1);
-        } else setError('Could not download this book from Google Drive.');
+        } else setError(e instanceof DriveBusyError ? e.message : 'Could not download this book from Google Drive.');
       });
     return () => {
       cancelled = true;
@@ -137,8 +138,9 @@ export default function BookPage() {
     // No flush first: a flushed page save and this one could share a millisecond, and the server keeps only a strictly
     // newer write. The server also keeps "finished" when the pending page save lands later without it.
     const p = last.current ?? { position: book?.progress?.position ?? '1', percent: book?.progress?.percent ?? 0 };
-    await saveProgress(id, { ...p, finished: true });
-    setFinished(true);
+    const saved = await saveProgress(id, { ...p, finished: true });
+    setFinishFailed(!saved); // shown on the button: an error here must not replace the book being read
+    if (saved) setFinished(true);
   };
 
   const removeFromShelf = async () => {
@@ -193,7 +195,7 @@ export default function BookPage() {
         <h1>{book?.title.replace(/\.(pdf|epub)$/i, '') ?? ''}</h1>
         {book && !missing && (
           <button className={styles.finish} onClick={markFinished} disabled={finished}>
-            {finished ? 'Finished ✓' : 'Mark as finished'}
+            {finished ? 'Finished ✓' : finishFailed ? 'Not saved — try again' : 'Mark as finished'}
           </button>
         )}
       </header>

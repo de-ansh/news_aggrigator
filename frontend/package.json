@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "node scripts/copy-pdfjs-assets.mjs && next dev -p 4001",
     "build": "node scripts/copy-pdfjs-assets.mjs && next build",
-    "start": "next start -p 4001"
+    "start": "next start -p 4001",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test 'lib/*.test.ts'"
   },
   "dependencies": {
     "epubjs": "^0.3.93",

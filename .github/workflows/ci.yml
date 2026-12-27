@@ -1,0 +1,45 @@
+# Type checks, tests and the frontend build on every PR and every push to main.
+# The server's auto-deploy (/srv/ops/apps-deploy.sh) waits for these checks and won't deploy a commit whose checks failed.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # Only PR runs are cancelled when superseded: the deploy reads the checks of a merged PR's last commit.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # version from package.json "packageManager"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22 # matches the node:22 images in the Dockerfiles
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter backend
+      - run: pnpm --filter backend db:generate
+      - run: pnpm --filter backend typecheck
+      - run: pnpm --filter backend test
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter frontend
+      - run: pnpm --filter frontend typecheck
+      - run: pnpm --filter frontend test
+      - run: pnpm --filter frontend build

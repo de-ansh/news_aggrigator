@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { driveRefusal } from '@/lib/google';
 import { openDrivePdf } from '@/lib/pdf';
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
@@ -44,7 +45,15 @@ export default function PdfReader({ fileId, token, startPosition, onLocation, on
         if (cancelled) return;
         const status = (e as { status?: number }).status;
         if (status === 401) onAuthError();
-        else if (status === 403 || status === 404) onMissing();
+        else if (status === 404) onMissing();
+        else if (status === 403) {
+          // A 403 is either rate limiting or a file the app can no longer open; ask Drive which.
+          const why = await driveRefusal(fileId, token).catch(() => 'busy' as const);
+          if (cancelled) return;
+          if (why === 'missing') onMissing();
+          else if (why === 'auth') onAuthError();
+          else setError('Google Drive is busy right now. Try again in a minute.');
+        }
         else setError('Could not open this PDF.');
       }
     })();
