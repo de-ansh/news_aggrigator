@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shelves } from './shelves.ts';
+import { shelves, arrange, progressLabel } from './shelves.ts';
 
 const reading = (id: number, updatedAt: string) => ({ id, progress: { finished: false, updatedAt } });
 
@@ -39,4 +39,26 @@ test('search finds books whose title contains every word typed, in any order and
   assert.deepEqual(titles('pdf'), []); // the file extension is not part of the title
   assert.deepEqual(titles('rust'), []);
   assert.equal(searchBooks(books, '').length, 3);
+});
+
+const b = (id: number, title: string, mimeType: string, addedAt: string, progress: null | { position: string; percent: number; finished: boolean; updatedAt: string }) => ({ id, title, mimeType, addedAt, progress });
+const lib = [
+  b(1, 'Zebra.pdf', 'application/pdf', '2026-12-01', { position: '120', percent: 0.32, finished: false, updatedAt: '2026-12-20' }),
+  b(2, 'apple.epub', 'application/epub+zip', '2026-12-10', null),
+  b(3, 'Mango.pdf', 'application/pdf', '2026-12-05', { position: '9', percent: 1, finished: true, updatedAt: '2026-12-25' }),
+];
+
+test('arrange sorts by recently read, recently added or title, and filters by format', () => {
+  assert.deepEqual(arrange(lib, 'read', 'all').map((x) => x.id), [3, 1, 2]); // never-read books by when added
+  assert.deepEqual(arrange(lib, 'added', 'all').map((x) => x.id), [2, 3, 1]);
+  assert.deepEqual(arrange(lib, 'title', 'all').map((x) => x.id), [2, 3, 1]); // case ignored
+  assert.deepEqual(arrange(lib, 'title', 'pdf').map((x) => x.id), [3, 1]);
+  assert.deepEqual(arrange(lib, 'read', 'epub').map((x) => x.id), [2]);
+});
+
+test('progressLabel shows the page for PDFs and the percentage for EPUBs', () => {
+  assert.equal(progressLabel(lib[0]), 'Page 120 · 32%');
+  assert.equal(progressLabel(lib[1]), 'New');
+  assert.equal(progressLabel(lib[2]), 'Finished');
+  assert.equal(progressLabel(b(4, 'x.epub', 'application/epub+zip', '2026-12-01', { position: 'epubcfi(/6/4!/2)', percent: 0.071, finished: false, updatedAt: '2026-12-20' })), '7%');
 });
