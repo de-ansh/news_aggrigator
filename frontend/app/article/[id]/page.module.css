@@ -14,6 +14,9 @@
   color: var(--text-muted);
 }
 
+.topRow { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; }
+.topRow .backBtn { margin-bottom: 0; }
+
 .readerHeader {
   margin-bottom: 2rem;
   padding-bottom: 1rem;
@@ -175,3 +178,58 @@
   border-radius: 3px;
   margin: 0 0.125rem;
 }
+
+/* Reading progress: a thin bar across the top of the screen. */
+.progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 200; pointer-events: none; }
+.progress > div { height: 100%; background: var(--accent); transition: width 0.1s linear; }
+
+.left {
+  position: fixed;
+  bottom: 1rem;
+  left: 1rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.3rem 0.7rem;
+}
+
+.resumed {
+  position: fixed;
+  bottom: 3.2rem;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--text);
+  color: var(--bg);
+  border: none;
+  border-radius: 18px;
+  padding: 0.5rem 1rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  white-space: nowrap;
+}
+
+/* After the article: the next one in the list. */
+.after { margin: 3rem 0 6rem; padding-top: 1.5rem; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 0.75rem; }
+.nextCard {
+  text-align: left;
+  background: var(--bg-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 1rem 1.1rem;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 1rem;
+}
+.nextCard span { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+.nextCard strong { font-weight: 600; line-height: 1.35; }
+.nextCard:hover { border-color: var(--accent); }
+.prevLink { align-self: flex-start; background: none; border: none; color: var(--accent); font-size: 0.875rem; cursor: pointer; padding: 0; }
+
+/* Touch screens have no keyboard to hint at. */
+@media (pointer: coarse) { .keyboardHints { display: none; } }

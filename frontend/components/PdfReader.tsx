@@ -6,6 +6,7 @@ import { driveRefusal } from '@/lib/google';
 import { openDrivePdf, openPdfBytes } from '@/lib/pdf';
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
+import { defaultSpread, swipeTurn } from '@/lib/turns';
 import { ContentsEntry, flattenContents } from '@/lib/contents';
 import { Contents, Scrubber, useContentsPanel } from './Contents';
 import { Marks } from './Marks';
@@ -25,15 +26,18 @@ type Props = {
   onAuthError: () => void;
 };
 
-const SPREAD_MIN_WIDTH = 1100;
+const SPREAD_KEY = 'reader.pdf.spread'; // '1' or '2' once the reader has chosen; otherwise by screen shape
 const THEME_KEY = 'reader.epub.theme'; // one Light/Dark choice for EPUBs and PDFs
 const ZOOMS = [1, 1.25, 1.5, 2, 3];
-const KEEP_RENDERED = 6; // drawn pages kept for instant turns; each can take tens of MB
+const KEEP_RENDERED = 8; // drawn pages kept for instant turns (this view, 2 ahead, 1 behind); each can take tens of MB
+const DOUBLE_TAP_MS = 280;
 
 export default function PdfReader({ bookId, fileId, token, data, startPosition, onLocation, onMissing, onAuthError }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => Math.max(1, Number(startPosition) || 1));
-  const [spread, setSpread] = useState(false);
+  const [spreadChoice, setSpreadChoice] = useState<'1' | '2' | null>(null);
+  const [turning, setTurning] = useState(false); // the new page is still being drawn: the old one is dimmed
+  const [chromeHidden, setChromeHidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
   const [zoomIndex, setZoomIndex] = useState(0);
@@ -46,7 +50,10 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   const [outlinePages, setOutlinePages] = useState<(number | null)[]>([]);
   const [stageSize, setStageSize] = useState('');
   const stageRef = useRef<HTMLDivElement>(null);
-  const touchX = useRef<number | null>(null);
+  // One finger: a swipe (x, y, time); two fingers: a pinch (starting distance). Taps in the middle wait for a second tap.
+  const touch = useRef<{ x: number; y: number; t: number; dx: number } | null>(null);
+  const pinch = useRef<number | null>(null);
+  const middleTap = useRef<number | null>(null);
   // Saved only when the page actually changes. Re-reporting the same page (on open, or when a token renewal reloads
   // the document in a tab left open) would send an old position with a fresh time and roll back another device.
   const reported = useRef(String(page));
@@ -102,11 +109,16 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   }, []);
 
   useEffect(() => {
-    const check = () => setSpread(window.innerWidth >= SPREAD_MIN_WIDTH);
-    check();
-    window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
+    const saved = localStorage.getItem(SPREAD_KEY);
+    if (saved === '1' || saved === '2') setSpreadChoice(saved);
   }, []);
+  const [stageW, stageH] = stageSize.split('x').map(Number);
+  const spread = spreadChoice ? spreadChoice === '2' : defaultSpread(stageW || 0, stageH || 0);
+  const chooseSpread = () => {
+    const next = spread ? '1' : '2';
+    localStorage.setItem(SPREAD_KEY, next);
+    setSpreadChoice(next);
+  };
 
   useEffect(() => {
     rendered.current.clear();
@@ -148,17 +160,21 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   // Render the current page (and the next one in a two-page spread), then draw the following view ahead of time.
   useEffect(() => {
     const stage = stageRef.current;
-    if (!pdf || !stage) return;
+    if (!pdf || !stage || !stageSize) return;
     let cancelled = false;
+    const per = spread ? 2 : 1;
     const view = (first: number) => (spread && first < pdf.numPages ? [first, first + 1] : [first]);
     const pages = view(page);
+    setTurning(true);
     (async () => {
       const canvases = await Promise.all(pages.map((n) => draw(n, pages.length)));
       if (cancelled) return;
       stage.replaceChildren(...canvases);
+      setTurning(false);
       if (zoom > 1) stage.scrollTo(0, 0);
-      const next = page + pages.length;
-      if (next <= pdf.numPages) for (const n of view(next)) draw(n, view(next).length).catch(() => {});
+      // Draw ahead (two views) and keep the one behind, so turning either way is instant.
+      for (const first of [page + per, page + 2 * per, page - per])
+        if (first >= 1 && first <= pdf.numPages) for (const n of view(first)) draw(n, view(first).length).catch(() => {});
     })().catch((e) => {
       if (cancelled) return;
       if ((e as { status?: number }).status === 401) onAuthError(); // token expired while loading pages
@@ -215,6 +231,28 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
     return () => ro.disconnect();
   }, []);
 
+  // Safari zooms the whole site on a pinch unless its gesture events are cancelled; the reader zooms the page instead.
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const stop = (e: Event) => e.preventDefault();
+    stage.addEventListener('gesturestart', stop);
+    stage.addEventListener('gesturechange', stop);
+    return () => {
+      stage.removeEventListener('gesturestart', stop);
+      stage.removeEventListener('gesturechange', stop);
+    };
+  }, []);
+
+  // While a finger drags, the page follows it; it slides back if the drag doesn't turn.
+  const shift = (px: number, animate: boolean) => {
+    for (const c of Array.from(stageRef.current?.children ?? []) as HTMLElement[]) {
+      c.style.transition = animate ? 'transform 0.18s ease-out' : 'none';
+      c.style.transform = px ? `translateX(${px}px)` : '';
+    }
+  };
+  const zoomBy = (steps: number) => setZoomIndex((z) => Math.min(ZOOMS.length - 1, Math.max(0, z + steps)));
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') go(step);
@@ -243,25 +281,66 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
       <div className={styles.reader}>
         <div
           ref={stageRef}
-          className={`${styles.stage} ${dark ? styles.dark : ''} ${zoom > 1 ? styles.zoomed : ''}`}
+          className={`${styles.stage} ${dark ? styles.dark : ''} ${zoom > 1 ? styles.zoomed : ''} ${turning ? styles.turning : ''}`}
           onClick={(e) => {
-            if (zoom > 1) return;
             const r = e.currentTarget.getBoundingClientRect();
-            const side = tapSide((e.clientX - r.left) / r.width);
-            if (side) go(side === 'next' ? step : -step);
+            const side = zoom > 1 ? null : tapSide((e.clientX - r.left) / r.width);
+            if (side) return go(side === 'next' ? step : -step);
+            // The middle (or anywhere when zoomed): one tap shows or hides the toolbar, a double tap zooms.
+            if (middleTap.current) {
+              clearTimeout(middleTap.current);
+              middleTap.current = null;
+              return setZoomIndex((z) => (z === 0 ? ZOOMS.indexOf(2) : 0));
+            }
+            middleTap.current = window.setTimeout(() => {
+              middleTap.current = null;
+              setChromeHidden((h) => !h);
+            }, DOUBLE_TAP_MS);
           }}
-          onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
+          onTouchStart={(e) => {
+            if (e.touches.length === 2) {
+              touch.current = null;
+              shift(0, true);
+              pinch.current = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+            } else if (e.touches.length === 1 && zoom === 1) {
+              touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), dx: 0 };
+            }
+          }}
+          onTouchMove={(e) => {
+            const t = touch.current;
+            if (!t || e.touches.length !== 1) return;
+            const dx = e.touches[0].clientX - t.x;
+            if (Math.abs(dx) > Math.abs(e.touches[0].clientY - t.y)) shift((t.dx = dx), false);
+          }}
           onTouchEnd={(e) => {
-            if (touchX.current === null || zoom > 1) return;
-            const dx = e.changedTouches[0].clientX - touchX.current;
-            if (Math.abs(dx) > 50) go(dx < 0 ? step : -step);
-            touchX.current = null;
+            if (pinch.current !== null && e.touches.length < 2) {
+              const a = e.changedTouches[0];
+              const b = e.touches[0] ?? e.changedTouches[1];
+              if (a && b) {
+                const ratio = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.current;
+                if (ratio > 1.15) zoomBy(ratio > 1.8 ? 2 : 1);
+                else if (ratio < 0.87) zoomBy(ratio < 0.55 ? -2 : -1);
+              }
+              pinch.current = null;
+              return;
+            }
+            const t = touch.current;
+            touch.current = null;
+            if (!t || e.touches.length) return;
+            const end = e.changedTouches[0];
+            const turn = swipeTurn({ dx: end.clientX - t.x, dy: end.clientY - t.y, ms: Date.now() - t.t, width: e.currentTarget.clientWidth });
+            const atEnd = turn === 'next' ? page + step > (pdf?.numPages ?? 0) : turn === 'prev' && page === 1;
+            if (turn && !atEnd) {
+              e.preventDefault(); // no click (tap) after a swipe
+              shift(0, false);
+              go(turn === 'next' ? step : -step);
+            } else shift(0, true);
           }}
         >
           {!pdf && <p className={styles.message}>Opening…</p>}
         </div>
         {pdf && (
-          <div className={styles.footerBar}>
+          <div className={`${styles.footerBar} ${chromeHidden ? styles.chromeHidden : ''}`}>
             {outline.length > 0 && (
               <button onClick={panel.toggle} aria-pressed={panel.docked}>
                 Contents
@@ -275,10 +354,13 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
               format={(v) => `Page ${v}${spread && v < pdf.numPages ? `–${v + 1}` : ''} of ${pdf.numPages}`}
               onJump={setPage}
             />
-            <button onClick={() => setZoomIndex((z) => Math.max(0, z - 1))} disabled={zoomIndex === 0} aria-label="Zoom out">
+            <button onClick={chooseSpread} aria-label={spread ? 'Show one page at a time' : 'Show two pages side by side'}>
+              {spread ? '1 page' : '2 pages'}
+            </button>
+            <button onClick={() => zoomBy(-1)} disabled={zoomIndex === 0} aria-label="Zoom out">
               −
             </button>
-            <button onClick={() => setZoomIndex((z) => Math.min(ZOOMS.length - 1, z + 1))} disabled={zoomIndex === ZOOMS.length - 1} aria-label="Zoom in">
+            <button onClick={() => zoomBy(1)} disabled={zoomIndex === ZOOMS.length - 1} aria-label="Zoom in">
               +
             </button>
             <button

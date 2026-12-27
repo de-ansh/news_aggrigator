@@ -13,7 +13,17 @@
   gap: 8px;
   overflow: hidden;
   cursor: pointer;
-  touch-action: manipulation; /* phones: no double-tap zoom swallowing quick taps */
+  touch-action: none; /* the reader handles swipes, pinches and double taps itself; the site never zooms */
+}
+
+.stage canvas {
+  transition: opacity 0.15s;
+}
+
+/* A turn waiting for its page to draw: dim the old one, after a moment, so pages drawn ahead never flicker. */
+.stage.turning canvas {
+  opacity: 0.45;
+  transition: opacity 0.15s 0.12s;
 }
 
 .stage canvas {
@@ -58,6 +68,8 @@
   text-align: center;
   padding: 2rem;
 }
+
+.chapterLeft { font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
 
 .footerBar {
   display: flex;
@@ -175,7 +187,7 @@
   align-items: flex-start;
   justify-content: flex-start;
   cursor: grab;
-  touch-action: pan-x pan-y pinch-zoom;
+  touch-action: pan-x pan-y; /* pinch is the reader's zoom, not the site's */
 }
 
 .stage.zoomed canvas {
@@ -361,4 +373,11 @@
   color: var(--accent);
   font-weight: 600;
   box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* The toolbar faded out by a tap in the middle of the page; it keeps its space, so the page isn't redrawn. */
+.chromeHidden {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
 }
