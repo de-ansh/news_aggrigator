@@ -27,6 +27,9 @@ model Article {
   canonicalUrl String             @map("canonical_url")
   publishedAt  DateTime?          @map("published_at")
   status       String             @default("pending")
+  attempts     Int                @default(0) // failed page fetches that may work later (timeouts, 429, 5xx)
+  nextTryAt    DateTime?          @map("next_try_at")
+  feedHtml     String?            @map("feed_html") // the article as the feed gave it: shown when the page can't be read
   createdAt    DateTime           @default(now()) @map("created_at")
   source       Source             @relation(fields: [sourceId], references: [id], onDelete: Cascade)
   content      ArticleContent?
@@ -46,6 +49,7 @@ model ArticleContent {
   leadImage String?  @map("lead_image")
   author    String?
   wordCount Int?     @map("word_count")
+  fromFeed  Boolean  @default(false) @map("from_feed") // the feed's version, not the page's
   createdAt DateTime @default(now()) @map("created_at")
   article   Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
 

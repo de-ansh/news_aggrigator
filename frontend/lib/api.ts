@@ -20,6 +20,7 @@ export interface Article {
   source_title: string;
   clean_html?: string;
   plain_text?: string;
+  from_feed?: boolean; // the site couldn't be read: this is the feed's copy, maybe shortened
   notes?: string;
 }
 

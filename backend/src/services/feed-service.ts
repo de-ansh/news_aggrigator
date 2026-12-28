@@ -76,7 +76,7 @@ function fixRelativeUrls(html: string, baseUrl: string): string {
   return doc.body.innerHTML;
 }
 
-type FeedEntry = { guid: string; title: string; url: string; publishedAt: string };
+type FeedEntry = { guid: string; title: string; url: string; publishedAt: string; feedHtml?: string | null };
 
 // tdd.cat (The Daily Diff) feed items are whole daily editions; split each edition page into its stories.
 // Not the page's JSON-LD: that lists only the first 10 stories.
@@ -99,7 +99,7 @@ async function feedEntries(source: { id: number; feedUrl: string }): Promise<Fee
     const url = item.link || item.url;
     const publishedAt = item.pubDate || item.isoDate || new Date().toISOString();
     if (!url || !guid) continue;
-    entries.push({ guid, title: item.title || 'Untitled', url, publishedAt });
+    entries.push({ guid, title: item.title || 'Untitled', url, publishedAt, feedHtml: feedItemHtml(item) });
   }
 
   if (new URL(source.feedUrl).hostname !== 'tdd.cat') return entries;
@@ -138,7 +138,7 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
 
   for (const source of sources) {
     try {
-      for (const { guid, title, url, publishedAt } of await feedEntries(source)) {
+      for (const { guid, title, url, publishedAt, feedHtml = null } of await feedEntries(source)) {
         try {
           await prisma.article.create({
             data: {
@@ -148,12 +148,15 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
               canonicalUrl: url,
               publishedAt: new Date(publishedAt),
               status: 'pending',
+              feedHtml,
             },
           });
           added++;
         } catch (err) {
           // Only a duplicate guid is expected; anything else fails this source so it is reported and retried next run.
           if ((err as { code?: string }).code !== 'P2002') throw err;
+          // Articles saved before feed copies were kept get one, while the feed still lists them.
+          if (feedHtml) await prisma.article.updateMany({ where: { guid, feedHtml: null }, data: { feedHtml } });
         }
       }
 
@@ -175,106 +178,103 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
   return { added, failed, errors };
 }
 
+// Page fetches that may work later are retried this many times in all, waiting 30 min, 2 h, then 8 h.
+const MAX_TRIES = 4;
+const retryDelayMs = (attempts: number) => 30 * 60_000 * 4 ** (attempts - 1);
+const MIN_WORDS = 50; // less than this from a page is a teaser, cookie notice or error page, not the article
+const MIN_FEED_WORDS = 20;
+
+/** A page fetch failure; `retry` when it may work later (network error, timeout, 408, 429, 5xx). */
+class PageProblem extends Error {
+  constructor(message: string, readonly retry: boolean) {
+    super(message);
+  }
+}
+
+type Extracted = { cleanHtml: string; plainText: string; leadImage: string | null; author: string | null; wordCount: number };
+
+/** Clean, safe HTML with absolute links, and its text. */
+function clean(html: string, url: string): Omit<Extracted, 'author'> {
+  const cleanHtml = sanitizeHtml(fixRelativeUrls(html, url), SANITIZE_OPTIONS);
+  const doc = new JSDOM(cleanHtml).window.document;
+  const plainText = doc.body.textContent || '';
+  const wordCount = plainText.trim().split(/\s+/).filter((w) => w.length > 0).length;
+  return { cleanHtml, plainText, leadImage: doc.querySelector('img[src]')?.getAttribute('src') ?? null, wordCount };
+}
+
+async function readPage(url: string): Promise<Extracted> {
+  let response: Response;
+  try {
+    response = await fetch(url, { headers: FETCH_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(15000) });
+  } catch (err) {
+    throw new PageProblem(`Fetch failed: ${err instanceof Error ? err.message : 'unknown'}`, true);
+  }
+  if (!response.ok) throw new PageProblem(`HTTP ${response.status}`, response.status === 408 || response.status === 429 || response.status >= 500);
+  const html = await response.text().catch(() => {
+    throw new PageProblem('Failed to read response body', true);
+  });
+  if (!html || html.length < 100) throw new PageProblem('Response too short or empty', false);
+  let parsed: { content?: string | null; byline?: string | null } | null;
+  try {
+    parsed = new Readability(new JSDOM(html, { url }).window.document, { charThreshold: 100 }).parse();
+  } catch {
+    throw new PageProblem('Failed to parse HTML', false);
+  }
+  if (!parsed?.content) throw new PageProblem('No content extracted by Readability', false);
+  const content = clean(parsed.content, url);
+  if (content.wordCount < MIN_WORDS) throw new PageProblem(`Content too short (${content.wordCount} words)`, false);
+  return { ...content, author: parsed.byline ?? null };
+}
+
+/** The fullest text a feed item carries (rss-parser item), kept as the article's fallback. */
+export function feedItemHtml(item: Record<string, unknown>): string | null {
+  for (const key of ['content:encoded', 'content', 'summary', 'contentSnippet']) {
+    const v = item[key];
+    if (typeof v === 'string' && v.trim()) return v;
+  }
+  return null;
+}
+
 export async function extractPendingArticles(limit = 20, delayMs = 300, logErrors = false): Promise<{ success: number; failed: number; errors: Array<{ title: string; error: string }> }> {
   const articles = await prisma.article.findMany({
-    where: { status: 'pending' },
+    where: { status: 'pending', OR: [{ nextTryAt: null }, { nextTryAt: { lte: new Date() } }] },
     // Newest first: a large backlog (e.g. an archive import) must not hold today's articles back for days.
     orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
     take: limit,
-    include: { source: true },
   });
 
   let success = 0;
   let failed = 0;
   const errors: Array<{ title: string; error: string }> = [];
 
+  const save = async (id: number, c: Extracted, fromFeed: boolean) => {
+    const data = { cleanHtml: c.cleanHtml, plainText: c.plainText, leadImage: c.leadImage, author: c.author, wordCount: c.wordCount, fromFeed };
+    await prisma.articleContent.upsert({ where: { articleId: id }, update: data, create: { articleId: id, ...data } });
+    await prisma.article.update({ where: { id }, data: { status: 'extracted', nextTryAt: null } });
+  };
+
   for (const article of articles) {
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
-
-      let response: Response;
-      try {
-        response = await fetch(article.canonicalUrl, {
-          headers: FETCH_HEADERS,
-          redirect: 'follow',
-          signal: controller.signal,
-        });
-      } catch (err) {
-        clearTimeout(timeout);
-        const errorMsg = err instanceof Error ? err.message : 'Unknown fetch error';
-        throw new Error(`Fetch failed: ${errorMsg}`);
-      }
-      clearTimeout(timeout);
-
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-      let html: string;
-      try {
-        html = await response.text();
-      } catch (err) {
-        throw new Error('Failed to read response body');
-      }
-
-      if (!html || html.length < 100) {
-        throw new Error('Response too short or empty');
-      }
-
-      let dom: JSDOM;
-      let reader: Readability;
-      let parsed: any;
-
-      try {
-        dom = new JSDOM(html, { url: article.canonicalUrl });
-        reader = new Readability(dom.window.document, { charThreshold: 100 });
-        parsed = reader.parse();
-      } catch (err) {
-        throw new Error('Failed to parse HTML');
-      }
-
-      if (!parsed?.content) {
-        throw new Error('No content extracted by Readability');
-      }
-
-      let cleanHtml = fixRelativeUrls(parsed.content, article.canonicalUrl);
-      cleanHtml = sanitizeHtml(cleanHtml, SANITIZE_OPTIONS);
-
-      const textDom = new JSDOM(cleanHtml);
-      const plainText = textDom.window.document.body.textContent || '';
-      const wordCount = plainText.trim().split(/\s+/).filter((w) => w.length > 0).length;
-
-      if (wordCount < 50) {
-        throw new Error(`Content too short (${wordCount} words)`);
-      }
-
-      const firstImg = textDom.window.document.querySelector('img[src]');
-      const leadImage = firstImg?.getAttribute('src') ?? null;
-
-      await prisma.articleContent.upsert({
-        where: { articleId: article.id },
-        update: { cleanHtml, plainText, leadImage, author: parsed.byline, wordCount },
-        create: { articleId: article.id, cleanHtml, plainText, leadImage, author: parsed.byline, wordCount },
-      });
-
-      await prisma.article.update({
-        where: { id: article.id },
-        data: { status: 'extracted' },
-      });
-
+      await save(article.id, await readPage(article.canonicalUrl), false);
       success++;
     } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Unknown error';
-      errors.push({ title: article.title, error: errorMsg });
-
-      if (logErrors) {
-        console.log(`  ✗ ${article.title}: ${errorMsg}`);
+      const problem = err instanceof PageProblem ? err : new PageProblem(err instanceof Error ? err.message : 'Unknown error', false);
+      const attempts = article.attempts + 1;
+      if (problem.retry && attempts < MAX_TRIES) {
+        await prisma.article.update({ where: { id: article.id }, data: { attempts, nextTryAt: new Date(Date.now() + retryDelayMs(attempts)) } });
+      } else {
+        // The page can't be read: the feed's own copy, when it is more than a teaser, beats leaving the article out.
+        const feed = article.feedHtml ? clean(article.feedHtml, article.canonicalUrl) : null;
+        if (feed && feed.wordCount >= MIN_FEED_WORDS) {
+          await save(article.id, { ...feed, author: null }, true);
+          success++;
+        } else {
+          await prisma.article.update({ where: { id: article.id }, data: { status: 'fetch_failed', attempts } });
+          failed++;
+        }
       }
-
-      await prisma.article.update({
-        where: { id: article.id },
-        data: { status: 'fetch_failed' },
-      });
-      failed++;
+      errors.push({ title: article.title, error: problem.message });
+      if (logErrors) console.log(`  ✗ ${article.title}: ${problem.message}`);
     }
 
     await new Promise((r) => setTimeout(r, delayMs));

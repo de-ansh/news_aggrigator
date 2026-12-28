@@ -52,7 +52,7 @@ export function startScheduler() {
       }
 
       console.log(`[Scheduler] Extracting... (${stats.pending} pending)`);
-      const result = await extractPendingArticles(10);
+      const result = await extractPendingArticles(25);
       console.log(`[Scheduler] Extract complete: ${result.success} success, ${result.failed} failed`);
     } catch (error) {
       console.error('[Scheduler] Extract error:', error);
