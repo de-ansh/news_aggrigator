@@ -7,6 +7,7 @@ import { bookRoutes } from './books/routes.js';
 import { articleMarkRoutes } from './articles/marks.js';
 import { statsRoutes } from './stats.js';
 import { lookUpRoutes } from './lookup.js';
+import { collectionRoutes } from './books/collections.js';
 import { driveRoutes, googleOAuth } from './drive/routes.js';
 import { parseKey } from './drive/crypto.js';
 import { getStats, fetchAllFeeds } from './services/feed-service.js';
@@ -51,6 +52,7 @@ await fastify.register(bookRoutes, { db: prisma });
 await fastify.register(articleMarkRoutes, { db: prisma });
 await fastify.register(statsRoutes, { db: prisma });
 await fastify.register(lookUpRoutes, {});
+await fastify.register(collectionRoutes, { db: prisma });
 
 // Google Drive logins kept on the server (optional): only when all four settings are present, otherwise the browser
 // keeps asking Google for 1-hour tokens itself.
