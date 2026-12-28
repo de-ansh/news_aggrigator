@@ -151,3 +151,18 @@ test('mark as unread: the progress goes, for that user only', async () => {
   assert.equal((await list(A))[0].progress, null);
   assert.equal((await list(B))[0].progress.position, '5');
 });
+
+test('edit a book: its title and author, for its owner only', async () => {
+  await add(A, [pdf]);
+  const [book] = await list(A);
+  assert.equal(book.author, '');
+  const edit = (user: string, body: object) => app.inject({ method: 'PATCH', url: `/api/books/${book.id}`, headers: as(user), payload: body });
+  const r = await edit(A, { title: '  Designing Data-Intensive Applications (2nd ed.) ', author: 'Martin Kleppmann' });
+  assert.equal(r.statusCode, 200);
+  assert.deepEqual([r.json().title, r.json().author], ['Designing Data-Intensive Applications (2nd ed.)', 'Martin Kleppmann']);
+  assert.equal((await edit(A, { author: '' })).json().author, ''); // the title stays
+  assert.equal((await list(A))[0].title, 'Designing Data-Intensive Applications (2nd ed.)');
+  assert.equal((await edit(A, { title: '   ' })).statusCode, 400);
+  assert.equal((await edit(A, {})).statusCode, 400);
+  assert.equal((await edit(B, { title: 'Mine now' })).statusCode, 404);
+});

@@ -116,6 +116,8 @@ export interface Book {
   id: number;
   driveFileId: string;
   title: string;
+  /** Set by the reader in Edit details; '' when not set. */
+  author: string;
   mimeType: string;
   addedAt: string;
   progress: { position: string; percent: number; finished: boolean; updatedAt: string } | null;
@@ -157,6 +159,12 @@ export async function saveProgress(
 }
 
 /** Mark as unread: the book's progress is cleared everywhere, so it opens at the start. */
+export async function updateBook(id: number, details: { title?: string; author?: string }): Promise<{ id: number; title: string; author: string }> {
+  const res = await fetch(`${API_BASE}/api/books/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(details) });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Could not save the details.');
+  return res.json();
+}
+
 export async function clearProgress(id: number): Promise<void> {
   const res = await fetch(`${API_BASE}/api/books/${id}/progress`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to mark the book as unread');

@@ -15,11 +15,11 @@ export function shelves<T extends Shelvable>(books: T[]): { continueReading: T[]
 
 const words = (s: string) => s.toLowerCase().replace(/\.(pdf|epub)$/, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
-/** Books whose title has every word of the query (any order, any case; underscores and dashes count as spaces). */
-export function searchBooks<T extends { title: string }>(books: T[], query: string): T[] {
+/** Books whose title or author has every word of the query (any order, any case; underscores and dashes count as spaces). */
+export function searchBooks<T extends { title: string; author?: string }>(books: T[], query: string): T[] {
   const wanted = words(query);
   return books.filter((b) => {
-    const have = words(b.title).join(' ');
+    const have = [...words(b.title), ...words(b.author ?? '')].join(' ');
     return wanted.every((w) => have.includes(w));
   });
 }

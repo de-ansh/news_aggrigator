@@ -233,6 +233,49 @@
 .driveLine { margin-top: 2rem; font-size: 0.8rem; color: var(--text-muted); }
 .driveLine button { background: none; border: none; color: var(--accent); font-size: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
 
+.cardAuthor {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Edit details (EditDetails.tsx). */
+.editDialog {
+  width: min(420px, calc(100vw - 2rem));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 1.25rem;
+}
+.editDialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+.editDialog h2 { margin: 0 0 1rem; font-size: 1.1rem; }
+.editDialog label { display: grid; gap: 0.3rem; margin-bottom: 0.8rem; font-size: 0.85rem; }
+.editDialog input {
+  font: inherit;
+  font-size: 1rem; /* 16px: iOS doesn't zoom in on focus */
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+}
+.editHint { font-size: 0.75rem; color: var(--text-muted); margin: 0 0 0.8rem; }
+.editError { color: #c0392b; font-size: 0.85rem; margin: 0 0 0.8rem; }
+.editActions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.editActions button {
+  font: inherit;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.editActions .editSave { background: var(--accent); border-color: transparent; color: #fff; }
+
 /* Collections (Collections.tsx). */
 .nameForm { display: inline-flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
 .nameForm input { padding: 0.5rem 0.6rem; font-size: 0.9rem; color: var(--text); background: var(--bg-alt); border: 1px solid var(--border); border-radius: 8px; min-width: 12rem; }

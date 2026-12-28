@@ -9,6 +9,7 @@ import { bookCover } from '@/lib/covers';
 import { Kind, SortBy, arrange, progressLabel, searchBooks, shelves } from '@/lib/shelves';
 import { offlineBookIds } from '@/lib/offline-books';
 import { useMe } from '@/lib/useMe';
+import { EditDetails } from './EditDetails';
 import styles from './page.module.css';
 
 function useCover(book: Book, email: string | undefined, connected: boolean) {
@@ -38,6 +39,7 @@ type CardProps = {
   onRemove: (book: Book) => void;
   onFinish: (book: Book) => void;
   onCollections: (book: Book) => void;
+  onEdit: (book: Book) => void;
 };
 
 function Cover({ book, cover, offline }: { book: Book; cover: string | null; offline: boolean }) {
@@ -62,7 +64,7 @@ function Cover({ book, cover, offline }: { book: Book; cover: string | null; off
 }
 
 /** The ⋯ menu: the rarely used actions, kept away from the cover so they aren't hit by mistake. */
-function BookMenu({ book, onRemove, onFinish, onCollections }: Pick<CardProps, 'book' | 'onRemove' | 'onFinish' | 'onCollections'>) {
+function BookMenu({ book, onRemove, onFinish, onCollections, onEdit }: Pick<CardProps, 'book' | 'onRemove' | 'onFinish' | 'onCollections' | 'onEdit'>) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -90,6 +92,9 @@ function BookMenu({ book, onRemove, onFinish, onCollections }: Pick<CardProps, '
           <button role="menuitem" onClick={() => (setOpen(false), onFinish(book))}>
             {book.progress?.finished ? 'Mark as unread' : 'Mark as finished'}
           </button>
+          <button role="menuitem" onClick={() => (setOpen(false), onEdit(book))}>
+            Edit details…
+          </button>
           <button role="menuitem" className={styles.danger} onClick={() => (setOpen(false), onRemove(book))}>
             Remove from shelf
           </button>
@@ -99,7 +104,7 @@ function BookMenu({ book, onRemove, onFinish, onCollections }: Pick<CardProps, '
   );
 }
 
-function BookCard({ book, email, connected, offline, onRemove, onFinish, onCollections }: CardProps) {
+function BookCard({ book, email, connected, offline, onRemove, onFinish, onCollections, onEdit }: CardProps) {
   const cover = useCover(book, email, connected);
   const percent = Math.round((book.progress?.percent ?? 0) * 100);
   return (
@@ -108,19 +113,20 @@ function BookCard({ book, email, connected, offline, onRemove, onFinish, onColle
       <Link href={`/book/${book.id}`} className={styles.cardTitle}>
         {plainTitle(book)}
       </Link>
+      {book.author && <span className={styles.cardAuthor}>{book.author}</span>}
       <div className={styles.meta}>
         <div className={styles.bar} aria-hidden>
           <div style={{ width: `${percent}%` }} />
         </div>
         <span>{progressLabel(book)}</span>
-        <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} />
+        <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} onEdit={onEdit} />
       </div>
     </div>
   );
 }
 
 /** A book being read: bigger, with where the reader is and a Resume button. */
-function ContinueCard({ book, email, connected, offline, onRemove, onFinish, onCollections }: CardProps) {
+function ContinueCard({ book, email, connected, offline, onRemove, onFinish, onCollections, onEdit }: CardProps) {
   const cover = useCover(book, email, connected);
   const percent = Math.round((book.progress?.percent ?? 0) * 100);
   return (
@@ -130,6 +136,7 @@ function ContinueCard({ book, email, connected, offline, onRemove, onFinish, onC
         <Link href={`/book/${book.id}`} className={styles.continueTitle}>
           {plainTitle(book)}
         </Link>
+        {book.author && <span className={styles.cardAuthor}>{book.author}</span>}
         <span className={styles.continueWhere}>{progressLabel(book)}</span>
         <div className={styles.bar} aria-label={`${percent}% read`}>
           <div style={{ width: `${percent}%` }} />
@@ -138,7 +145,7 @@ function ContinueCard({ book, email, connected, offline, onRemove, onFinish, onC
           <Link href={`/book/${book.id}`} className={styles.resume}>
             Resume
           </Link>
-          <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} />
+          <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} onEdit={onEdit} />
         </div>
       </div>
     </div>
@@ -318,6 +325,8 @@ export default function LibraryPage() {
     }
   };
 
+  const [editing, setEditing] = useState<Book | null>(null);
+
   const handleRemove = async (book: Book) => {
     if (!confirm(`Remove "${book.title}" from your shelf? The file stays in your Google Drive.`)) return;
     await removeBook(book.id).catch(() => setError('Could not remove the book.'));
@@ -339,10 +348,11 @@ export default function LibraryPage() {
   const shown = arrange(chosen ? (books ?? []).filter((b) => chosen.bookIds.includes(b.id)) : (books ?? []), sort, kind);
   const s = shelves(shown);
   const continuing = new Set(s.continueReading.map((b) => b.id));
-  const card = { email: me?.email, connected, offlineIds, onRemove: handleRemove, onFinish: handleFinish, onCollections: setCollectionsFor };
+  const card = { email: me?.email, connected, offlineIds, onRemove: handleRemove, onFinish: handleFinish, onCollections: setCollectionsFor, onEdit: setEditing };
 
   return (
     <div className={styles.container}>
+      {editing && <EditDetails book={editing} onSaved={load} onClose={() => setEditing(null)} />}
       <header className={styles.header}>
         <div className={styles.headerContent}>
           <Link href="/" className={styles.back}>
