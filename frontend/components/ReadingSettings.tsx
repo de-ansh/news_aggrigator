@@ -11,8 +11,10 @@ const PDF_THEME_KEY = 'reader.epub.theme'; // the PDF reader's Light/Dark; kept 
 export function useReadingSettings() {
   const [settings, setSettings] = useState<Settings>(DEFAULTS);
   const [prefersDark, setPrefersDark] = useState(false);
+  const [loaded, setLoaded] = useState(false); // the saved settings are read (DEFAULTS until then)
   useEffect(() => {
     setSettings(parseSettings(localStorage.getItem(KEY), { size: localStorage.getItem('reader.epub.fontSize'), theme: localStorage.getItem(PDF_THEME_KEY) }));
+    setLoaded(true);
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
     const update = () => setPrefersDark(mq.matches);
     update();
@@ -27,7 +29,7 @@ export function useReadingSettings() {
       return v;
     });
   }, []);
-  return { settings, theme: resolveTheme(settings.theme, prefersDark), change };
+  return { settings, theme: resolveTheme(settings.theme, prefersDark), change, loaded };
 }
 
 function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
@@ -46,7 +48,7 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
 }
 
 /** The "Aa" button and its panel: text size, font, line spacing, width and theme. */
-export function ReadingSettings({ settings, change, showWidth = true }: { settings: Settings; change: (s: Partial<Settings>) => void; showWidth?: boolean }) {
+export function ReadingSettings({ settings, change, showWidth = true, showLayout = false }: { settings: Settings; change: (s: Partial<Settings>) => void; showWidth?: boolean; showLayout?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -91,6 +93,7 @@ export function ReadingSettings({ settings, change, showWidth = true }: { settin
           <Choice label="Spacing" value={settings.spacing} options={[['tight', 'Tight'], ['normal', 'Normal'], ['loose', 'Loose']]} onChange={(spacing) => change({ spacing })} />
           <Choice label="Alignment" value={settings.align} options={[['left', 'Left'], ['justify', 'Justified']]} onChange={(align) => change({ align })} />
           {showWidth && <Choice label="Width" value={settings.width} options={[['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']]} onChange={(width) => change({ width })} />}
+          {showLayout && <Choice label="Page turns" value={settings.layout} options={[['pages', 'Pages'], ['scroll', 'Scroll']]} onChange={(layout) => change({ layout })} />}
           <Choice label="Theme" value={settings.theme} options={[['auto', 'Auto'], ['light', 'Light'], ['sepia', 'Sepia'], ['dark', 'Dark']]} onChange={(theme) => change({ theme })} />
         </div>
       )}
