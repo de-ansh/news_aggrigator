@@ -17,6 +17,8 @@ import { ImageZoom, NotePopup } from '@/components/Overlays';
 import { isNoteLink, linkFacts, noteElement, noteText } from '@/lib/footnotes';
 import { HighlightButtons } from '@/components/HighlightButtons';
 import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
+import { QueueButton } from '@/components/QueueButton';
+import { KeepAwakeButton } from '@/components/KeepAwakeButton';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
@@ -158,7 +160,17 @@ export default function ArticlePage() {
     onScroll(); // a short article that fits on screen is read once shown
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll);
+    const persist = () => {
+      cancelAnimationFrame(frame);
+      // Mobile may freeze/discard without pagehide or React unmount.
+      save.call(measure());save.flush();
+    };
+    const onVisibility = () => {if(document.visibilityState==='hidden')persist();};
+    document.addEventListener('visibilitychange',onVisibility);
+    window.addEventListener('pagehide',persist);
     return () => {
+      document.removeEventListener('visibilitychange',onVisibility);
+      window.removeEventListener('pagehide',persist);
       cancelAnimationFrame(frame);
       save.flush();
       window.removeEventListener('scroll', onScroll);
@@ -334,6 +346,8 @@ export default function ArticlePage() {
           </div>
           <div className={styles.actions}>
             <button onClick={handleStar} title="Saved articles can be read without a connection">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>
+            <QueueButton item={{id:article.id,title:article.title,source:article.source_title}} />
+            <KeepAwakeButton />
             {speechOk && (
               <button onClick={() => setListening(true)} aria-pressed={listening} title="Read the article aloud from where you are">
                 Listen
@@ -426,7 +440,7 @@ export default function ArticlePage() {
         />
       )}
       {zoom && <ImageZoom src={zoom.src} alt={zoom.alt} onClose={() => setZoom(null)} />}
-      {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
+      {listening && <ReadAloud source={speechSource} onClose={stopListening} title={article?.title} />}
       {back !== null && (
         <div className={readerStyles.backPill} role="group" aria-label="Back after a jump">
           <button

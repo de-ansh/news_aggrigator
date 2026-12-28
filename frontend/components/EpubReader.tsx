@@ -7,6 +7,7 @@ import { ImageZoom, NotePopup } from '@/components/Overlays';
 import { isNoteLink, linkFacts, noteElement, noteText } from '@/lib/footnotes';
 import { HighlightButtons } from '@/components/HighlightButtons';
 import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
+import { KeepAwakeButton } from '@/components/KeepAwakeButton';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
@@ -490,7 +491,8 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
           >
             Search
           </button>
-          {speechOk && (
+          <KeepAwakeButton />
+            {speechOk && (
             <button onClick={() => setListening(true)} aria-pressed={listening} title="Read aloud from this page">
               Listen
             </button>
@@ -540,7 +542,7 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
         {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
         {footnote && <NotePopup text={footnote.text} onGo={() => jump(footnote.go)} onClose={() => setFootnote(null)} />}
         {zoom && <ImageZoom src={zoom.src} alt={zoom.alt} onClose={() => setZoom(null)} />}
-        {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
+        {listening && <ReadAloud source={speechSource} onClose={stopListening} title={title} />}
         {back && (
           <div className={styles.backPill} role="group" aria-label="Back after a jump">
             <button onClick={() => jump(back.cfi)}>← Back to {back.label}</button>
