@@ -1,5 +1,6 @@
 'use client';
 
+import { keepOffline, dropOffline } from '@/lib/saved-articles';
 import { useState, useEffect, useCallback, useRef, type CSSProperties } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Article, fetchArticle, markArticleRead, toggleArticleStar, formatDate } from '@/lib/api';
@@ -112,6 +113,7 @@ export default function ArticlePage() {
   const handleStar = useCallback(async () => {
     if (!article) return;
     await toggleArticleStar(article.id);
+    void (article.is_starred ? dropOffline(article.id) : keepOffline(article.id)).catch(() => {}); // saved: readable offline
     setArticle({ ...article, is_starred: article.is_starred ? 0 : 1 });
   }, [article]);
 
@@ -188,7 +190,7 @@ export default function ArticlePage() {
             {article.word_count && <span>{article.word_count} words · {Math.ceil(article.word_count / 230)} min</span>}
           </div>
           <div className={styles.actions}>
-            <button onClick={handleStar}>{article.is_starred ? '★ Starred' : '☆ Star'}</button>
+            <button onClick={handleStar} title="Saved articles can be read without a connection">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>
             <a href={article.canonical_url} target="_blank" rel="noopener noreferrer">
               <button type="button">View Original</button>
             </a>

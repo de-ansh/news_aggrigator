@@ -106,8 +106,9 @@ export default function Sidebar({
               <button 
                 className={`${styles.filterBtn} ${activeFilter === 'starred' ? styles.active : ''}`}
                 onClick={() => handleFilterClick('starred')}
+                title="Articles saved for later, readable offline"
               >
-                Starred
+                Saved
               </button>
             </div>
           </nav>

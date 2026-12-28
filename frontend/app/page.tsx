@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { keepOffline, dropOffline } from '@/lib/saved-articles';
 import { Article, fetchArticles, fetchStarredArticles, fetchGroupedArticles, GroupedSource, formatDate, getReadingTime, toggleArticleStar } from '@/lib/api';
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
@@ -100,6 +101,8 @@ export default function Home() {
 
   const handleStar = async (id: number) => {
     await toggleArticleStar(id);
+    const wasSaved = articles.find((a) => a.id === id)?.is_starred;
+    void (wasSaved ? dropOffline(id) : keepOffline(id)).catch(() => {}); // saved articles can be read offline
     setArticles(
       articles.map(a => (a.id === id ? { ...a, is_starred: a.is_starred ? 0 : 1 } : a)),
     );
