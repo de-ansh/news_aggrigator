@@ -34,6 +34,17 @@ export default function Sidebar({
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const update = () => {
+      setIsMobile(media.matches);
+      setIsOpen(!media.matches);
+    };
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isMobile && isOpen) setIsOpen(false)
     }

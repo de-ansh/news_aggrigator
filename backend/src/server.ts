@@ -10,6 +10,8 @@ import { lookUpRoutes } from './lookup.js';
 import { driveRoutes, googleOAuth } from './drive/routes.js';
 import { parseKey } from './drive/crypto.js';
 import { getStats, fetchAllFeeds } from './services/feed-service.js';
+import { installOwnerAuth } from './owner-auth.js';
+import { mediumRoutes } from './services/medium-routes.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -20,25 +22,8 @@ await fastify.register(cors, {
 
 // In production, oauth2-proxy signs users in with Google and passes their email in X-Forwarded-Email; Caddy strips any copy
 // the browser sends, and only the proxy can reach this app. Without ADMIN_EMAIL (local dev) there is no login: everyone is admin.
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL?.toLowerCase();
-
-declare module 'fastify' {
-  interface FastifyRequest {
-    userEmail: string;
-    isAdmin: boolean;
-  }
-}
-fastify.decorateRequest('userEmail', '');
-fastify.decorateRequest('isAdmin', false);
-
-fastify.addHook('onRequest', async (request, reply) => {
-  if (request.url === '/api/stats') return; // container healthcheck, which has no login
-  const header = request.headers['x-forwarded-email'];
-  const email = (typeof header === 'string' ? header.trim().toLowerCase() : '') || (ADMIN_EMAIL ? '' : 'local');
-  if (!email) return reply.status(401).send({ error: 'Not signed in' });
-  request.userEmail = email;
-  request.isAdmin = !ADMIN_EMAIL || email === ADMIN_EMAIL;
-});
+installOwnerAuth(fastify, process.env.ADMIN_EMAIL);
+fastify.get('/healthz', async () => ({ ok: true }));
 
 async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
   if (!request.isAdmin) return reply.status(403).send({ error: 'Admins only' });
@@ -77,7 +62,7 @@ fastify.post<{
 }>('/api/sources', { preHandler: requireAdmin }, async (request, reply) => {
   const { type = 'rss', feed_url, title } = request.body;
 
-  if (!feed_url || !title) {
+  if (!feed_url || !title || type === 'manual' || feed_url === 'manual:medium') {
     return reply.status(400).send({ error: 'feed_url and title are required' });
   }
 
@@ -96,6 +81,8 @@ fastify.delete<{ Params: { id: string } }>('/api/sources/:id', { preHandler: req
   });
   return { success: true };
 });
+
+await fastify.register(mediumRoutes, { db: prisma });
 
 // Articles
 fastify.get<{

@@ -1,0 +1,54 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mediumUrl, isPublicIPv4, parseMediumPage, readMediumPage } from './medium.js';
+
+const URL = 'https://medium.com/@example/a-story-012345abc678';
+const words = Array.from({length: 120}, (_, i) => 'testword' + i).join(' ');
+const page = (extra = '', body = words) => `<html><head><title>Example</title>${extra}</head><body><article><h1>Example</h1><p>${body}</p><pre><code>const value = 1;</code></pre><figure><img data-src="https://images.example/photo.png"><figcaption>Sample</figcaption></figure></article></body></html>`;
+
+test('Medium URLs stay on the exact publisher and strip tokens from the canonical link', () => {
+  const parsed = mediumUrl(URL + '?sk=authorized&source=rss#anchor');
+  assert.equal(parsed.canonical, URL);
+  assert.equal(parsed.url.href, URL + '?sk=authorized');
+  for (const bad of [
+    'http://medium.com/p/012345abc678', 'https://medium.com.evil.test/p/012345abc678',
+    'https://user@medium.com/p/012345abc678', 'https://medium.com:9000/p/012345abc678',
+    'https://127.0.0.1/p/012345abc678', 'https://medium.com/signin', 'https://medium.com@evil.test/p/012345abc678',
+  ]) assert.throws(() => mediumUrl(bad));
+  assert.equal(mediumUrl('https://publication.medium.com/p/012345abc678').id, '012345abc678');
+});
+
+test('network destinations must be globally routable IPv4', () => {
+  for (const ip of ['127.0.0.1','10.0.0.1','0.0.0.0','169.254.169.254','192.168.1.1','172.16.0.1','100.64.0.1','198.18.0.1','192.0.2.1','203.0.113.1','224.0.0.1','::1','::ffff:127.0.0.1']) assert.equal(isPublicIPv4(ip), false, ip);
+  assert.equal(isPublicIPv4('8.8.8.8'), true);
+});
+
+test('open article keeps ordinary body, code and images', () => {
+  const result = parseMediumPage(page('<script type="application/ld+json">{"@type":"Article","isAccessibleForFree":true}</script>'), URL);
+  assert.match(result.content, /testword119/);
+  assert.match(result.content, /const value = 1/);
+  assert.match(result.content, /https:\/\/images.example\/photo.png/);
+});
+
+test('member-only pages, sign-in pages and hidden text are not extracted', () => {
+  assert.throws(() => parseMediumPage(page('<script type="application/ld+json">{"@graph":[{"isAccessibleForFree":false}]}</script>'), URL), /requires access/);
+  assert.throws(() => parseMediumPage(page('', 'Member-only story. ' + words), URL), /requires access/);
+  assert.throws(() => parseMediumPage('<html><body>Sign in to continue reading</body></html>', URL), /incomplete/);
+  const r = parseMediumPage(page('', words + '<span hidden>SECRET_HIDDEN</span><script>SECRET_SCRIPT</script>'), URL);
+  assert.doesNotMatch(r.content, /SECRET_HIDDEN|SECRET_SCRIPT/);
+});
+
+test('redirects cannot leave Medium or change the story, and friend-token is only in the request', async () => {
+  const seen: string[] = [];
+  const r = await readMediumPage(URL + '?sk=access', async u => {
+    seen.push(u.href);
+    return { html: page() };
+  });
+  assert.equal(seen[0], URL + '?sk=access');
+  assert.equal(r.canonical, URL);
+  for (const redirect of ['https://evil.test/p/012345abc678','https://medium.com/p/111111111111','http://medium.com/p/012345abc678']) {
+    let calls = 0;
+    await assert.rejects(readMediumPage(URL, async () => { calls++; return { redirect }; }));
+    assert.equal(calls, 1);
+  }
+});
