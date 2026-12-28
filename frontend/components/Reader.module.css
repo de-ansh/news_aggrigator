@@ -16,17 +16,18 @@
   touch-action: none; /* the reader handles swipes, pinches and double taps itself; the site never zooms */
 }
 
-.stage canvas {
+.stage .pdfPage {
   transition: opacity 0.15s;
 }
 
 /* A turn waiting for its page to draw: dim the old one, after a moment, so pages drawn ahead never flicker. */
-.stage.turning canvas {
+.stage.turning .pdfPage {
   opacity: 0.45;
   transition: opacity 0.15s 0.12s;
 }
 
 .stage canvas {
+  display: block;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
   background: #fff;
 }
@@ -190,7 +191,7 @@
   touch-action: pan-x pan-y; /* pinch is the reader's zoom, not the site's */
 }
 
-.stage.zoomed canvas {
+.stage.zoomed .pdfPage {
   margin: auto;
   flex-shrink: 0;
 }
@@ -380,4 +381,152 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s;
+}
+
+/* A PDF page: the drawn image, highlights over it, and its invisible text on top for selecting. */
+.pdfPage {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.pageMarks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.markHighlight,
+.markFound {
+  position: absolute;
+  border-radius: 2px;
+}
+
+.markHighlight {
+  background: rgba(255, 200, 0, 0.38);
+}
+
+.markFound {
+  background: rgba(255, 120, 0, 0.45);
+  outline: 1px solid rgba(200, 80, 0, 0.8);
+}
+
+/* pdf.js text layer (from pdfjs-dist/web/pdf_viewer.css, only what selecting needs). */
+.textLayer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  line-height: 1;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.textLayer :global(span),
+.textLayer :global(br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.textLayer > :global(:not(.markedContent)),
+.textLayer :global(.markedContent span:not(.markedContent)) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer :global(.markedContent) {
+  display: contents;
+}
+
+.textLayer ::selection {
+  background: rgba(0, 90, 255, 0.3);
+  color: transparent;
+}
+
+.textLayer :global(br)::selection {
+  background: transparent;
+}
+
+.textLayer :global(.endOfContent) {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+
+.textLayer:global(.selecting) :global(.endOfContent) {
+  top: 0;
+}
+
+/* Search in a book */
+.searchForm {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0 1rem 0.75rem;
+}
+
+.searchForm input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.searchForm button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  padding: 0 0.8rem;
+  cursor: pointer;
+}
+
+.searchStatus {
+  padding: 0 1rem 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.searchHit {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text);
+  padding: 0.5rem 1rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.searchHit:hover {
+  background: var(--bg-alt, rgba(127, 127, 127, 0.1));
+}
+
+.searchHit span {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
