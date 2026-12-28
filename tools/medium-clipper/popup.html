@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Clean Reader</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+<h1>Clean Reader</h1><p class="sub">Save a readable article to your private local library.</p>
+<button id="inspect">Inspect current article</button>
+<p id="status" role="status"></p>
+<a id="friend" target="_blank" rel="noopener noreferrer" hidden>Open the author’s free link</a>
+<div id="capture" hidden><h2 id="title"></h2><p id="words"></p>
+<label><input type="checkbox" id="authorized"> I can read this full article and am allowed to save it privately.</label>
+<button id="save" disabled>Save &amp; read</button></div>
+<script type="module" src="popup.js"></script>
+</body></html>
