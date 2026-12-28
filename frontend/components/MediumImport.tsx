@@ -52,7 +52,7 @@ export default function MediumImport() {
         <form onSubmit={submit}>
           <label htmlFor="medium-url">Medium article or Friend Link</label>
           <input id="medium-url" type="url" placeholder="https://medium.com/…" value={url} onChange={e => { setUrl(e.target.value); setFree(null); }} maxLength={4096} required autoComplete="off" />
-          <p>Clean Reader opens the article using normal publisher access. If it is locked, open it in Medium and use the text you are authorized to read.</p>
+          <p>Medium and Level Up Coding links are supported. Clean Reader opens articles using normal publisher access. If it is locked, open it in Medium and use the text you are authorized to read.</p>
           <label className={styles.check}><input type="checkbox" checked={paste} onChange={e => setPaste(e.target.checked)} /> Paste article text I can already read</label>
           {paste && <>
             <label htmlFor="medium-title">Article title</label>

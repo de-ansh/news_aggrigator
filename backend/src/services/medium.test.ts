@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mediumUrl, isPublicIPv4, parseMediumPage, readMediumPage, findAdvertisedFriendLink, freeVersionSearch, findMediumFreeVersion } from './medium.js';
 
 const URL = 'https://medium.com/@example/a-story-012345abc678';
+const PUBLICATION_URL = 'https://levelup.gitconnected.com/ai-agent-system-design-how-to-build-an-agent-as-a-distributed-system-ec6463cc4ac0';
 const words = Array.from({length: 120}, (_, i) => 'testword' + i).join(' ');
 const page = (extra = '', body = words) => `<html><head><title>Example</title>${extra}</head><body><article><h1>Example</h1><p>${body}</p><pre><code>const value = 1;</code></pre><figure><img data-src="https://images.example/photo.png"><figcaption>Sample</figcaption></figure></article></body></html>`;
 
@@ -13,6 +14,7 @@ test('Medium URLs stay on the exact publisher and strip tokens from the canonica
   for (const bad of [
     'http://medium.com/p/012345abc678', 'https://medium.com.evil.test/p/012345abc678',
     'https://user@medium.com/p/012345abc678', 'https://medium.com:9000/p/012345abc678',
+    'https://levelup.gitconnected.com.evil.test/p/012345abc678', 'https://evil.levelup.gitconnected.com/p/012345abc678', 'https://levelup.gitconnected.com:8443/p/012345abc678',
     'https://127.0.0.1/p/012345abc678', 'https://medium.com/signin', 'https://medium.com@evil.test/p/012345abc678',
   ]) assert.throws(() => mediumUrl(bad));
   assert.equal(mediumUrl('https://publication.medium.com/p/012345abc678').id, '012345abc678');
@@ -74,4 +76,25 @@ test('a blocked publisher returns a user-initiated search without guessing or fe
   assert.equal(result.friendLink,null);
   assert.equal(calls,1);
   assert.match(result.searchUrl,/https:\/\/www.google.com\/search\?q=/);
+});
+
+test('Level Up Coding URLs and same-story publisher redirects are supported without relaxing access checks', async () => {
+  assert.equal(mediumUrl(PUBLICATION_URL + '?sk=key#section').canonical, PUBLICATION_URL);
+  assert.equal(mediumUrl(PUBLICATION_URL + '?sk=key').id, 'ec6463cc4ac0');
+  const main = 'https://medium.com/gitconnected/ai-agent-system-design-how-to-build-an-agent-as-a-distributed-system-ec6463cc4ac0';
+  const seen: string[] = [];
+  const parsed = await readMediumPage(main, async u => {
+    seen.push(u.href);
+    return u.hostname === 'medium.com' ? {redirect: PUBLICATION_URL} : {html: page()};
+  });
+  assert.deepEqual(seen, [main, PUBLICATION_URL]);
+  assert.equal(parsed.canonical, PUBLICATION_URL);
+  const result = await findMediumFreeVersion(PUBLICATION_URL, async () => ({html: '<article><p>Non Members can read <a href="https://medium.com/p/ec6463cc4ac0?sk=author-key">here for free</a></p></article>'}));
+  assert.equal(result.status, 'found');
+  assert.equal(result.friendLink, 'https://medium.com/p/ec6463cc4ac0?sk=author-key');
+  assert.doesNotMatch(result.searchUrl, /author-key/);
+  await assert.rejects(readMediumPage(PUBLICATION_URL, async () => ({html:page('', 'Member-only story. ' + words)})), /requires access/);
+  let calls = 0;
+  await assert.rejects(readMediumPage(PUBLICATION_URL, async () => {calls++; return {redirect:'https://levelup.gitconnected.com.evil.test/p/ec6463cc4ac0'};}));
+  assert.equal(calls, 1);
 });

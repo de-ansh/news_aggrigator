@@ -64,9 +64,11 @@ test('owner can save text already read, without fetching another website or inje
 test('retry selects only genuine failed Medium links', async () => {
   const source = await temp.db.source.create({ data: { title: 'Feed', feedUrl: 'https://test.example/feed' } });
   const good = await temp.db.article.create({ data: { sourceId: source.id, title: 'Medium', canonicalUrl: 'https://medium.com/p/abcdef123456', status: 'fetch_failed', attempts: 4 } });
+  const publication = await temp.db.article.create({data:{sourceId:source.id,title:'Publication',canonicalUrl:'https://levelup.gitconnected.com/story-abcdef123457',status:'fetch_failed'}});
   const bad = await temp.db.article.create({ data: { sourceId: source.id, title: 'Fake', canonicalUrl: 'https://medium.com.evil.test/p/abcdef123456', status: 'fetch_failed' } });
   const r = await app.inject({ method: 'POST', url: '/api/articles/medium/retry', headers });
-  assert.deepEqual(r.json(), { queued: 1 });
+  assert.deepEqual(r.json(), { queued: 2 });
+  assert.equal((await temp.db.article.findUniqueOrThrow({where:{id:publication.id}})).status,'pending');
   assert.equal((await temp.db.article.findUniqueOrThrow({ where: { id: good.id } })).status, 'pending');
   assert.equal((await temp.db.article.findUniqueOrThrow({ where: { id: bad.id } })).status, 'fetch_failed');
 });
@@ -93,4 +95,15 @@ test('free-version action only returns explicit publisher access links and a tok
   assert.equal(r.json().friendLink,'https://medium.com/p/012345abc678?sk=official');
   assert.equal(r.json().status,'found');
   assert.doesNotMatch(r.json().searchUrl,/official|sk=/);
+});
+
+test('the import and finder accept a supported publication URL', async () => {
+  const body = { url:'https://levelup.gitconnected.com/story-012345abc678' };
+  const r = await app.inject({method:'POST',url:'/api/articles/medium/free-version',headers,payload:body});
+  assert.equal(r.statusCode,200,r.body);
+  assert.equal(r.json().friendLink,'https://medium.com/p/012345abc678?sk=official');
+  const imported = await app.inject({method:'POST',url:'/api/articles/medium/import',headers,payload:{...body,title:'Publication capture',text:words}});
+  assert.equal(imported.statusCode,200,imported.body);
+  const saved = await temp.db.article.findUniqueOrThrow({where:{id:imported.json().id}});
+  assert.equal(saved.canonicalUrl,body.url);
 });

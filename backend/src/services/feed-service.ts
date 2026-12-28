@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import sanitizeHtml from 'sanitize-html';
 import { prisma } from '../lib/prisma.js';
-import { isMediumHost, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
+import { isMediumHost, MEDIUM_PUBLICATION_HOSTS, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
 import type { PrismaClient } from '@prisma/client';
 import { renderCapturedArticle } from './captured-article.js';
 
@@ -357,7 +357,7 @@ export async function importMediumArticle(input: { url?: string; title?: string;
 }
 
 export async function retryMediumArticles(db: PrismaClient = prisma) {
-  const candidates = await db.article.findMany({ where: { status: { in: ['fetch_failed', 'extract_failed'] }, canonicalUrl: { contains: 'medium.com' } }, select: { id: true, canonicalUrl: true }, orderBy: { publishedAt: 'desc' } });
+  const candidates = await db.article.findMany({ where: { status: { in: ['fetch_failed', 'extract_failed'] }, OR: ['medium.com', ...MEDIUM_PUBLICATION_HOSTS].map(host => ({ canonicalUrl: { contains: host } })) }, select: { id: true, canonicalUrl: true }, orderBy: { publishedAt: 'desc' } });
   const ids: number[] = [];
   for (const r of candidates) {
     try { mediumUrl(r.canonicalUrl); ids.push(r.id); } catch { /* not a supported Medium story */ }

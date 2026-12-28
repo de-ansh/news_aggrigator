@@ -10,7 +10,10 @@ export class MediumProblem extends Error {
   constructor(message: string, readonly retry = false) { super(message); }
 }
 
-export const isMediumHost = (host: string) => host === 'medium.com' || host.endsWith('.medium.com');
+// Medium permits publications on custom domains. Only explicitly verified
+// publication hosts belong in this list; never learn hosts from user input.
+export const MEDIUM_PUBLICATION_HOSTS = ['levelup.gitconnected.com'] as const;
+export const isMediumHost = (host: string) => host === 'medium.com' || host.endsWith('.medium.com') || MEDIUM_PUBLICATION_HOSTS.some(allowed => host === allowed);
 
 /** Never accept credentials, arbitrary origins, arbitrary ports or non-story paths. */
 export function mediumUrl(value: string): { url: URL; canonical: string; id: string } {
@@ -18,7 +21,7 @@ export function mediumUrl(value: string): { url: URL; canonical: string; id: str
   try { u = new URL(value); } catch { throw new MediumProblem('Enter a valid Medium article URL.'); }
   const id = u.pathname.match(/(?:-|\/)([a-f0-9]{12})\/?$/i)?.[1]?.toLowerCase();
   if (u.protocol !== 'https:' || u.username || u.password || u.port || !isMediumHost(u.hostname) || !id || value.length > 4096) {
-    throw new MediumProblem('Use an HTTPS medium.com article link.');
+    throw new MediumProblem('Use an HTTPS Medium story link (medium.com, a Medium subdomain, or a supported publication such as levelup.gitconnected.com), including its article ID.');
   }
   // An author-issued Friend Link can be used for the request only; never persist its access token.
   const friend = u.searchParams.get('sk');
