@@ -5,12 +5,15 @@ import { keepOffline, dropOffline } from '@/lib/saved-articles';
 import { Article, fetchArticles, fetchStarredArticles, fetchGroupedArticles, GroupedSource, formatDate, getReadingTime, toggleArticleStar } from '@/lib/api';
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
+import MediumImport from '@/components/MediumImport';
+import { useMe } from '@/lib/useMe';
 import Link from 'next/link';
 import { LIST_KEY } from '@/lib/reading';
 
 const PAGE_SIZE = 50;
 
 export default function Home() {
+  const me = useMe();
   const [articles, setArticles] = useState<Article[]>([]);
   // The order an opened article's "Next article" follows.
   useEffect(() => sessionStorage.setItem(LIST_KEY, JSON.stringify(articles.map((a) => a.id))), [articles]);
@@ -174,6 +177,7 @@ export default function Home() {
               onChange={(e) => setSearchQuery(e.target.value)}
               className={styles.searchInput}
             />
+            {me?.isAdmin && <MediumImport />}
           </div>
         </header>
 

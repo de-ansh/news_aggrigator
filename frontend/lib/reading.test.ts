@@ -4,7 +4,11 @@ import { DEFAULTS, chapterMinutesLeft, minutesLeft, neighbours, parseSettings, r
 
 test('settings: saved values are kept, bad ones fall back, old EPUB size and theme carry over', () => {
   assert.deepEqual(parseSettings(null, {}), DEFAULTS);
-  assert.deepEqual(parseSettings(JSON.stringify({ size: 120, font: 'sans', spacing: 'loose', width: 'wide', theme: 'sepia' }), {}), { size: 120, font: 'sans', spacing: 'loose', width: 'wide', theme: 'sepia' });
+  assert.deepEqual(
+    parseSettings(JSON.stringify({ size: 120, font: 'sans', spacing: 'loose', width: 'wide', theme: 'sepia', align: 'justify' }), {}),
+    { size: 120, font: 'sans', spacing: 'loose', width: 'wide', theme: 'sepia', align: 'justify' },
+  );
+  assert.equal(parseSettings(JSON.stringify({ align: 'centre' }), {}).align, 'left'); // unknown: the default
   assert.deepEqual(parseSettings(JSON.stringify({ size: 9999, font: 'comic', theme: 'pink' }), {}), DEFAULTS);
   assert.deepEqual(parseSettings('not json', {}), DEFAULTS);
   assert.deepEqual(parseSettings(null, { size: '130', theme: 'dark' }), { ...DEFAULTS, size: 130, theme: 'dark' });
