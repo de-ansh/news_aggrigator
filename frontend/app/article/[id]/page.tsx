@@ -195,6 +195,14 @@ export default function ArticlePage() {
           </div>
         </header>
 
+        {article.from_feed && (
+          <p className={styles.feedNote}>
+            This is the version from the site&rsquo;s feed: the page itself couldn&rsquo;t be read, so it may be shortened.{' '}
+            <a href={article.canonical_url} target="_blank" rel="noopener noreferrer">
+              Read the full article on the site
+            </a>
+          </p>
+        )}
         <article
           ref={contentRef}
           className={styles.content}

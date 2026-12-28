@@ -204,6 +204,7 @@ fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, rep
     lead_image: article.content?.leadImage ?? null,
     author: article.content?.author ?? null,
     word_count: article.content?.wordCount ?? null,
+    from_feed: article.content?.fromFeed ?? false,
     is_read: article.states[0]?.isRead ? 1 : 0,
     is_starred: article.states[0]?.isStarred ? 1 : 0,
     notes: article.states[0]?.notes ?? null,

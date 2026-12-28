@@ -9,7 +9,7 @@ const backendDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const prismaBin = join(backendDir, 'node_modules', '.bin', 'prisma');
 
 /** A throwaway SQLite database built from the current schema, so tests never touch data/reader.db. */
-export function createTempDb(): { db: PrismaClient; cleanup: () => Promise<void> } {
+export function createTempDb(): { db: PrismaClient; url: string; cleanup: () => Promise<void> } {
   const file = join(tmpdir(), `reader-test-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
   const url = `file:${file}`;
   const sql = execFileSync(
@@ -22,6 +22,7 @@ export function createTempDb(): { db: PrismaClient; cleanup: () => Promise<void>
   const db = new PrismaClient({ datasourceUrl: url });
   return {
     db,
+    url,
     cleanup: async () => {
       await db.$disconnect();
       rmSync(file, { force: true });

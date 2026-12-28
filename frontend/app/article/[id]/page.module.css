@@ -233,3 +233,16 @@
 
 /* Touch screens have no keyboard to hint at. */
 @media (pointer: coarse) { .keyboardHints { display: none; } }
+
+.feedNote {
+  margin: 0 0 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.feedNote a {
+  color: var(--accent);
+}
