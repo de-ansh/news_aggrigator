@@ -45,7 +45,19 @@ jobs:
         run: |
           docker network create --internal reader-embed-test
           docker network create --internal reader-neural-test
-          trap 'docker rm -f reader-embedding reader-neural >/dev/null 2>&1 || true; docker network rm reader-embed-test reader-neural-test >/dev/null 2>&1 || true' EXIT
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              for service in reader-embedding reader-neural; do
+                docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$service" || true
+                docker logs --tail 80 "$service" || true
+              done
+            fi
+            docker rm -f reader-embedding reader-neural >/dev/null 2>&1 || true
+            docker network rm reader-embed-test reader-neural-test >/dev/null 2>&1 || true
+            exit "$status"
+          }
+          trap cleanup EXIT
           docker run -d --name reader-embedding --network reader-embed-test --cpus .65 --memory 1536m --pids-limit 128 --user 65532:65532 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
             -e HOME=/tmp -e OLLAMA_MODELS=/models -e OLLAMA_HOST=0.0.0.0:11434 -e OLLAMA_NO_CLOUD=1 -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=2048 \
             -v "$RUNNER_TEMP/reader-models/embedding:/models:ro" ollama/ollama:0.40.26@sha256:ba838de995923de91839eac2209a38dafe5d72e38802e7de948564c3c4344544 serve
@@ -56,11 +68,11 @@ jobs:
             docker run --rm --network "$network" --entrypoint node clean-reader-backend-ci -e 'fetch("https://example.com/",{signal:AbortSignal.timeout(3000)}).then(()=>process.exit(1)).catch(()=>process.exit(0))'
           done
           for service in reader-embedding reader-neural; do test "$(docker inspect -f '{{.State.Running}}' "$service")" = true; done
-          docker run --rm --network reader-embed-test --entrypoint node clean-reader-backend-ci -e 'async function go(){for(let i=0;i<30;i++){try{if((await fetch("http://reader-embedding:11434/api/tags")).ok)return;}catch{}await new Promise(r=>setTimeout(r,1000))}process.exitCode=1}go()'
+          docker run --rm --network reader-embed-test --entrypoint node clean-reader-backend-ci -e 'async function go(){let last;for(let i=0;i<45;i++){try{const r=await fetch("http://reader-embedding:11434/api/tags",{signal:AbortSignal.timeout(1500)});if(r.ok){console.log("Embedding service ready");return;}last="HTTP "+r.status;}catch(e){last=e.cause?.code??e.name;}await new Promise(r=>setTimeout(r,1000))}console.error("Embedding readiness failed:",last);process.exitCode=1}go()'
           docker run --rm --network reader-embed-test --cpus .5 --memory 768m \
             -e SEMANTIC_SEARCH_ENABLED=1 -e SEMANTIC_MODEL_TRANSPORT=private-compose -e SEMANTIC_MODEL_DIGEST=0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f \
             --entrypoint node clean-reader-backend-ci --import tsx scripts/semantic-model-smoke.ts
-          docker run --rm --network reader-neural-test --entrypoint node clean-reader-backend-ci -e 'async function go(){for(let i=0;i<30;i++){try{if((await fetch("http://reader-neural:11435/healthz")).ok)return;}catch{}await new Promise(r=>setTimeout(r,1000))}process.exitCode=1}go()'
+          docker run --rm --network reader-neural-test --entrypoint node clean-reader-backend-ci -e 'async function go(){let last;for(let i=0;i<30;i++){try{const r=await fetch("http://reader-neural:11435/healthz",{signal:AbortSignal.timeout(1500)});if(r.ok){console.log("Neural service ready");return;}last="HTTP "+r.status;}catch(e){last=e.cause?.code??e.name;}await new Promise(r=>setTimeout(r,1000))}console.error("Neural readiness failed:",last);process.exitCode=1}go()'
           docker run --rm --network reader-neural-test --cpus .5 --memory 768m \
             -e READER_NEURAL_TTS=1 -e READER_NEURAL_TRANSPORT=private-compose -e READER_NEURAL_SMOKE=1 \
             --entrypoint node clean-reader-backend-ci --import tsx --test src/services/speech-audio.test.ts
