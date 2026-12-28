@@ -43,3 +43,40 @@
   padding: 0.5rem 1rem;
   cursor: pointer;
 }
+
+/* Progress from another device, offered over the book. */
+.elsewhere {
+  position: fixed;
+  top: calc(4rem + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100vw - 2rem);
+  padding: 0.6rem 0.9rem;
+  border-radius: 10px;
+  background: var(--bg, #fff);
+  color: var(--text, #111);
+  border: 1px solid var(--border, #ddd);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
+  font-size: 0.9rem;
+}
+
+.elsewhere button {
+  border: 1px solid var(--border, #ddd);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+}
+
+.elsewhere button:first-of-type {
+  background: var(--accent, #2563eb);
+  border-color: var(--accent, #2563eb);
+  color: #fff;
+}
