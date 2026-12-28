@@ -1,0 +1,17 @@
+# Optional neural voice — disabled by default
+
+Piper LJSpeech medium is the only candidate. Its [pinned model card](https://huggingface.co/rhasspy/piper-voices/blob/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ljspeech/medium/MODEL_CARD) states it was trained from scratch on the public-domain [LJ Speech dataset](https://keithito.com/LJ-Speech-Dataset/). The voice repository is MIT; [Piper 1.x](https://github.com/OHF-Voice/piper1-gpl) is GPL-3.0 and remains a separately installed subprocess, not vendored or linked into Clean Reader. Preserve all upstream notices and GPL distribution obligations if building/distributing an optional image. Do not substitute a voice trained on a restricted corpus.
+
+Pinned assets, revision `6992629d6fdfcf57cbf19cae34e747a532a390f6`, under `en/en_US/ljspeech/medium/`:
+
+| File | SHA-256 |
+|---|---|
+| MODEL_CARD | fbee1529c89d36b3fe76d7e9f3f832dce17f44900a52d76a9bda735654766b4d |
+| en_US-ljspeech-medium.onnx | 6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22 |
+| en_US-ljspeech-medium.onnx.json | 141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860 |
+
+The model/config are hash-checked before every render. No auto-download, external TTS provider, arbitrary model paths from clients, disk audio or reading-text logs. This optional voice needs a separately managed Python 3.13 environment at `READER_NEURAL_ROOT/env/bin/python` and read-only assets at `READER_NEURAL_ROOT/model/`. Default root is /opt/clean-reader-neural. Explicitly setting `READER_NEURAL_TTS=1` enables the option only when all paths exist; never set it on the current default container (no environment/model installed). Basic eSpeak remains default and is explicitly selectable on error; no hidden fallback. The owner-only voice availability response and audio are no-store.
+
+Mac ARM64 local qualification: Piper 1.9.2; ONNX Runtime 1.32.0; NumPy 2.5.5; flatbuffers 26.12.11; packaging 26.4; pathvalidate 3.3.1; protobuf 7.37.1. Three fictional 7-second utterances rendered in 0.77–2.33 seconds, one inference thread, peak RSS ~279 MB. The exact worker rendered a max 500-character / eight-part section into 32.87 seconds of audio in 3.39 seconds, peak RSS ~241 MB. This does not establish VPS latency or subjective audiobook quality. A request permits 500 characters / eight parts, one process at a time, one inference thread, 25-second wall-clock kill, bounded PCM; only selected English voice. Actual media playback uses existing WAV pipeline.
+
+**Release gate:** the separate Neural audio qualification CI pulls the public pinned model, verifies hashes, builds a disposable official Python ARM64 Debian-slim image with wheel hashes, and runs the exact worker on max-size synthetic text with no network, 1 CPU, 768 MiB memory and read-only root filesystem. This is not the production backend container. Independently review dependency/SBOM security and GPL notices before distributing an optional runtime image; verify the final runtime matches the tested worker and dependencies. Run the synthetic test using `READER_NEURAL_TTS=1 READER_NEURAL_ROOT=/opt/clean-reader-neural READER_NEURAL_SMOKE=1`. Measure latency on representative ARM64 hardware before enabling. Keep application Docker default unchanged and test the Android playback path on the user's phone only after approval. Do not install/enable in production without that qualification and owner approval.

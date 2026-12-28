@@ -1,6 +1,6 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {prepareBackgroundAudio} from '@/lib/api';
+import {prepareBackgroundAudio,neuralVoiceAvailable} from '@/lib/api';
 import {SpeechBatcher,sectionIndex} from '@/lib/background-audio';
 import type {SpeechChunk} from '@/lib/read-aloud';
 import styles from './Reader.module.css';
@@ -23,9 +23,11 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
   const [status,setStatus]=useState<'idle'|'preparing'|'ready'|'playing'|'paused'|'ended'|'finished'|'error'>('idle');
   const [error,setError]=useState('');
   const [voice,setVoice]=useState('en-us');
+  const [neural,setNeural]=useState(false);
   const [speed,setSpeed]=useState(rate);
   const [autoContinue,setAutoContinue]=useState(continuous);
   useEffect(()=>{try{const v=localStorage.getItem('reader-background-voice');if(v&&['en-us','en-us+m3','en-us+f3','en-gb','en-gb+f3','en-in'].includes(v))setVoice(v);}catch{}},[]);
+  useEffect(()=>{let alive=true;void neuralVoiceAvailable().then(value=>{if(alive)setNeural(value);}).catch(()=>{});return ()=>{alive=false;};},[]);
   const sync=useCallback(()=>{
     if(!audio.current || document.visibilityState!=='visible' || !offsets.current.length)return;
     const i=sectionIndex(offsets.current,audio.current.currentTime);
@@ -62,7 +64,7 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
     setError('');setStatus('preparing');
     try{
       if(!batcher.current)batcher.current=new SpeechBatcher(source());
-      const parts=pending.current??await batcher.current.next();
+      const parts=pending.current??await (voice==='neural-ljspeech'?batcher.current.next(500,8):batcher.current.next());
       pending.current=parts;
       if(!parts.length){setStatus('finished');return;}
       const {blob,offsets:times}=await prepareBackgroundAudio(parts.map(p=>p.text),controller.signal,voice);
@@ -83,10 +85,11 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
     }
   };
   return <div className={styles.backgroundAudio} role="region" aria-label="Background playback">
-    <p>Listen with the screen off. This prepares a real audio section on your private Clean Reader server; no third-party service or server-side audio storage. Choose a basic English voice before preparing each section.</p>
+    <p>Listen with the screen off. This prepares a real audio section on your private Clean Reader server; no third-party service or server-side audio storage. Choose an English voice before preparing each section.</p>
     <label>Background voice <select aria-label="Background voice" value={voice} disabled={status==='preparing'||status==='playing'||status==='ready'||status==='paused'} onChange={e=>{setVoice(e.target.value);try{localStorage.setItem('reader-background-voice',e.target.value);}catch{}}}>
-      <option value="en-us">US English</option><option value="en-us+m3">US English · deeper</option><option value="en-us+f3">US English · female</option><option value="en-gb">UK English</option><option value="en-gb+f3">UK English · female</option><option value="en-in">Indian English</option>
+      {neural&&<option value="neural-ljspeech">US English · Neural (short sections)</option>}<option value="en-us">US English</option><option value="en-us+m3">US English · deeper</option><option value="en-us+f3">US English · female</option><option value="en-gb">UK English</option><option value="en-gb+f3">UK English · female</option><option value="en-in">Indian English</option>
     </select></label>
+    {voice==='neural-ljspeech'&&<p>Neural audio is prepared in short sections. If preparation fails, select a basic voice to retry the same text.</p>}
     <label>Speed <select aria-label="Background speed" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[0.8,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}</select></label>
     <label><input type="checkbox" checked={autoContinue} onChange={e=>setAutoContinue(e.target.checked)}/> Continue automatically</label>
     {url&&<audio key={url} ref={audio} src={url} controls preload="metadata" aria-label={`Background audio for ${title}`}

@@ -1,0 +1,31 @@
+name: Neural audio qualification
+on:
+  pull_request:
+    paths:
+      - 'backend/scripts/piper-synthesize.py'
+      - 'backend/scripts/neural-*'
+      - 'backend/scripts/Dockerfile.neural-qualification'
+      - 'backend/src/services/speech-audio*'
+      - '.github/workflows/neural-audio-qualification.yml'
+permissions:
+  contents: read
+jobs:
+  neural-voice-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p "$RUNNER_TEMP/neural/model"
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ljspeech/medium
+          for f in MODEL_CARD en_US-ljspeech-medium.onnx en_US-ljspeech-medium.onnx.json; do
+            curl --proto '=https' --fail --location --silent --show-error --max-time 120 "$base/$f" -o "$RUNNER_TEMP/neural/model/$f"
+          done
+          chmod 755 "$RUNNER_TEMP/neural" "$RUNNER_TEMP/neural/model"
+          chmod 644 "$RUNNER_TEMP/neural/model/"*
+          printf '%s\n' 'fbee1529c89d36b3fe76d7e9f3f832dce17f44900a52d76a9bda735654766b4d  MODEL_CARD' '6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22  en_US-ljspeech-medium.onnx' '141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860  en_US-ljspeech-medium.onnx.json' | (cd "$RUNNER_TEMP/neural/model" && sha256sum -c -)
+      - run: docker build --file backend/scripts/Dockerfile.neural-qualification --tag neural-qualification-ci .
+      - run: |
+          docker run --rm --network none --cpus 1 --memory 768m --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --mount type=bind,source="$RUNNER_TEMP/neural",target=/opt/clean-reader-neural,readonly neural-qualification-ci

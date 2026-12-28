@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import type { FastifyPluginAsync } from 'fastify';
 
@@ -6,7 +9,16 @@ export const MAX_PARTS = 48;
 const MAX_WAVE_BYTES = 36 * 1024 * 1024;
 const SAMPLE_RATE = 22_050;
 export const SPEECH_VOICES = ['en-us','en-us+m3','en-us+f3','en-gb','en-gb+f3','en-in'] as const;
-export type SpeechVoice = typeof SPEECH_VOICES[number];
+export const NEURAL_VOICE = 'neural-ljspeech' as const;
+export type SpeechVoice = typeof SPEECH_VOICES[number] | typeof NEURAL_VOICE;
+export const NEURAL_MAX_TEXT=500, NEURAL_MAX_PARTS=8;
+
+function neuralRoot():string|null {
+  const root=process.env.READER_NEURAL_ROOT??'/opt/clean-reader-neural';
+  return process.env.READER_NEURAL_TTS==='1' && isAbsolute(root) &&
+    existsSync(join(root,'env/bin/python')) && existsSync(join(root,'model/en_US-ljspeech-medium.onnx')) &&
+    existsSync(join(root,'model/en_US-ljspeech-medium.onnx.json')) ? root : null;
+}
 
 export class SpeechError extends Error {}
 
@@ -65,11 +77,55 @@ export const synthesize: Synthesize = (text, signal,voice) => new Promise((resol
   child.stdin.end(text,'utf8');
 });
 
+/** One model load per bounded request; framed PCM preserves exact part offsets. */
+export function neuralAudio(parts:string[], root:string):Promise<{wave:Buffer;offsets:number[]}> {
+  return new Promise((resolve,reject)=>{
+    const script=fileURLToPath(new URL('../../scripts/piper-synthesize.py',import.meta.url));
+    const child=spawn(join(root,'env/bin/python'),['-I',script,root],{
+      stdio:['pipe','pipe','ignore'],
+      env:{PATH:'/usr/bin:/bin',OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1'},
+    });
+    const chunks:Buffer[]=[];let size=0, failed=false;
+    const stop=()=>{failed=true;child.kill('SIGKILL');};
+    const timer=setTimeout(stop,25_000);
+    const failure=()=>reject(new SpeechError('Neural voice could not prepare audio. Choose an English basic voice to retry.'));
+    child.on('error',()=>{failed=true;});child.stdin.on('error',stop);
+    child.stdout.on('data',(chunk:Buffer)=>{
+      size+=chunk.length;
+      if(size>MAX_WAVE_BYTES+NEURAL_MAX_PARTS*4){stop();}
+      else chunks.push(chunk);
+    });
+    child.on('close',code=>{
+      clearTimeout(timer);
+      if(failed||code!==0)return failure();
+      try {
+        const framed=Buffer.concat(chunks),pcm:Buffer[]=[],offsets:number[]=[];
+        let cursor=0,bytes=0;
+        for(const _ of parts){
+          if(cursor+4>framed.length)throw new Error();
+          const length=framed.readUInt32LE(cursor);cursor+=4;
+          if(!length||length%2||cursor+length>framed.length)throw new Error();
+          offsets.push(bytes/(SAMPLE_RATE*2));bytes+=length;pcm.push(framed.subarray(cursor,cursor+length));cursor+=length;
+        }
+        if(cursor!==framed.length)throw new Error();
+        resolve({wave:makeWave(pcm),offsets});
+      }catch{failure();}
+    });
+    child.stdin.end(JSON.stringify(parts),'utf8');
+  });
+}
+
 export async function renderAudio(parts: string[], generate: Synthesize = synthesize,voice:SpeechVoice='en-us') {
-  if(!SPEECH_VOICES.includes(voice))throw new SpeechError('Unsupported background voice');
+  if(voice!==NEURAL_VOICE && !(SPEECH_VOICES as readonly string[]).includes(voice))throw new SpeechError('Unsupported background voice');
   if (!Array.isArray(parts) || !parts.length || parts.length > MAX_PARTS ||
       parts.some(p=>typeof p !== 'string' || !p.trim() || p.includes('\u0000')) ||
       parts.reduce((n,p)=>n+p.length,0) > MAX_TEXT) throw new SpeechError('Choose a shorter listening section');
+  if(voice===NEURAL_VOICE){
+    const root=neuralRoot();
+    if(!root)throw new SpeechError('Neural voice is not enabled. Choose a basic English voice.');
+    if(parts.length>NEURAL_MAX_PARTS || parts.reduce((n,p)=>n+p.length,0)>NEURAL_MAX_TEXT)throw new SpeechError('Choose a shorter neural listening section.');
+    return neuralAudio(parts,root);
+  }
   const signal=AbortSignal.timeout(25_000);
   const pcm:Buffer[]=[];
   const offsets:number[]=[];
@@ -86,10 +142,15 @@ export async function renderAudio(parts: string[], generate: Synthesize = synthe
 
 export const speechAudioRoutes: FastifyPluginAsync<{render?:typeof renderAudio}> = async (app,opts) => {
   let active=false;
+  app.get('/api/reading/audio/voices',async(req,reply)=>{
+    reply.header('Cache-Control','no-store');
+    if(!req.isAdmin)return reply.code(403).send({error:'Owner only'});
+    return {neural:Boolean(neuralRoot())};
+  });
   app.post<{Body:{parts:string[],authorized:true,voice:SpeechVoice}}>('/api/reading/audio',{
     bodyLimit:60_000,
     schema:{body:{type:'object',required:['parts','authorized','voice'],additionalProperties:false,properties:{
-      authorized:{type:'boolean',const:true},voice:{type:'string',enum:[...SPEECH_VOICES]},parts:{type:'array',minItems:1,maxItems:MAX_PARTS,items:{type:'string',minLength:1,maxLength:MAX_TEXT}},
+      authorized:{type:'boolean',const:true},voice:{type:'string',enum:[...SPEECH_VOICES,NEURAL_VOICE]},parts:{type:'array',minItems:1,maxItems:MAX_PARTS,items:{type:'string',minLength:1,maxLength:MAX_TEXT}},
     }}},
   },async(req,reply)=>{
     reply.header('Cache-Control','no-store');
