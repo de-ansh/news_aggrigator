@@ -12,6 +12,8 @@ import { offsetsIn, parseSpan, rangeIn, spanPosition } from '@/lib/text-search';
 import { Marks } from '@/components/Marks';
 import readerStyles from '@/components/Reader.module.css';
 import { LookUp } from '@/components/LookUp';
+import { ImageZoom, NotePopup } from '@/components/Overlays';
+import { isNoteLink, linkFacts, noteElement, noteText } from '@/lib/footnotes';
 import { HighlightButtons } from '@/components/HighlightButtons';
 import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
@@ -50,6 +52,30 @@ export default function ArticlePage() {
 
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  const [footnote, setFootnote] = useState<{ text: string; target: Element } | null>(null);
+  const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null);
+
+  // A footnote link opens the note in a pop-up; a picture (not a link) opens on its own, to zoom.
+  const onContentClick = (e: React.MouseEvent) => {
+    const el = e.target as Element;
+    const root = contentRef.current;
+    if (!root || document.getSelection()?.toString()) return; // selecting text, not tapping
+    const a = el.closest('a[href]');
+    if (a) {
+      const href = a.getAttribute('href') ?? '';
+      const at = href.indexOf('#');
+      // The original page's own address with a #place counts as this page: extracted articles keep it.
+      const samePage = at === 0 || (article && href.slice(0, at).replace(/\/$/, '') === article.canonical_url.split('#')[0].replace(/\/$/, ''));
+      if (at < 0 || !samePage) return;
+      const id = decodeURIComponent(href.slice(at + 1));
+      const target = id ? root.querySelector(`[id="${CSS.escape(id)}"], [name="${CSS.escape(id)}"]`) : null;
+      if (!target || !isNoteLink(linkFacts(a, target))) return;
+      e.preventDefault();
+      setFootnote({ text: noteText(noteElement(target).textContent ?? ''), target });
+      return;
+    }
+    if (el instanceof HTMLImageElement && el.closest('article') === root) setZoom({ src: el.currentSrc || el.src, alt: el.alt });
+  };
   const [back, setBack] = useState<number | null>(null); // scroll position before jumping to a highlight
   const [listening, setListening] = useState(false);
   const [speechOk, setSpeechOk] = useState(false);
@@ -339,6 +365,7 @@ export default function ArticlePage() {
         )}
         <article
           ref={contentRef}
+          onClick={onContentClick}
           className={styles.content}
           style={{ fontFamily: FONTS[settings.font], fontSize: `${1.125 * (settings.size / 100)}rem`, lineHeight: LINE_HEIGHT[settings.spacing], ...ALIGN_CSS[settings.align] }}
         />
@@ -389,6 +416,14 @@ export default function ArticlePage() {
         </div>
       )}
       {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
+      {footnote && (
+        <NotePopup
+          text={footnote.text}
+          onGo={() => (setBack(window.scrollY), footnote.target.scrollIntoView({ block: 'center', behavior: 'smooth' }))}
+          onClose={() => setFootnote(null)}
+        />
+      )}
+      {zoom && <ImageZoom src={zoom.src} alt={zoom.alt} onClose={() => setZoom(null)} />}
       {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
       {back !== null && (
         <div className={readerStyles.backPill} role="group" aria-label="Back after a jump">

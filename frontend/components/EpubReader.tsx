@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Book as EpubBook, Contents as EpubContents, EpubCFI, Rendition } from 'epubjs';
 import { LookUp } from '@/components/LookUp';
+import { ImageZoom, NotePopup } from '@/components/Overlays';
+import { isNoteLink, linkFacts, noteElement, noteText } from '@/lib/footnotes';
 import { HighlightButtons } from '@/components/HighlightButtons';
 import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
@@ -64,6 +66,57 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
   const [here, setHere] = useState<{ start: string; end: string; href: string } | null>(null);
   const [selection, setSelection] = useState<{ cfiRange: string; text: string; contents: EpubContents } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  const [footnote, setFootnote] = useState<{ text: string; go: string } | null>(null);
+  const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null);
+
+  // A tap in the book: a footnote link opens the note in a pop-up (loading its chapter if it's elsewhere);
+  // a picture opens on its own. Anything else goes on to the book's own handling.
+  const bookClick = useRef<(e: MouseEvent, doc: Document, sectionHref: string) => void>(() => {});
+  bookClick.current = (e, doc, sectionHref) => {
+    const el = e.target as Element;
+    if (doc.getSelection()?.toString()) return;
+    const stop = () => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const a = el.closest('a');
+    if (a) {
+      const href = a.getAttribute('href') ?? a.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? '';
+      const at = href.indexOf('#');
+      if (at < 0 || /^[a-z][a-z+.-]*:/i.test(href)) return; // another chapter's start, or a web link
+      const id = decodeURIComponent(href.slice(at + 1));
+      const file = href.slice(0, at);
+      const path = file ? decodeURIComponent(new URL(file, `https://book.invalid/${sectionHref}`).pathname.slice(1)) : sectionHref;
+      const go = `${path}#${id}`;
+      if (path === sectionHref) {
+        const target = doc.getElementById(id);
+        if (!target || !isNoteLink(linkFacts(a, target))) return;
+        stop();
+        setFootnote({ text: noteText(noteElement(target).textContent ?? ''), go });
+        return;
+      }
+      // In another chapter: look there first, then either show the note or go where the link points.
+      stop();
+      const book = bookRef.current;
+      const section = book?.spine.get(path) as unknown as { load: (l: unknown) => Promise<unknown>; document: Document } | undefined;
+      if (!book || !section) return jump(go);
+      void section
+        .load(book.load.bind(book))
+        .then(() => {
+          const target = section.document.getElementById(id);
+          if (target && isNoteLink(linkFacts(a, target))) setFootnote({ text: noteText(noteElement(target).textContent ?? ''), go });
+          else jump(go);
+        })
+        .catch(() => jump(go));
+      return;
+    }
+    if (el.localName === 'img' || el.localName === 'image') {
+      const src = (el as HTMLImageElement).currentSrc || el.getAttribute('src') || el.getAttribute('href') || el.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
+      if (!src) return;
+      stop();
+      setZoom({ src, alt: el.getAttribute('alt') ?? '' });
+    }
+  };
   // Where the reader was before the last jump (contents, slider, search, a note), to go back to.
   const [back, setBack] = useState<{ cfi: string; label: string } | null>(null);
   const [listening, setListening] = useState(false);
@@ -112,6 +165,11 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
       for (const t of ['light', 'sepia', 'dark'] as const) rendition.themes.register(t, bodyOf(t));
       applySettings(rendition, settingsRef.current.settings, settingsRef.current.theme); // from the first page
       rendition.themes.default({ body: { 'touch-action': 'manipulation' } }); // no double-tap zoom eating quick taps
+      // Footnote links and pictures, caught before the book's own link handling and the tap-to-turn.
+      rendition.hooks.content.register((c: EpubContents & { sectionIndex?: number }) => {
+        const href = (c.sectionIndex !== undefined && bookRef.current?.spine.get(c.sectionIndex)?.href) || "";
+        c.document.addEventListener('click', (e) => bookClick.current(e, c.document, href), true);
+      });
       rendition.hooks.content.register((c: EpubContents) => alignIn(c.document, settingsRef.current.settings.align)); // each chapter as it loads
 
       // The book is drawn in an iframe, so taps and swipes on the text arrive as rendition events, not on the host div.
@@ -449,6 +507,8 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
           </div>
         )}
         {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
+        {footnote && <NotePopup text={footnote.text} onGo={() => jump(footnote.go)} onClose={() => setFootnote(null)} />}
+        {zoom && <ImageZoom src={zoom.src} alt={zoom.alt} onClose={() => setZoom(null)} />}
         {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
         {back && (
           <div className={styles.backPill} role="group" aria-label="Back after a jump">

@@ -260,3 +260,11 @@
   font-weight: 600;
   text-decoration: none;
 }
+
+/* Pictures open on their own to zoom (components/Overlays.tsx). */
+.content img {
+  cursor: zoom-in;
+}
+.content a img {
+  cursor: pointer;
+}
