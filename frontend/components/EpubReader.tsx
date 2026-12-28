@@ -34,7 +34,7 @@ const bodyOf = (t: keyof typeof PALETTE) => ({ body: { background: PALETTE[t].ba
 const HIGHLIGHT_STYLE = { fill: '#f5c400', 'fill-opacity': '0.35', 'mix-blend-mode': 'multiply' };
 
 export default function EpubReader({ bookId, data, startPosition, onLocation }: Props) {
-  const { marks, add, setNote, remove, problem } = useMarks(bookId);
+  const { marks, add, setNote, remove, problem } = useMarks(`books/${bookId}`);
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [searching, setSearching] = useState(false);
   const foundMark = useRef<string | null>(null); // the search result jumped to, marked until the next search

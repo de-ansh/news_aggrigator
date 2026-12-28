@@ -395,17 +395,17 @@
   pointer-events: none;
 }
 
-.markHighlight,
-.markFound {
+.pageHighlight,
+.pageFound {
   position: absolute;
   border-radius: 2px;
 }
 
-.markHighlight {
+.pageHighlight {
   background: rgba(255, 200, 0, 0.38);
 }
 
-.markFound {
+.pageFound {
   background: rgba(255, 120, 0, 0.45);
   outline: 1px solid rgba(200, 80, 0, 0.8);
 }

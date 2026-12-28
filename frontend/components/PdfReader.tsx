@@ -45,7 +45,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   const [zoomIndex, setZoomIndex] = useState(0);
   const zoom = ZOOMS[zoomIndex];
   const rendered = useRef(new Map<string, Promise<HTMLDivElement>>());
-  const { marks, add, setNote, remove, problem } = useMarks(bookId);
+  const { marks, add, setNote, remove, problem } = useMarks(`books/${bookId}`);
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [searching, setSearching] = useState(false);
   const [found, setFound] = useState(''); // words from the last search picked, marked on the pages shown
@@ -339,9 +339,9 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
       const ranges: { start: number; end: number; cls: string }[] = [];
       for (const m of marks) {
         const at = m.kind === 'highlight' ? parsePdfMark(m.position) : null;
-        if (at?.page === n && at.start !== null && at.end !== null) ranges.push({ start: at.start, end: at.end, cls: styles.markHighlight });
+        if (at?.page === n && at.start !== null && at.end !== null) ranges.push({ start: at.start, end: at.end, cls: styles.pageHighlight });
       }
-      if (found) for (const f of findMatches(layer.textContent ?? '', found)) ranges.push({ ...f, cls: styles.markFound });
+      if (found) for (const f of findMatches(layer.textContent ?? '', found)) ranges.push({ ...f, cls: styles.pageFound });
       paintRanges(box, layer, paint, ranges);
     }
   }, [marks, found, shown]);

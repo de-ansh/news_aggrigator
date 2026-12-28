@@ -1,12 +1,16 @@
 'use client';
 
 import { keepOffline, dropOffline } from '@/lib/saved-articles';
-import { useState, useEffect, useCallback, useRef, type CSSProperties } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Article, fetchArticle, markArticleRead, toggleArticleStar, formatDate } from '@/lib/api';
 import { FONTS, LINE_HEIGHT, LIST_KEY, PALETTE, Positions, WIDTH_PX, minutesLeft, neighbours, rememberPosition } from '@/lib/reading';
 import { debounce } from '@/lib/debounce';
 import { ReadingSettings, useReadingSettings } from '@/components/ReadingSettings';
+import { useMarks } from '@/lib/useMarks';
+import { offsetsIn, parseSpan, rangeIn, spanPosition } from '@/lib/text-search';
+import { Marks } from '@/components/Marks';
+import readerStyles from '@/components/Reader.module.css';
 import styles from './page.module.css';
 
 const POSITIONS_KEY = 'reader.article.positions';
@@ -32,7 +36,18 @@ export default function ArticlePage() {
   const [resumed, setResumed] = useState(false);
   const [next, setNext] = useState<{ prev: number | null; next: number | null }>({ prev: null, next: null });
   const [nextTitle, setNextTitle] = useState<string | null>(null);
+  const { marks, add, setNote, remove, problem } = useMarks(`articles/${id}`);
+  const [picked, setPicked] = useState<{ start: number; end: number; text: string } | null>(null);
+
+  const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const contentRef = useRef<HTMLElement>(null);
+
+  // The article's HTML is put in once per article, not on every render: re-inserting it (as dangerouslySetInnerHTML
+  // did on each state change, e.g. scroll progress) replaced the text under a selection and lost it.
+  const html = article ? article.clean_html || '<p>Content not available</p>' : null;
+  useLayoutEffect(() => {
+    if (contentRef.current && html !== null) contentRef.current.innerHTML = html;
+  }, [html, loading]); // loading: the <article> element exists only once loading is over
   const markedRead = useRef(false);
   const { settings, theme, change } = useReadingSettings();
 
@@ -122,6 +137,7 @@ export default function ArticlePage() {
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.closest('[role="textbox"]'))) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (showMarks) return; // the notes panel has the keyboard (Escape closes it, not the article)
       if (e.key === 'Escape') {
         e.preventDefault();
         router.push('/');
@@ -136,7 +152,60 @@ export default function ArticlePage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [article, router, handleStar, next]);
+  }, [article, router, handleStar, next, showMarks]);
+
+  // Selected text in the article: where it is in the article's text, for a highlight.
+  useEffect(() => {
+    let clear: number | undefined;
+    const onSelect = () => {
+      const root = contentRef.current;
+      const sel = document.getSelection();
+      clearTimeout(clear);
+      if (!root || !sel || sel.isCollapsed || !sel.rangeCount) {
+        clear = window.setTimeout(() => setPicked(null), 400); // after a tap on the bar's buttons has been handled
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      if (!root.contains(range.commonAncestorContainer)) return;
+      const { start, end } = offsetsIn(root, range);
+      const text = range.toString().replace(/\s+/g, ' ').trim();
+      setPicked(text && end > start ? { start, end, text: text.slice(0, 2000) } : null);
+    };
+    document.addEventListener('selectionchange', onSelect);
+    return () => {
+      clearTimeout(clear);
+      document.removeEventListener('selectionchange', onSelect);
+    };
+  }, []);
+
+  // Highlights are drawn with the browser's highlight feature, so the article's own markup is never changed.
+  useEffect(() => {
+    const root = contentRef.current;
+    if (!root || !article || typeof CSS === 'undefined' || !('highlights' in CSS)) return;
+    const ranges = marks.flatMap((m) => {
+      const span = parseSpan(m.position);
+      const r = span && rangeIn(root, span.start, span.end);
+      return r ? [r] : [];
+    });
+    CSS.highlights.set('reader-mark', new Highlight(...ranges));
+    return () => void CSS.highlights.delete('reader-mark');
+  }, [marks, article]);
+
+  const highlightPicked = async (withNote: boolean) => {
+    if (!picked) return;
+    const created = await add({ kind: 'highlight', position: spanPosition(picked.start, picked.end), excerpt: picked.text });
+    document.getSelection()?.removeAllRanges();
+    setPicked(null);
+    if (created && withNote) setShowMarks({ editId: created.id });
+  };
+
+  const goToMark = (position: string) => {
+    const span = parseSpan(position);
+    const r = span && contentRef.current && rangeIn(contentRef.current, span.start, span.end);
+    if (!r) return;
+    setShowMarks(null);
+    window.scrollBy({ top: r.getBoundingClientRect().top - window.innerHeight / 3, behavior: 'smooth' });
+  };
 
   const p = PALETTE[theme];
   const themeVars = {
@@ -191,6 +260,9 @@ export default function ArticlePage() {
           </div>
           <div className={styles.actions}>
             <button onClick={handleStar} title="Saved articles can be read without a connection">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>
+            <button onClick={() => setShowMarks({ editId: null })} title="Select text in the article to highlight it">
+              Notes{marks.length ? ` (${marks.length})` : ''}
+            </button>
             <a href={article.canonical_url} target="_blank" rel="noopener noreferrer">
               <button type="button">View Original</button>
             </a>
@@ -209,7 +281,6 @@ export default function ArticlePage() {
           ref={contentRef}
           className={styles.content}
           style={{ fontFamily: FONTS[settings.font], fontSize: `${1.125 * (settings.size / 100)}rem`, lineHeight: LINE_HEIGHT[settings.spacing] }}
-          dangerouslySetInnerHTML={{ __html: article.clean_html || '<p>Content not available</p>' }}
         />
 
         <nav className={styles.after} aria-label="More to read">
@@ -232,6 +303,29 @@ export default function ArticlePage() {
         </nav>
       </main>
 
+      {picked && (
+        <div className={readerStyles.selectionBar} role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>
+          <button onClick={() => highlightPicked(false)}>Highlight</button>
+          <button onClick={() => highlightPicked(true)}>Highlight + note</button>
+          <button
+            onClick={() => {
+              document.getSelection()?.removeAllRanges();
+              setPicked(null);
+            }}
+            aria-label="Cancel"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+      {showMarks && (
+        <Marks marks={marks} editId={showMarks.editId} onGo={(m) => goToMark(m.position)} onSetNote={setNote} onRemove={remove} onClose={() => setShowMarks(null)} />
+      )}
+      {problem && (
+        <div className={readerStyles.toast} role="status">
+          {problem}
+        </div>
+      )}
       {left !== null && left > 0 && <div className={styles.left}>{left} min left</div>}
       {resumed && fraction < 0.97 && (
         <button className={styles.resumed} onClick={() => (window.scrollTo({ top: 0, behavior: 'smooth' }), setResumed(false))}>

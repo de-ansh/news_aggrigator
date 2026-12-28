@@ -39,7 +39,7 @@ export function Marks({ marks, editId = null, onGo, onSetNote, onRemove, onClose
             ✕
           </button>
         </div>
-        {marks.length === 0 && <p className={styles.marksEmpty}>Bookmark a page, or select text in an EPUB to highlight it.</p>}
+        {marks.length === 0 && <p className={styles.marksEmpty}>Select text to highlight it, or bookmark a page in a book.</p>}
         <ol className={styles.marks}>
           {marks.map((m) => (
             <li key={m.id} className={m.kind === 'highlight' ? styles.markHighlight : styles.markBookmark}>
