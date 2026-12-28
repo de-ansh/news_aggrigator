@@ -10,6 +10,8 @@ import { renewDelay } from '@/lib/token-cache';
 import { debounce } from '@/lib/debounce';
 import { useMe } from '@/lib/useMe';
 import { readOfflineBook, removeOfflineBook, saveOfflineBook } from '@/lib/offline-books';
+import { readElsewhere } from '@/lib/elsewhere';
+import { progressLabel } from '@/lib/shelves';
 import styles from './page.module.css';
 
 // Both readers touch window/canvas, so they load only in the browser.
@@ -37,6 +39,10 @@ export default function BookPage() {
   const tokenRef = useRef<string | null>(null);
   tokenRef.current = token;
   const [downloadAttempt, setDownloadAttempt] = useState(0);
+  // Progress saved on another device while this page was open, offered as "Go there".
+  const [elsewhere, setElsewhere] = useState<NonNullable<Book['progress']> | null>(null);
+  const movedAt = useRef(Date.now()); // when this device last moved in the book (or opened it)
+  const [readerKey, setReaderKey] = useState(0); // a new key reopens the reader at startPosition
 
   useEffect(() => {
     fetchBooks()
@@ -155,6 +161,8 @@ export default function BookPage() {
 
   const onLocation = useCallback(
     (position: string, percent: number) => {
+      movedAt.current = Date.now();
+      setElsewhere(null);
       last.current = { position, percent };
       saver.call(position, percent);
     },
@@ -162,6 +170,34 @@ export default function BookPage() {
   );
 
   const onMissing = useCallback(() => setMissing(true), []);
+
+  // Back to this page (another app, tab or device was in use): did another device read on?
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      fetchBooks()
+        .then((books) => {
+          const p = books.find((b) => b.id === id)?.progress ?? null;
+          const mine = { position: last.current?.position ?? book?.progress?.position ?? null, since: movedAt.current };
+          if (p && readElsewhere(p, mine)) setElsewhere(p);
+        })
+        .catch(() => {});
+    };
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('online', check);
+    return () => {
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('online', check);
+    };
+  }, [id, book?.progress?.position]);
+
+  const goElsewhere = () => {
+    if (!elsewhere) return;
+    last.current = { position: elsewhere.position, percent: elsewhere.percent };
+    movedAt.current = Date.now();
+    setElsewhere(null);
+    setReaderKey((k) => k + 1);
+  };
 
   const markFinished = async () => {
     // No flush first: a flushed page save and this one could share a millisecond, and the server keeps only a strictly
@@ -189,13 +225,13 @@ export default function BookPage() {
   else if (stored === undefined) body = <p className={styles.message}>Opening…</p>;
   else if (stored && book.mimeType === 'application/pdf')
     body = (
-      <PdfReader bookId={id} fileId={book.driveFileId} token={null} data={stored} startPosition={startPosition}
+      <PdfReader key={readerKey} bookId={id} fileId={book.driveFileId} token={null} data={stored} startPosition={startPosition}
         onLocation={onLocation}
         onMissing={onMissing}
         onAuthError={onAuthError}
       />
     );
-  else if (stored && epubData) body = <EpubReader bookId={id} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
+  else if (stored && epubData) body = <EpubReader key={readerKey} bookId={id} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
   else if (missing)
     body = (
       <div className={styles.message}>
@@ -217,14 +253,14 @@ export default function BookPage() {
   else if (!token) body = <p className={styles.message}>Connecting to Google Drive…</p>;
   else if (book.mimeType === 'application/pdf')
     body = (
-      <PdfReader bookId={id} fileId={book.driveFileId} token={token} data={null} startPosition={startPosition}
+      <PdfReader key={readerKey} bookId={id} fileId={book.driveFileId} token={token} data={null} startPosition={startPosition}
         onLocation={onLocation}
         onMissing={onMissing}
         onAuthError={onAuthError}
       />
     );
   else if (!epubData) body = <p className={styles.message}>Downloading…</p>;
-  else body = <EpubReader bookId={id} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
+  else body = <EpubReader key={readerKey} bookId={id} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
 
   return (
     <div className={styles.container}>
@@ -239,6 +275,17 @@ export default function BookPage() {
           </button>
         )}
       </header>
+      {elsewhere && book && (
+        <div className={styles.elsewhere} role="status">
+          <span>
+            {elsewhere.finished
+              ? 'You finished this book on another device.'
+              : `You got to ${progressLabel({ mimeType: book.mimeType, progress: elsewhere })} on another device.`}
+          </span>
+          <button onClick={goElsewhere}>Go there</button>
+          <button onClick={() => setElsewhere(null)}>Stay here</button>
+        </div>
+      )}
       {body}
     </div>
   );
