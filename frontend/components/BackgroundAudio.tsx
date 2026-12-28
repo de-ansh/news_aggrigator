@@ -5,10 +5,10 @@ import {SpeechBatcher,sectionIndex} from '@/lib/background-audio';
 import type {SpeechChunk} from '@/lib/read-aloud';
 import styles from './Reader.module.css';
 
-type Props={source:()=>AsyncIterator<SpeechChunk>;title:string;rate:number;onClose:()=>void};
+type Props={source:()=>AsyncIterator<SpeechChunk>;title:string;rate:number;onClose:()=>void;continuous?:boolean};
 
 /** Opt-in server-local speech, delivered as standard media for background/lock-screen controls. */
-export function BackgroundAudio({source,title,rate,onClose}:Props){
+export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Props){
   const audio=useRef<HTMLAudioElement>(null);
   const batcher=useRef<SpeechBatcher|null>(null);
   const pending=useRef<SpeechChunk[]|null>(null);
@@ -16,6 +16,7 @@ export function BackgroundAudio({source,title,rate,onClose}:Props){
   const offsets=useRef<number[]>([]);
   const shown=useRef(-1);
   const operation=useRef<AbortController|null>(null);
+  const autoplayNext=useRef(false);
   const alive=useRef(true);
   const urlRef=useRef<string|null>(null);
   const [url,setUrl]=useState<string|null>(null);
@@ -23,6 +24,7 @@ export function BackgroundAudio({source,title,rate,onClose}:Props){
   const [error,setError]=useState('');
   const [voice,setVoice]=useState('en-us');
   const [speed,setSpeed]=useState(rate);
+  const [autoContinue,setAutoContinue]=useState(continuous);
   useEffect(()=>{try{const v=localStorage.getItem('reader-background-voice');if(v&&['en-us','en-us+m3','en-us+f3','en-gb','en-gb+f3','en-in'].includes(v))setVoice(v);}catch{}},[]);
   const sync=useCallback(()=>{
     if(!audio.current || document.visibilityState!=='visible' || !offsets.current.length)return;
@@ -54,7 +56,7 @@ export function BackgroundAudio({source,title,rate,onClose}:Props){
     return ()=>{for(const action of Object.keys(handlers))try{session.setActionHandler(action as MediaSessionAction,null);}catch{};session.metadata=null;session.playbackState='none';};
   },[url,title,onClose]);
   const playback=(state:MediaSessionPlaybackState)=>{if('mediaSession'in navigator)navigator.mediaSession.playbackState=state;};
-  const prepare=async()=>{
+  const prepare=async(auto=false)=>{
     if(operation.current)return;
     const controller=new AbortController();operation.current=controller;
     setError('');setStatus('preparing');
@@ -68,7 +70,7 @@ export function BackgroundAudio({source,title,rate,onClose}:Props){
       audio.current?.pause();
       if(urlRef.current)URL.revokeObjectURL(urlRef.current);
       const next=URL.createObjectURL(blob);urlRef.current=next;
-      current.current=parts;offsets.current=times;shown.current=-1;pending.current=null;
+      current.current=parts;offsets.current=times;shown.current=-1;pending.current=null;autoplayNext.current=auto;
       setUrl(next);setStatus('ready');
     }catch(e){if(alive.current&&!controller.signal.aborted){setError(e instanceof Error?e.message:'Audio preparation failed.');setStatus('error');}}
     finally{if(operation.current===controller)operation.current=null;}
@@ -86,14 +88,15 @@ export function BackgroundAudio({source,title,rate,onClose}:Props){
       <option value="en-us">US English</option><option value="en-us+m3">US English · deeper</option><option value="en-us+f3">US English · female</option><option value="en-gb">UK English</option><option value="en-gb+f3">UK English · female</option><option value="en-in">Indian English</option>
     </select></label>
     <label>Speed <select aria-label="Background speed" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[0.8,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}</select></label>
+    <label><input type="checkbox" checked={autoContinue} onChange={e=>setAutoContinue(e.target.checked)}/> Continue automatically</label>
     {url&&<audio key={url} ref={audio} src={url} controls preload="metadata" aria-label={`Background audio for ${title}`}
       onPlay={()=>{setStatus('playing');playback('playing');sync();}}
       onPause={()=>{setStatus(s=>s==='ended'||s==='finished'||s==='preparing'||s==='error'?s:'paused');playback('paused');}}
-      onEnded={()=>{sync();setStatus('ended');playback('paused');}}
+      onEnded={()=>{sync();setStatus('ended');playback('paused');if(autoContinue)void prepare(true);}}
       onTimeUpdate={updatePosition}
-      onLoadedMetadata={updatePosition}
+      onLoadedMetadata={()=>{updatePosition();if(autoplayNext.current){autoplayNext.current=false;void audio.current?.play().catch(()=>setStatus('ready'));}}}
       onError={()=>{pending.current=current.current;setError('The device could not play this audio. Retry the same section.');setStatus('error');}}/>}
-    {(status==='idle'||status==='error'||status==='ended')&&<button onClick={prepare}>{status==='ended'?'Prepare next section':status==='error'?'Retry audio':'Prepare background audio'}</button>}
+    {(status==='idle'||status==='error'||status==='ended')&&<button onClick={()=>void prepare()}>{status==='ended'?'Prepare next section':status==='error'?'Retry audio':'Prepare background audio'}</button>}
     <span role="status">{status==='preparing'?'Preparing listening section…':status==='ready'?'Ready. Tap play, then lock the screen if you like.':status==='ended'?'Section finished. Prepare the next section to continue.':status==='finished'?'Finished':error}</span>
     <button onClick={onClose} aria-label="Stop background playback">Stop</button>
   </div>;
