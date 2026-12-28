@@ -55,3 +55,8 @@ input {
 ::highlight(reader-mark) {
   background-color: rgba(245, 196, 0, 0.38);
 }
+
+/* The block being read aloud (components/ReadAloud.tsx). */
+::highlight(reader-speaking) {
+  background-color: rgba(80, 160, 255, 0.18);
+}

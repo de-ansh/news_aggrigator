@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Book as EpubBook, Contents as EpubContents, EpubCFI, Rendition } from 'epubjs';
 import { LookUp } from '@/components/LookUp';
+import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
+import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
 import styles from './Reader.module.css';
 import { FONTS, LINE_HEIGHT, PALETTE, Settings, WIDTH_PX, chapterMinutesLeft } from '@/lib/reading';
@@ -44,6 +46,9 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   const [here, setHere] = useState<{ start: string; end: string; href: string } | null>(null);
   const [selection, setSelection] = useState<{ cfiRange: string; text: string; contents: EpubContents } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const [speechOk, setSpeechOk] = useState(false);
+  useEffect(() => setSpeechOk(canReadAloud()), []);
   const [ready, setReady] = useState(false);
   const cfiRef = useRef<EpubCFI | null>(null);
   const drawn = useRef(new Map<number, string>()); // highlight id -> CFI range drawn on the page
@@ -238,6 +243,45 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
 
   const goToMark = (m: Mark) => jump(m.position);
 
+  // Read aloud: paragraph by paragraph from the top of this page, through the following chapters, turning pages along.
+  const hereRef = useRef(here);
+  hereRef.current = here;
+  const speechSource = useCallback((): AsyncIterator<SpeechChunk> => {
+    const book = bookRef.current;
+    const start = hereRef.current;
+    return (async function* () {
+      if (!book) return;
+      type Section = { href: string; load: (l: unknown) => Promise<unknown>; document: Document; cfiFromElement: (el: Element) => string };
+      const sections: Section[] = [];
+      book.spine.each((s: Section) => sections.push(s));
+      const first = Math.max(0, start ? sections.findIndex((s) => s.href === start.href) : 0);
+      const sel = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, pre, td, dd, dt';
+      for (const section of sections.slice(first)) {
+        await section.load(book.load.bind(book));
+        const blocks = [...section.document.querySelectorAll(sel)].filter((el) => !el.parentElement?.closest(sel) && el.textContent?.trim());
+        for (const el of blocks) {
+          let cfi: string;
+          try {
+            cfi = section.cfiFromElement(el);
+          } catch {
+            continue;
+          }
+          // In the first chapter, start at the paragraph the page starts in (the one that ends on this page).
+          if (section === sections[first] && start && blocks[blocks.indexOf(el) + 1] && cfiRef.current) {
+            try {
+              const nextCfi = section.cfiFromElement(blocks[blocks.indexOf(el) + 1]);
+              if (cfiRef.current.compare(nextCfi, start.start) <= 0) continue;
+            } catch {
+              // can't place it: read it
+            }
+          }
+          yield { text: el.textContent ?? '', show: () => void renditionRef.current?.display(cfi).catch(() => {}) };
+        }
+      }
+    })();
+  }, []);
+  const stopListening = useCallback(() => setListening(false), []);
+
   // Search: chapter by chapter, each loaded on its own (not shown), matched in its text.
   const runSearch: SearchRun<string> = async (query, foundSome, progress, signal) => {
     const book = bookRef.current;
@@ -332,6 +376,11 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
           >
             Search
           </button>
+          {speechOk && (
+            <button onClick={() => setListening(true)} aria-pressed={listening} title="Read aloud from this page">
+              Listen
+            </button>
+          )}
           <button onClick={() => setShowMarks({ editId: null })}>Notes</button>
         </div>
         <div
@@ -376,6 +425,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
           </div>
         )}
         {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
+        {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
         {searching && (
           <BookSearch
             run={runSearch}
