@@ -8,8 +8,10 @@
   --max-width: 680px;
 }
 
+/* The theme chosen under "Aa" applies to every page (lib/theme.ts); without one, the device decides.
+   Keep these in step with PALETTE in lib/reading.ts (lib/theme.test.ts checks). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --bg: #1a1a1a;
     --bg-alt: #252525;
     --text: #e8e8e8;
@@ -17,6 +19,33 @@
     --border: #333;
     --accent: #4da3ff;
   }
+}
+
+:root[data-theme='light'] {
+  --bg: #fafafa;
+  --bg-alt: #f0f0f0;
+  --text: #1a1a1a;
+  --text-muted: #666;
+  --border: #e0e0e0;
+  --accent: #0066cc;
+}
+
+:root[data-theme='sepia'] {
+  --bg: #f4ecd8;
+  --bg-alt: #ebe0c6;
+  --text: #3b2f20;
+  --text-muted: #7a6a55;
+  --border: #d8c9a6;
+  --accent: #8a4b14;
+}
+
+:root[data-theme='dark'] {
+  --bg: #1a1a1a;
+  --bg-alt: #252525;
+  --text: #e8e8e8;
+  --text-muted: #999;
+  --border: #333;
+  --accent: #4da3ff;
 }
 
 * {

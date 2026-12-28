@@ -1,11 +1,11 @@
 'use client';
 
 import OfflineArticleButton from '@/components/OfflineArticleButton';
-import { useState, useEffect, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Article, fetchArticle, markArticleRead, toggleArticleStar, formatDate } from '@/lib/api';
 import { PasteText } from './PasteText';
-import { ALIGN_CSS, FONTS, LINE_HEIGHT, LIST_KEY, PALETTE, Positions, WIDTH_PX, minutesLeft, neighbours, rememberPosition } from '@/lib/reading';
+import { ALIGN_CSS, FONTS, LINE_HEIGHT, LIST_KEY, Positions, WIDTH_PX, minutesLeft, neighbours, rememberPosition } from '@/lib/reading';
 import { debounce } from '@/lib/debounce';
 import { ReadingSettings, useReadingSettings } from '@/components/ReadingSettings';
 import { useMarks } from '@/lib/useMarks';
@@ -92,7 +92,7 @@ export default function ArticlePage() {
     if (contentRef.current && html !== null) contentRef.current.innerHTML = html;
   }, [html, loading]); // loading: the <article> element exists only once loading is over
   const markedRead = useRef(false);
-  const { settings, theme, change } = useReadingSettings();
+  const { settings, change } = useReadingSettings();
 
   const loadArticle = useCallback(async () => {
     try {
@@ -292,17 +292,6 @@ export default function ArticlePage() {
     window.scrollBy({ top: r.getBoundingClientRect().top - window.innerHeight / 3, behavior: 'smooth' });
   };
 
-  const p = PALETTE[theme];
-  const themeVars = {
-    '--bg': p.background,
-    '--bg-alt': p.bgAlt,
-    '--text': p.color,
-    '--text-muted': p.muted,
-    '--border': p.border,
-    '--accent': p.accent,
-    background: p.background,
-    color: p.color,
-  } as CSSProperties;
 
   if (loading) {
     return <div className={styles.loading}>Loading...</div>;
@@ -324,29 +313,29 @@ export default function ArticlePage() {
   const left = article.word_count ? minutesLeft(article.word_count, fraction) : null;
 
   return (
-    <div className={styles.container} style={themeVars}>
+    <div className={styles.container}>
       <div className={styles.progress} aria-hidden>
         <div style={{ width: `${fraction * 100}%` }} />
       </div>
       <main className={styles.main} style={{ maxWidth: WIDTH_PX[settings.width] }}>
         <header className={styles.readerHeader}>
           <div className={styles.topRow}>
-            <button className={styles.backBtn} onClick={() => router.push('/')}>
-              ← Back to list
+            <button className={styles.backBtn} onClick={() => router.push('/')} aria-label="Back to the article list">
+              <span aria-hidden>←</span>
+              <img src="/icon.svg" alt="" width={22} height={22} />
+              Clean Reader
             </button>
             <ReadingSettings settings={settings} change={change} />
           </div>
           <h1 className={styles.title}>{article.title}</h1>
           <div className={styles.meta}>
-            <span>{article.source_title}</span>
+            <span className={styles.sourceChip}>{article.source_title}</span>
             {article.author && <span>by {article.author}</span>}
             <span>{formatDate(article.published_at)}</span>
             {article.word_count && <span>{article.word_count} words · {Math.ceil(article.word_count / 230)} min</span>}
           </div>
           <div className={styles.actions}>
             <button onClick={handleStar} title="Save this article to your reading list">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>
-            <QueueButton item={{id:article.id,title:article.title,source:article.source_title}} />
-            <KeepAwakeButton />
             {speechOk && (
               <button onClick={() => setListening(true)} aria-pressed={listening} title="Read the article aloud from where you are">
                 Listen
@@ -355,10 +344,20 @@ export default function ArticlePage() {
             <button onClick={() => setShowMarks({ editId: null })} title="Select text in the article to highlight it">
               Notes{marks.length ? ` (${marks.length})` : ''}
             </button>
-            {article.canonical_url && <a href={article.canonical_url} target="_blank" rel="noopener noreferrer">
-              <button type="button">View Original</button>
-            </a>}
-            <OfflineArticleButton key={article.id} id={article.id} />
+            {article.canonical_url && (
+              <a className={styles.original} href={article.canonical_url} target="_blank" rel="noopener noreferrer">
+                Original ↗
+              </a>
+            )}
+            {/* shortcut: <details> doesn't close on an outside tap; make it a real menu if that annoys */}
+            <details className={styles.more}>
+              <summary aria-label="More actions">⋯</summary>
+              <div className={styles.moreMenu}>
+                <QueueButton item={{ id: article.id, title: article.title, source: article.source_title }} />
+                <KeepAwakeButton />
+                <OfflineArticleButton key={article.id} id={article.id} />
+              </div>
+            </details>
           </div>
         </header>
 

@@ -26,18 +26,21 @@
 .backBtn {
   background: none;
   border: none;
-  color: var(--accent);
-  font-size: 0.875rem;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
   margin-bottom: 1rem;
-  padding: 0;
+  padding: 0.25rem 0;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.5rem;
+  cursor: pointer;
 }
+.backBtn span { color: var(--text-muted); font-weight: 400; }
+.backBtn img { border-radius: 5px; }
 
-.backBtn:hover {
-  text-decoration: underline;
-}
+.backBtn:hover { color: var(--accent); }
 
 .title {
   font-size: 1.75rem;
@@ -47,12 +50,21 @@
 }
 
 .meta {
-  font-size: 0.875rem;
+  font-size: 0.8rem;
   color: var(--text-muted);
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 0.6rem;
   align-items: center;
+}
+
+/* The same source chip as the article cards in the list (app/page.module.css .articleMeta). */
+.sourceChip {
+  background: var(--bg-alt);
+  padding: 0.25rem 0.5rem;
+  border-radius: 3px;
+  font-weight: 500;
+  font-size: 0.75rem;
 }
 
 .actions {
@@ -62,18 +74,50 @@
   margin-top: 0.75rem;
 }
 
-.actions button {
-  background: var(--bg-alt);
+/* Outlined like the list's buttons (components/MediumImport.module.css .toggle). */
+.actions button,
+.actions .original,
+.more summary {
+  background: var(--bg);
   border: 1px solid var(--border);
-  padding: 0.5rem 1rem;
+  padding: 0.45rem 0.8rem;
   border-radius: 4px;
-  font-size: 0.875rem;
+  font: inherit;
+  font-size: 0.85rem;
   color: var(--text);
+  cursor: pointer;
 }
 
-.actions button:hover {
-  background: var(--border);
+.actions button:hover,
+.actions .original:hover,
+.more summary:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
+
+.actions button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+
+.more { position: relative; }
+.more summary { list-style: none; line-height: 1.2; }
+.more summary::-webkit-details-marker { display: none; }
+.moreMenu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.5rem;
+  min-width: 11rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px #0003;
+}
+.moreMenu button { width: 100%; text-align: left; }
+.moreMenu small { font-size: 0.75rem; color: var(--text-muted); max-width: 14rem; }
+/* On phones the row wraps and ⋯ can sit at its left: hang the menu from the row's right edge so it stays on screen. */
+@media (max-width: 600px) { .actions { position: relative; } .more { position: static; } }
 
 .content {
   font-family: Georgia, 'Times New Roman', serif;
