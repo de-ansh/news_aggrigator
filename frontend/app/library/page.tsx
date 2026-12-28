@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Book, addBooks, fetchBooks, removeBook, saveProgress } from '@/lib/api';
+import { Book, addBooks, fetchBooks, removeBook, saveProgress, clearProgress } from '@/lib/api';
 import { disconnectDrive, driveLoginState, getDriveToken, googleConfigured, pickBooks, quietDriveToken, savedDriveToken } from '@/lib/google';
 import { bookCover } from '@/lib/covers';
 import { Kind, SortBy, arrange, progressLabel, searchBooks, shelves } from '@/lib/shelves';
@@ -75,11 +75,9 @@ function BookMenu({ book, onRemove, onFinish }: Pick<CardProps, 'book' | 'onRemo
       </button>
       {open && (
         <div className={styles.menu} role="menu">
-          {!book.progress?.finished && (
-            <button role="menuitem" onClick={() => (setOpen(false), onFinish(book))}>
-              Mark as finished
-            </button>
-          )}
+          <button role="menuitem" onClick={() => (setOpen(false), onFinish(book))}>
+            {book.progress?.finished ? 'Mark as unread' : 'Mark as finished'}
+          </button>
           <button role="menuitem" className={styles.danger} onClick={() => (setOpen(false), onRemove(book))}>
             Remove from shelf
           </button>
@@ -260,8 +258,13 @@ export default function LibraryPage() {
     load();
   };
 
+  // Mark as finished, or, for a finished book, as unread.
   const handleFinish = async (book: Book) => {
     const p = book.progress;
+    if (p?.finished) {
+      await clearProgress(book.id).catch(() => setError('Could not mark the book as unread.'));
+      return load();
+    }
     const saved = await saveProgress(book.id, { position: p?.position ?? '1', percent: p?.percent ?? 0, finished: true });
     if (!saved) setError('Could not mark the book as finished.');
     load();

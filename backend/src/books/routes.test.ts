@@ -138,3 +138,16 @@ test('finished stays set when later saves omit it', async () => {
   assert.equal(after.progress.position, '11');
   assert.equal(after.progress.finished, true);
 });
+
+test('mark as unread: the progress goes, for that user only', async () => {
+  await add(A, [pdf]);
+  await add(B, [pdf]);
+  const [a] = await list(A);
+  const [b] = await list(B);
+  await save(A, a.id, { position: '10', percent: 0.99, clientUpdatedAt: new Date().toISOString(), finished: true });
+  await save(B, b.id, { position: '5', percent: 0.1, clientUpdatedAt: new Date().toISOString() });
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/books/${a.id}/progress`, headers: as(B) })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/books/${a.id}/progress`, headers: as(A) })).statusCode, 204);
+  assert.equal((await list(A))[0].progress, null);
+  assert.equal((await list(B))[0].progress.position, '5');
+});

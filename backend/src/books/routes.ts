@@ -107,6 +107,14 @@ export async function bookRoutes(fastify: FastifyInstance, opts: { db: PrismaCli
     return { success: true };
   });
 
+  // Mark as unread: the book goes back to not started, on every device.
+  fastify.delete<{ Params: { id: number } }>('/api/books/:id/progress', { schema: { params: idParams } }, async (request, reply) => {
+    const book = await db.book.findFirst({ where: { id: request.params.id, userEmail: request.userEmail }, select: { id: true } });
+    if (!book) return reply.status(404).send({ error: 'Book not found' });
+    await db.bookProgress.deleteMany({ where: { bookId: book.id } });
+    return reply.status(204).send();
+  });
+
   fastify.put<{ Params: { id: number }; Body: ProgressInput }>(
     '/api/books/:id/progress',
     {

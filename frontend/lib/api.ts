@@ -138,6 +138,12 @@ export async function saveProgress(
   return result === 'ok';
 }
 
+/** Mark as unread: the book's progress is cleared everywhere, so it opens at the start. */
+export async function clearProgress(id: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/books/${id}/progress`, { method: 'DELETE' });
+  if (!res.ok) throw new Error('Failed to mark the book as unread');
+}
+
 async function putProgress(id: number, body: ProgressBody, keepalive = false): Promise<'ok' | 'rejected' | 'retry'> {
   const res = await fetch(`${API_BASE}/api/books/${id}/progress`, {
     method: 'PUT',
