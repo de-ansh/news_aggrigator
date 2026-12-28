@@ -80,7 +80,8 @@ function fixRelativeUrls(html: string, baseUrl: string): string {
   return doc.body.innerHTML;
 }
 
-type FeedEntry = { guid: string; title: string; url: string; publishedAt: string; feedHtml?: string | null };
+// ready: the entry's own text is the article (an article list); it is saved as read, not queued to fetch its page.
+type FeedEntry = { guid: string; title: string; url: string; publishedAt: string; feedHtml?: string | null; ready?: boolean };
 
 // tdd.cat (The Daily Diff) feed items are whole daily editions; split each edition page into its stories.
 // Not the page's JSON-LD: that lists only the first 10 stories.
@@ -95,7 +96,37 @@ export function parseTddEdition(html: string, publishedAt: string): FeedEntry[] 
   return stories;
 }
 
-async function feedEntries(source: { id: number; feedUrl: string }): Promise<FeedEntry[]> {
+const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * An article list: JSON like { "articles": [{ "title", "url", "date", "category", "description" }] }, such as a
+ * curated GitHub repo. The links stay on their own sites (often ones that don't serve readers, like X); each article
+ * shows what the list says about it, with a button to read it there, and its full text can be pasted in.
+ */
+async function articleListEntries(source: { feedUrl: string }): Promise<FeedEntry[]> {
+  const res = await fetch(source.feedUrl, { headers: { 'User-Agent': 'CleanReader/1.0 (RSS Feed Reader)', Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`Article list: HTTP ${res.status}`);
+  const data = (await res.json().catch(() => null)) as { articles?: unknown } | null;
+  if (!data || !Array.isArray(data.articles)) throw new Error('Not an article list: expected { "articles": [...] }');
+  const entries: FeedEntry[] = [];
+  for (const item of data.articles as Record<string, unknown>[]) {
+    const text = (k: string) => (typeof item?.[k] === 'string' ? (item[k] as string).trim() : '');
+    let url: URL;
+    try {
+      url = new URL(text('url'));
+    } catch {
+      continue;
+    }
+    if (!text('title') || (url.protocol !== 'https:' && url.protocol !== 'http:')) continue;
+    const date = Date.parse(text('date'));
+    const html = [text('category') && `<p><strong>${escapeHtml(text('category'))}</strong></p>`, text('description') && `<p>${escapeHtml(text('description'))}</p>`].filter(Boolean).join('');
+    entries.push({ guid: url.href, title: text('title').slice(0, 500), url: url.href, publishedAt: new Date(Number.isNaN(date) ? Date.now() : date).toISOString(), feedHtml: html || null, ready: true });
+  }
+  return entries;
+}
+
+async function feedEntries(source: { id: number; feedUrl: string; type: string }): Promise<FeedEntry[]> {
+  if (source.type === 'article-list') return articleListEntries(source);
   const feed = await parser.parseURL(source.feedUrl);
   const entries: FeedEntry[] = [];
   for (const item of feed.items) {
@@ -142,8 +173,9 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
 
   for (const source of sources) {
     try {
-      for (const { guid, title, url, publishedAt, feedHtml = null } of await feedEntries(source)) {
+      for (const { guid, title, url, publishedAt, feedHtml = null, ready = false } of await feedEntries(source)) {
         try {
+          const own = ready ? clean(feedHtml ?? '', url) : null;
           await prisma.article.create({
             data: {
               sourceId: source.id,
@@ -151,8 +183,9 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
               title,
               canonicalUrl: url,
               publishedAt: new Date(publishedAt),
-              status: 'pending',
+              status: own ? 'extracted' : 'pending',
               feedHtml,
+              ...(own && { content: { create: { ...own, author: null, fromFeed: true } } }),
             },
           });
           added++;
@@ -313,6 +346,14 @@ export async function getStats() {
   return { sources, total, pending, extracted, failed };
 }
 
+/** Text the owner pasted (copied from a page they can read), as an article: blank lines make paragraphs; never HTML. */
+export function pastedContent(text: string, url: string): Omit<Extracted, 'author'> {
+  const paragraphs = text.trim().split(/\n\s*\n/).map((t) => '<p>' + escapeHtml(t.trim()).replace(/\n/g, '<br>') + '</p>').join('');
+  return clean(paragraphs, url);
+}
+
+export const PASTE_MIN_WORDS = MIN_WORDS;
+
 /** Manual saves are private to the single configured owner; no publisher tokens are stored. */
 export async function importMediumArticle(input: { url?: string; title?: string; text?: string }, db: PrismaClient = prisma, read = readMediumPage) {
   const initial = mediumUrl(input.url ?? '');
@@ -326,9 +367,7 @@ export async function importMediumArticle(input: { url?: string; title?: string;
     if (!input.title?.trim()) throw new MediumProblem('Enter a title for your pasted article.');
     if (input.text.length > 500_000) throw new MediumProblem('Pasted text is too long.');
     title = input.title.trim(); canonical = initial.canonical; author = null;
-    const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const paragraphs = input.text.trim().split(/\n\s*\n/).map(t => '<p>' + escape(t).replace(/\n/g, '<br>') + '</p>').join('');
-    content = clean(paragraphs, canonical);
+    content = pastedContent(input.text, canonical);
   } else {
     const parsed = await read(initial.url.href);
     title = parsed.title; canonical = parsed.canonical; author = parsed.author;

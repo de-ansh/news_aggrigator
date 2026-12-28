@@ -268,3 +268,32 @@
 .content a img {
   cursor: pointer;
 }
+
+/* Paste the full text (PasteText.tsx). */
+.pasteOpen {
+  margin-left: 0.6rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.pasteForm { display: grid; gap: 0.6rem; margin-top: 0.9rem; }
+.pasteForm label { font-size: 0.85rem; color: var(--text-muted); }
+.pasteForm textarea {
+  width: 100%;
+  font: inherit;
+  font-size: 1rem; /* 16px: iOS doesn't zoom in on focus */
+  padding: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  resize: vertical;
+}
+.pasteForm [role='alert'] { color: #c0392b; margin: 0; font-size: 0.85rem; }
+.pasteForm div { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.pasteForm button { padding: 0.45rem 0.9rem; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--text); cursor: pointer; }
+.pasteForm button[type='submit'] { background: var(--accent); border-color: transparent; color: #fff; }
+.pasteForm button:disabled { opacity: 0.5; cursor: default; }
