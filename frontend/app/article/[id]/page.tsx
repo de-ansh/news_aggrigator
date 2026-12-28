@@ -12,6 +12,8 @@ import { offsetsIn, parseSpan, rangeIn, spanPosition } from '@/lib/text-search';
 import { Marks } from '@/components/Marks';
 import readerStyles from '@/components/Reader.module.css';
 import { LookUp } from '@/components/LookUp';
+import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
+import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
 import styles from './page.module.css';
 
@@ -46,6 +48,9 @@ export default function ArticlePage() {
 
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const [speechOk, setSpeechOk] = useState(false);
+  useEffect(() => setSpeechOk(canReadAloud()), []);
   const contentRef = useRef<HTMLElement>(null);
 
   // The article's HTML is put in once per article, not on every render: re-inserting it (as dangerouslySetInnerHTML
@@ -205,6 +210,34 @@ export default function ArticlePage() {
     if (created && withNote) setShowMarks({ editId: created.id });
   };
 
+  // Read aloud from the first block on screen, scrolling along and marking the block being read.
+  const speechSource = useCallback((): AsyncIterator<SpeechChunk> => {
+    const root = contentRef.current;
+    const sel = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, pre, td';
+    // Outermost blocks: an inner-most rule would skip text beside a nested block (a list item's bold heading).
+    const blocks = root ? [...root.querySelectorAll<HTMLElement>(sel)].filter((el) => !el.parentElement?.closest(sel) && el.innerText.trim()) : [];
+    const first = Math.max(0, blocks.findIndex((el) => el.getBoundingClientRect().bottom > 80));
+    const chunks: SpeechChunk[] = blocks.slice(first).map((el) => ({
+      text: el.innerText,
+      show: () => {
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        if (typeof CSS !== 'undefined' && 'highlights' in CSS) {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          CSS.highlights.set('reader-speaking', new Highlight(range));
+        }
+      },
+    }));
+    return chunks.values() as unknown as AsyncIterator<SpeechChunk>;
+  }, []);
+
+  const stopListening = useCallback(() => {
+    setListening(false);
+    if (typeof CSS !== 'undefined' && 'highlights' in CSS) CSS.highlights.delete('reader-speaking');
+  }, []);
+
+  useEffect(() => () => stopListening(), [id, stopListening]); // another article: stop reading this one
+
   const goToMark = (position: string) => {
     const span = parseSpan(position);
     const r = span && contentRef.current && rangeIn(contentRef.current, span.start, span.end);
@@ -266,6 +299,11 @@ export default function ArticlePage() {
           </div>
           <div className={styles.actions}>
             <button onClick={handleStar} title="Saved articles can be read without a connection">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>
+            {speechOk && (
+              <button onClick={() => setListening(true)} aria-pressed={listening} title="Read the article aloud from where you are">
+                Listen
+              </button>
+            )}
             <button onClick={() => setShowMarks({ editId: null })} title="Select text in the article to highlight it">
               Notes{marks.length ? ` (${marks.length})` : ''}
             </button>
@@ -344,6 +382,7 @@ export default function ArticlePage() {
         </div>
       )}
       {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
+      {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
       {showMarks && (
         <Marks marks={marks} editId={showMarks.editId} onGo={(m) => goToMark(m.position)} onSetNote={setNote} onRemove={remove} onClose={() => setShowMarks(null)} />
       )}

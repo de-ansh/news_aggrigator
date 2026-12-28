@@ -5,6 +5,8 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { driveRefusal } from '@/lib/google';
 import { openDrivePdf, openPdfBytes } from '@/lib/pdf';
 import { LookUp } from '@/components/LookUp';
+import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
+import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
@@ -53,6 +55,9 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   const [found, setFound] = useState(''); // words from the last search picked, marked on the pages shown
   const [picked, setPicked] = useState<{ page: number; start: number; end: number; text: string } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const [speechOk, setSpeechOk] = useState(false);
+  useEffect(() => setSpeechOk(canReadAloud()), []);
   const [shown, setShown] = useState(0); // bumped each time new pages are put on the stage, so marks are drawn on them
   const hadSelection = useRef(false);
   const [outline, setOutline] = useState<ContentsEntry<Dest>[]>([]);
@@ -362,6 +367,22 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
     },
     [pdf],
   );
+  // Read aloud: page by page from this one, turning to each page as it starts.
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const speechSource = useCallback((): AsyncIterator<SpeechChunk> => {
+    const from = pageRef.current;
+    return (async function* () {
+      if (!pdf) return;
+      for (let n = from; n <= pdf.numPages; n++) {
+        const content = await (await pdf.getPage(n)).getTextContent();
+        const text = content.items.map((i) => ('str' in i ? i.str + (i.hasEOL ? ' ' : '') : '')).join('');
+        if (text.trim()) yield { text, show: () => setPage(n) }; // a scanned page has no text: skipped
+      }
+    })();
+  }, [pdf]);
+  const stopListening = useCallback(() => setListening(false), []);
+
   const toggleBookmark = async () => {
     if (bookmarksHere.length) for (const m of bookmarksHere) await remove(m.id);
     else await add({ kind: 'bookmark', position: String(page), excerpt: `Page ${page}` });
@@ -486,6 +507,11 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
             >
               Search
             </button>
+            {speechOk && (
+              <button onClick={() => setListening(true)} aria-pressed={listening} title="Read aloud from this page">
+                Listen
+              </button>
+            )}
             <button onClick={() => setShowMarks({ editId: null })}>Notes</button>
           </div>
         )}
@@ -516,6 +542,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
           </div>
         )}
         {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
+        {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
         {showMarks && (
           <Marks
             marks={sortedMarks}
