@@ -5,7 +5,8 @@
 #   auth.env  OAUTH2_PROXY_CLIENT_ID, OAUTH2_PROXY_CLIENT_SECRET, OAUTH2_PROXY_COOKIE_SECRET
 #   drive.env (optional) GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET (the same OAuth client), DRIVE_TOKEN_KEY (openssl rand -base64 32),
 #             DRIVE_REDIRECT_URI=https://<site>/drive/callback (also listed as a redirect URI on the OAuth client).
-#             With all four, Google Drive stays connected; without, the browser asks Google about once an hour.
+#             With all four, Google Drive can stay connected across devices; without, the browser asks Google about once an hour.
+#             See docs/GOOGLE_DRIVE_CONNECTION.md for consent, key custody, validation and rollout.
 # The shared Caddy on the "edge" network serves HTTPS and proxies to news-reader-auth:4180 (Google sign-in),
 # which forwards to news-reader-web. Only the auth proxy joins "edge", so nothing can skip sign-in.
 services:

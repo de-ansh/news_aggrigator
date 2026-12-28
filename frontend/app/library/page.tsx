@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Book, Collection, addBooks, fetchBooks, removeBook, saveProgress, clearProgress, fetchCollections, createCollection, renameCollection, deleteCollection, setInCollection } from '@/lib/api';
 import { BookCollections, NameForm } from './Collections';
-import { disconnectDrive, driveLoginState, getDriveToken, googleConfigured, pickBooks, quietDriveToken, savedDriveToken } from '@/lib/google';
+import { connectDrive, disconnectDrive, driveLoginState, getDriveToken, googleConfigured, pickBooks, quietDriveToken, savedDriveToken } from '@/lib/google';
 import { bookCover } from '@/lib/covers';
 import { Kind, SortBy, arrange, progressLabel, searchBooks, shelves } from '@/lib/shelves';
 import { offlineBookIds } from '@/lib/offline-books';
@@ -199,8 +199,7 @@ export default function LibraryPage() {
   // A token without any popup, when the server keeps this user's Drive login: covers fill in on open.
   useEffect(() => {
     if (!me || !googleConfigured()) return;
-    quietDriveToken(me.email).then((t) => t && setConnected(true)).catch(() => {});
-    driveLoginState().then(setDriveLogin).catch(() => {});
+    quietDriveToken(me.email).then((t) => t && setConnected(true)).catch(() => {}).finally(() => driveLoginState().then(setDriveLogin).catch(() => {}));
   }, [me]);
   useEffect(() => {
     try {
@@ -389,6 +388,16 @@ export default function LibraryPage() {
             {notice}
           </p>
         )}
+        {driveLogin === 'not-connected' && me && googleConfigured() && (
+          <p className={styles.driveLine}>
+            Connect once to open Drive books on all your devices without signing in again.{' '}
+            <button onClick={async () => {
+              setError(null);
+              try { await connectDrive(me.email); setConnected(true); setDriveLogin('connected'); }
+              catch (e) { setError(e instanceof Error ? e.message : 'Could not connect Google Drive.'); }
+            }}>Connect Google Drive</button>
+          </p>
+        )}
         {books === null && !error && <p className={styles.empty}>Loading…</p>}
         {books?.length === 0 && googleConfigured() && (
           <p className={styles.empty}>No books yet. Use “Add books” to pick PDFs or EPUBs from your Google Drive.</p>
@@ -475,9 +484,12 @@ export default function LibraryPage() {
             <button
               onClick={async () => {
                 if (!confirm('Disconnect Google Drive? You will be asked to connect again to open books from Drive.')) return;
-                await disconnectDrive().catch(() => setError('Could not disconnect Google Drive.'));
-                setConnected(false);
-                setDriveLogin('not-connected');
+                try {
+                  const warning = await disconnectDrive();
+                  setConnected(false);
+                  setDriveLogin('not-connected');
+                  if (warning) setError(warning);
+                } catch (e) { setError(e instanceof Error ? e.message : 'Could not disconnect Google Drive.'); }
               }}
             >
               Disconnect
