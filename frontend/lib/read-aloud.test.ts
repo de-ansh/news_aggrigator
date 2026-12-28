@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { splitForSpeech, waitForSpeech } from './read-aloud.ts';
+import { VOICE_SAMPLE, rankLocalVoices, readingVoiceLocales, selectLocalVoice, splitForSpeech, waitForSpeech } from './read-aloud.ts';
 
 test('splitForSpeech: whole sentences packed up to the limit', () => {
   assert.deepEqual(splitForSpeech('One. Two is here! Three?', 12), ['One.', 'Two is here!', 'Three?']);
@@ -37,4 +37,28 @@ test('speech completion, error, stall and cancellation settle without skipping a
   const canceled=waitForSpeech(voice,()=>{},1000);canceled.cancel();
   assert.equal(await canceled.result,false);
   assert.equal(voice.onend,null);
+});
+
+const voice = (voiceURI:string, lang:string, localService:boolean, isDefault=false) => ({voiceURI,lang,localService,default:isDefault,name:voiceURI});
+test('local voice selection rejects remote defaults, deduplicates, and matches region',()=>{
+  const remote=voice('cloud-en','en-IN',false,true);
+  const us=voice('US','en-US',true,true);
+  const inVoice=voice('India','en-IN',true);
+  const french=voice('French','fr-FR',true);
+  const list=[remote,us,inVoice,inVoice,french];
+  const locales=readingVoiceLocales('en',['hi-IN','en-IN','en-US']);
+  assert.deepEqual(locales,['en-IN','en-US','en']);
+  assert.deepEqual(rankLocalVoices(list,locales).map(v=>v.voiceURI),['India','US','French']);
+  assert.equal(selectLocalVoice(list,'cloud-en',locales),inVoice);
+  assert.equal(selectLocalVoice(list,'US',locales),us);
+  assert.equal(selectLocalVoice([remote],'cloud-en',locales),null);
+  assert.equal(selectLocalVoice([remote,french],'',locales),null);
+  assert.equal(selectLocalVoice([french],'French',locales),french);
+  assert.equal(selectLocalVoice([],'US',locales),null);
+  assert.equal(selectLocalVoice([french,us],'deleted',locales),us);
+});
+test('explicit reading language takes priority over device locale',()=>{
+  assert.deepEqual(readingVoiceLocales('en-GB',['en-IN','hi-IN']),['en-gb','en-IN']);
+  assert.deepEqual(readingVoiceLocales('fr',['en-US','fr-CA']),['fr-CA','fr']);
+  assert.ok(VOICE_SAMPLE.length > 0 && VOICE_SAMPLE.length < 140);
 });

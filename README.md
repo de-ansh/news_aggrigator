@@ -126,7 +126,13 @@ The reader keeps the screen awake while a book or article is visible (turn it of
 The lock is released in the background and on close. Positions are journaled locally before delayed network saves,
 and flushed when the page is hidden. An EPUB already downloaded remains readable even if Drive refresh fails.
 
-Device read-aloud offers installed local voices, speed selection, shorter bounded utterances and no silent skipping after a speech error.
+Device read-aloud uses only voices marked as local by the browser. The recommended voice follows the reading language and device locale;
+choose another installed voice or preview the fixed English voice sample without reading private text. Clean Reader never selects an
+unspecified browser voice; if the device has no local voice, reading stays paused. For better voices on Android, open Settings and search
+for [**Text-to-speech output**](https://support.google.com/accessibility/android/answer/6006983), select your device's speech engine, use its **Install voice data** option to download a matching local
+language/voice, and reopen Clean Reader. Names/settings vary by Android version and device. On iOS, see Accessibility → Read & Speak
+(or [Spoken Content](https://support.apple.com/111798)) → Voices. Only downloaded voices that the browser reports as local appear; some devices expose fewer choices
+and voice quality varies. Use speed selection, bounded utterances and explicit resume if speech encounters an error.
 For listening with the screen locked, select Background, choose a basic English voice and prepare a section. This deliberately
 uses the private Clean Reader backend's Debian eSpeak NG executable; selected text is processed in memory, not stored, logged or
 sent to another provider. The browser plays a standard WAV media track with OS media controls where supported; lock-screen metadata does not reveal the article or book title. Sections are bounded
