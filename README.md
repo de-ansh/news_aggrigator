@@ -178,3 +178,9 @@ parameters and conservatively similar substantial titles within seven days are g
 Every alternate stays individually readable. The daily brief is up to five highly ranked unread groups from the last 24
 hours (no external AI or automatic messages). Older articles remain accessible in Articles. No new database schema,
 credentials or network providers.
+
+### Private newsletter imports
+
+From the article list choose **+ Newsletter** to save text, HTML, or a single-part UTF-8/ASCII `.eml` file you already have permission to read. The owner must explicitly confirm permission. Imported issues are saved in the manual **Imported newsletters** source and initially starred. No mailbox is connected, no mail is sent, and no publisher is contacted. Content is sanitized; images, active embedded content, hyperlinks and visible web URLs are removed to avoid tracking and private access links. An optional public original URL is stored without query or fragment. Email routing headers and attachments are not stored. Multipart messages, unsupported encodings, encoded subjects without a manually entered title, and oversized files are rejected; paste the readable content instead. Identical title/text imports reuse the existing article without replacing annotations. In the private single-owner deployment, the same owner authentication protects imported content and all reader routes.
+
+For public Substack issues, use the publication's public RSS feed in **Sources**; private email imports never enter the feed-fetch queue.

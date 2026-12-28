@@ -17,6 +17,7 @@ import { installOwnerAuth } from './owner-auth.js';
 import { mediumRoutes } from './services/medium-routes.js';
 import { vaultRoutes } from './vault.js';
 import { speechAudioRoutes } from './services/speech-audio.js';
+import { newsletterRoutes } from './services/newsletter-routes.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -72,7 +73,7 @@ fastify.post<{
 }>('/api/sources', { preHandler: requireAdmin }, async (request, reply) => {
   const { type = 'rss', feed_url, title } = request.body;
 
-  if (!feed_url || !title || type === 'manual' || feed_url === 'manual:medium') {
+  if (!feed_url || !title || type === 'manual' || feed_url.startsWith('manual:')) {
     return reply.status(400).send({ error: 'feed_url and title are required' });
   }
 
@@ -93,6 +94,7 @@ fastify.delete<{ Params: { id: string } }>('/api/sources/:id', { preHandler: req
 });
 
 await fastify.register(mediumRoutes, { db: prisma });
+await fastify.register(newsletterRoutes, { db: prisma });
 await fastify.register(speechAudioRoutes, {});
 
 // Articles
