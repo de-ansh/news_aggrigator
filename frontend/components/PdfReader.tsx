@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { driveRefusal } from '@/lib/google';
 import { openDrivePdf, openPdfBytes } from '@/lib/pdf';
+import { LookUp } from '@/components/LookUp';
+import { canLookUp } from '@/lib/look-up';
 import styles from './Reader.module.css';
 import { tapSide } from '@/lib/tap';
 import { defaultSpread, swipeTurn } from '@/lib/turns';
@@ -50,6 +52,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   const [searching, setSearching] = useState(false);
   const [found, setFound] = useState(''); // words from the last search picked, marked on the pages shown
   const [picked, setPicked] = useState<{ page: number; start: number; end: number; text: string } | null>(null);
+  const [lookingUp, setLookingUp] = useState<string | null>(null);
   const [shown, setShown] = useState(0); // bumped each time new pages are put on the stage, so marks are drawn on them
   const hadSelection = useRef(false);
   const [outline, setOutline] = useState<ContentsEntry<Dest>[]>([]);
@@ -490,6 +493,17 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
           <div className={styles.selectionBar} role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>
             <button onClick={() => highlightPicked(false)}>Highlight</button>
             <button onClick={() => highlightPicked(true)}>Highlight + note</button>
+            {canLookUp(picked.text) && (
+              <button
+                onClick={() => {
+                  setLookingUp(picked.text);
+                  document.getSelection()?.removeAllRanges();
+                  setPicked(null);
+                }}
+              >
+                Look up
+              </button>
+            )}
             <button
               onClick={() => {
                 document.getSelection()?.removeAllRanges();
@@ -501,6 +515,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
             </button>
           </div>
         )}
+        {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
         {showMarks && (
           <Marks
             marks={sortedMarks}

@@ -262,3 +262,16 @@ export async function fetchStats(): Promise<Stats> {
   if (!res.ok) throw new Error('Failed to fetch stats');
   return res.json();
 }
+
+export interface LookUpResult {
+  word: string;
+  phonetic: string | null;
+  meanings: { partOfSpeech: string; definitions: string[] }[];
+  wiki: { title: string; extract: string; url: string } | null;
+}
+
+export async function lookUp(text: string): Promise<LookUpResult> {
+  const res = await fetch(`${API_BASE}/api/look-up?q=${encodeURIComponent(text)}`);
+  if (!res.ok) throw new Error(`Look-up failed: ${res.status}`);
+  return res.json();
+}

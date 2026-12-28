@@ -11,7 +11,7 @@ export default function PrivacyPage() {
       <h2>What we collect</h2>
       <ul>
         <li><strong>Your email address</strong>, from Google sign-in. It identifies your account.</li>
-        <li><strong>Your reading activity</strong>: which articles you have read or starred.</li>
+        <li><strong>Your reading activity</strong>: which articles you have read or starred, and when you read them (shown to you as reading stats), and the highlights and notes you make in articles.</li>
         <li><strong>Your library</strong>: for each book you add, its Google Drive file ID, title and file type; your reading position, percentage read and whether you finished it; and the bookmarks, highlights (with the highlighted text) and notes you make in it.</li>
       </ul>
       <p>We do not collect anything else: no tracking, no analytics, no advertising.</p>
@@ -25,6 +25,7 @@ export default function PrivacyPage() {
 
       <h2>How it is used and shared</h2>
       <p>Your data is used only to run the app for you: to show your library, your read and starred articles, and to reopen your books where you stopped. It is not sold, shared with anyone, or used for advertising or to train AI models.</p>
+      <p>When you use <strong>Look up</strong> on a word or name, our server asks the Free Dictionary API (dictionaryapi.dev) and Wikipedia about those words only. Nothing that identifies you is sent with them.</p>
 
       <h2>Where it is kept</h2>
       <p>On the server that runs Clean Reader, with regular backups. Connections use HTTPS.</p>
