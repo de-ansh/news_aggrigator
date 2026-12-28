@@ -168,6 +168,7 @@ export default function Home() {
               </button>
             </div>
             <Link href="/reading" className={styles.viewBtn}>My reading</Link>
+            <Link href="/inbox" className={styles.viewBtn}>Smart inbox</Link>
             <input
               type="text"
               placeholder="Search articles..."

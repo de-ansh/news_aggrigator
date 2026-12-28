@@ -155,3 +155,13 @@ The article queue is device-local, only stores IDs and short titles/source label
 Queue playback uses the private background-audio option and automatically prepares another bounded section at its end.
 An unavailable article is explicitly announced; feed previews are labeled as such, not represented as full articles.
 If the operating system blocks automatic playback, tap Play on the prepared section; this does not promise uninterrupted playback after force-closing the PWA.
+
+### Smart reading inbox
+
+Open **Smart inbox** from Articles. The private endpoint returns at most 250 recent extracted articles per selected
+source and unread/saved/all filter. It uses title-keyword topics and a transparent score (unread +12, saved +6,
+published in the last 24 hours +3, full text rather than feed preview +2). Same URLs ignoring known marketing
+parameters and conservatively similar substantial titles within seven days are grouped visually, not merged or deleted.
+Every alternate stays individually readable. The daily brief is up to five highly ranked unread groups from the last 24
+hours (no external AI or automatic messages). Older articles remain accessible in Articles. No new database schema,
+credentials or network providers.
