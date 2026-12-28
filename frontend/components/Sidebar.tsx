@@ -151,6 +151,7 @@ export default function Sidebar({
           <nav className={styles.quickLinks}>
             <h3>Pages</h3>
             <Link href="/reading" className={styles.quickLink}>My reading</Link>
+            <Link href="/vault" className={styles.quickLink}>Knowledge Vault</Link>
             <Link href="/listen" className={styles.quickLink}>Listening queue</Link>
             <Link href="/library" className={styles.quickLink}>
               Library

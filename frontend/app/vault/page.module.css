@@ -1,0 +1,16 @@
+.page{max-width:1000px;margin:auto;padding:2rem clamp(1rem,4vw,3rem);color:var(--text)}
+.page nav{display:flex;gap:1rem;margin-bottom:2rem;flex-wrap:wrap}.page a{color:var(--accent);text-decoration:none}
+.page h1{font-family:Georgia,serif;font-size:clamp(2rem,6vw,3.3rem);font-weight:500;line-height:1.15;margin:0}
+.intro{color:var(--text-muted);margin:1rem 0 2rem}.page h2{font-size:1.25rem;margin:0 0 1rem}
+.review{border-top:1px solid var(--border);border-bottom:1px solid var(--border);padding:1.5rem 0;margin-bottom:2rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:1rem}
+.card{background:var(--bg-alt);border:1px solid var(--border);border-radius:8px;padding:1rem;overflow-wrap:anywhere;min-width:0}
+.card a{display:block;color:var(--text);font-weight:600;font-size:1.05rem;margin:.4rem 0}.meta{font-size:.76rem;color:var(--text-muted)}
+.card blockquote{border-left:3px solid var(--accent);margin:.75rem 0;padding-left:.75rem;white-space:pre-wrap}
+.note{white-space:pre-wrap;font-size:.9rem;line-height:1.5;color:var(--text-muted)}
+.toolbar{display:flex;gap:1rem;align-items:flex-end;justify-content:space-between;flex-wrap:wrap}
+.toolbar form{flex:1;min-width:min(100%,280px)}.toolbar label{display:block;font-weight:600;margin-bottom:.5rem}.toolbar form div{display:flex;gap:.5rem}
+.toolbar input{min-width:0;flex:1;padding:.7rem;color:var(--text);background:var(--bg-alt);border:1px solid var(--border);border-radius:5px;font:inherit}
+.page button{padding:.65rem .9rem;font:inherit;font-size:.85rem;border:1px solid var(--border);background:var(--bg-alt);color:var(--text);border-radius:5px;cursor:pointer}
+.page button:disabled{opacity:.5;cursor:default}.tabs,.tags{display:flex;flex-wrap:wrap;gap:.5rem}.tabs{margin:1rem 0 1.5rem}.tabs button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+.tags button{font-size:.75rem;padding:.3rem .45rem}.pager{display:flex;justify-content:center;gap:1rem;align-items:center;margin-top:1.5rem}
