@@ -11,3 +11,6 @@
 .primary:disabled, .retry:disabled { opacity: .55; cursor: wait; }
 .retry { margin-top: 1rem; }
 .status { margin-top: .75rem !important; }
+
+.links { display: grid; gap: .5rem; font-size: .85rem; }
+.links a { color: var(--accent); text-decoration: underline; }

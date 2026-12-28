@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Clean Reader — Article Capture",
+  "version": "0.2.0",
+  "description": "Save article content you can already read into your local private Clean Reader.",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1:43181/*"],
+  "action": { "default_title": "Save to Clean Reader", "default_popup": "popup.html" }
+}
