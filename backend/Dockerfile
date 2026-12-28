@@ -1,6 +1,6 @@
 # Build context: repo root (pnpm workspace lockfile lives there).
 FROM node:22-slim
-RUN apt-get update && apt-get install -y --no-install-recommends openssl \
+RUN apt-get update && apt-get install -y --no-install-recommends openssl espeak-ng \
   && rm -rf /var/lib/apt/lists/* && corepack enable
 WORKDIR /app
 
