@@ -25,11 +25,11 @@ services:
 
   reader-embedding:
     profiles: [reader-semantic]
-    image: ollama/ollama:0.40.26@sha256:ba838de995923de91839eac2209a38dafe5d72e38802e7de948564c3c4344544
+    build:
+      context: .
+      dockerfile: backend/scripts/Dockerfile.private-embedding
     restart: unless-stopped
     user: "65532:65532"
-    entrypoint: ["/bin/sh", "/opt/reader/embedding-start.sh"]
-    command: []
     read_only: true
     cpus: 0.65
     mem_limit: 1536m
@@ -51,11 +51,6 @@ services:
       - type: bind
         source: ${READER_MODELS_DIR:-/srv/news-reader-models}/embedding
         target: /model-assets
-        read_only: true
-        bind: {create_host_path: false}
-      - type: bind
-        source: ./backend/scripts/private-embedding-start.sh
-        target: /opt/reader/embedding-start.sh
         read_only: true
         bind: {create_host_path: false}
     networks: [reader-embedding-private]

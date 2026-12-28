@@ -1,0 +1,14 @@
+# Official pinned ARM64 CPU binary donor. GPU directories and Ubuntu userspace are not shipped.
+FROM ollama/ollama:0.40.26@sha256:ba838de995923de91839eac2209a38dafe5d72e38802e7de948564c3c4344544 AS donor
+RUN mkdir -p /out/bin /out/usr/lib/ollama \
+    && cp -a /bin/ollama /out/bin/ollama \
+    && for f in /usr/lib/ollama/*; do if [ -f "$f" ] || [ -L "$f" ]; then cp -a "$f" /out/usr/lib/ollama/; fi; done \
+    && test -s /out/bin/ollama && test -s /out/usr/lib/ollama/libggml.so.1
+FROM cgr.dev/chainguard/wolfi-base@sha256:25de3aff4a3a36db9cf0e52d596d07240e7b50a2ea62c33b2f85af00ef34ef48
+RUN apk add --no-cache libgcc=16.2.0-r5 libgomp=16.2.0-r5 libstdc++=16.2.0-r5 \
+    && apk info -v | sort
+COPY --from=donor /out/ /
+COPY backend/scripts/private-embedding-start.sh /opt/reader/embedding-start.sh
+ENV LD_LIBRARY_PATH=/usr/lib/ollama OLLAMA_VULKAN=0
+USER 65532:65532
+ENTRYPOINT ["/bin/sh","/opt/reader/embedding-start.sh"]
