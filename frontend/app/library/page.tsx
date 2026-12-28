@@ -1,13 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Book, Collection, addBooks, fetchBooks, removeBook, saveProgress, clearProgress, fetchCollections, createCollection, renameCollection, deleteCollection, setInCollection } from '@/lib/api';
 import { BookCollections, NameForm } from './Collections';
 import { connectDrive, disconnectDrive, driveLoginState, getDriveToken, googleConfigured, pickBooks, quietDriveToken, savedDriveToken } from '@/lib/google';
 import { bookCover } from '@/lib/covers';
 import { Kind, SortBy, arrange, progressLabel, searchBooks, shelves } from '@/lib/shelves';
-import { offlineBookIds } from '@/lib/offline-books';
+import { offlineBookIds, removeOfflineBook } from '@/lib/offline-books';
 import { useMe } from '@/lib/useMe';
 import { type Format, LABEL, formatOf, withoutExtension } from '@/lib/book-formats';
 import { EditDetails } from './EditDetails';
@@ -28,6 +28,9 @@ function useCover(book: Book, email: string | undefined, connected: boolean) {
   return cover;
 }
 
+const offlineLink = (event: MouseEvent<HTMLAnchorElement>) => {
+  if (!navigator.onLine) { event.preventDefault(); window.location.assign(event.currentTarget.href); }
+};
 const plainTitle = (b: Book) => withoutExtension(b.title);
 // A steady colour per title, so books without a cover image are told apart at a glance.
 const hue = (title: string) => [...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
@@ -38,6 +41,7 @@ type CardProps = {
   connected: boolean;
   offline: boolean;
   onRemove: (book: Book) => void;
+  onRemoveDownload: (book: Book) => void;
   onFinish: (book: Book) => void;
   onCollections: (book: Book) => void;
   onEdit: (book: Book) => void;
@@ -47,6 +51,7 @@ function Cover({ book, cover, offline }: { book: Book; cover: string | null; off
   return (
     <Link
       href={`/book/${book.id}`}
+      onClick={offlineLink}
       className={styles.cover}
       aria-label={`Open ${plainTitle(book)}`}
       style={cover ? undefined : { background: `linear-gradient(160deg, hsl(${hue(book.title)} 35% 32%), hsl(${hue(book.title)} 30% 20%))`, color: '#f4f1ea' }}
@@ -65,7 +70,7 @@ function Cover({ book, cover, offline }: { book: Book; cover: string | null; off
 }
 
 /** The ⋯ menu: the rarely used actions, kept away from the cover so they aren't hit by mistake. */
-function BookMenu({ book, onRemove, onFinish, onCollections, onEdit }: Pick<CardProps, 'book' | 'onRemove' | 'onFinish' | 'onCollections' | 'onEdit'>) {
+function BookMenu({ book, offline, onRemove, onRemoveDownload, onFinish, onCollections, onEdit }: Pick<CardProps, 'book' | 'offline' | 'onRemove' | 'onRemoveDownload' | 'onFinish' | 'onCollections' | 'onEdit'>) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -96,6 +101,11 @@ function BookMenu({ book, onRemove, onFinish, onCollections, onEdit }: Pick<Card
           <button role="menuitem" onClick={() => (setOpen(false), onEdit(book))}>
             Edit details…
           </button>
+          {offline ? (
+            <button role="menuitem" onClick={() => (setOpen(false), onRemoveDownload(book))}>Remove offline copy</button>
+          ) : (
+            <button role="menuitem" onClick={() => window.location.assign(`/book/${book.id}`)}>Open to download…</button>
+          )}
           <button role="menuitem" className={styles.danger} onClick={() => (setOpen(false), onRemove(book))}>
             Remove from shelf
           </button>
@@ -105,13 +115,13 @@ function BookMenu({ book, onRemove, onFinish, onCollections, onEdit }: Pick<Card
   );
 }
 
-function BookCard({ book, email, connected, offline, onRemove, onFinish, onCollections, onEdit }: CardProps) {
+function BookCard({ book, email, connected, offline, onRemove, onRemoveDownload, onFinish, onCollections, onEdit }: CardProps) {
   const cover = useCover(book, email, connected);
   const percent = Math.round((book.progress?.percent ?? 0) * 100);
   return (
     <div className={styles.card}>
       <Cover book={book} cover={cover} offline={offline} />
-      <Link href={`/book/${book.id}`} className={styles.cardTitle}>
+      <Link href={`/book/${book.id}`} onClick={offlineLink} className={styles.cardTitle}>
         {plainTitle(book)}
       </Link>
       {book.author && <span className={styles.cardAuthor}>{book.author}</span>}
@@ -120,21 +130,21 @@ function BookCard({ book, email, connected, offline, onRemove, onFinish, onColle
           <div style={{ width: `${percent}%` }} />
         </div>
         <span>{progressLabel(book)}</span>
-        <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} onEdit={onEdit} />
+        <BookMenu book={book} offline={offline} onRemoveDownload={onRemoveDownload} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} onEdit={onEdit} />
       </div>
     </div>
   );
 }
 
 /** A book being read: bigger, with where the reader is and a Resume button. */
-function ContinueCard({ book, email, connected, offline, onRemove, onFinish, onCollections, onEdit }: CardProps) {
+function ContinueCard({ book, email, connected, offline, onRemove, onRemoveDownload, onFinish, onCollections, onEdit }: CardProps) {
   const cover = useCover(book, email, connected);
   const percent = Math.round((book.progress?.percent ?? 0) * 100);
   return (
     <div className={styles.continueCard}>
       <Cover book={book} cover={cover} offline={offline} />
       <div className={styles.continueText}>
-        <Link href={`/book/${book.id}`} className={styles.continueTitle}>
+        <Link href={`/book/${book.id}`} onClick={offlineLink} className={styles.continueTitle}>
           {plainTitle(book)}
         </Link>
         {book.author && <span className={styles.cardAuthor}>{book.author}</span>}
@@ -143,10 +153,10 @@ function ContinueCard({ book, email, connected, offline, onRemove, onFinish, onC
           <div style={{ width: `${percent}%` }} />
         </div>
         <div className={styles.continueActions}>
-          <Link href={`/book/${book.id}`} className={styles.resume}>
+          <Link href={`/book/${book.id}`} onClick={offlineLink} className={styles.resume}>
             Resume
           </Link>
-          <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} onEdit={onEdit} />
+          <BookMenu book={book} offline={offline} onRemoveDownload={onRemoveDownload} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} onEdit={onEdit} />
         </div>
       </div>
     </div>
@@ -340,8 +350,20 @@ export default function LibraryPage() {
 
   const handleRemove = async (book: Book) => {
     if (!confirm(`Remove "${book.title}" from your shelf? The file stays in your Google Drive.`)) return;
-    await removeBook(book.id).catch(() => setError('Could not remove the book.'));
+    try {
+      await removeBook(book.id);
+      await removeOfflineBook(book.driveFileId);
+      setOfflineIds(await offlineBookIds());
+    } catch { setError('Could not remove the book or its offline copy.'); }
     load();
+  };
+
+  const handleRemoveDownload = async (book: Book) => {
+    try {
+      await removeOfflineBook(book.driveFileId);
+      setOfflineIds(await offlineBookIds());
+      setNotice('Offline copy removed from this device. The book stays in your library.');
+    } catch { setError('Could not remove the offline copy.'); }
   };
 
   // Mark as finished, or, for a finished book, as unread.
@@ -361,7 +383,7 @@ export default function LibraryPage() {
   const shown = arrange(chosen ? (books ?? []).filter((b) => chosen.bookIds.includes(b.id)) : (books ?? []), sort, kind);
   const s = shelves(shown);
   const continuing = new Set(s.continueReading.map((b) => b.id));
-  const card = { email: me?.email, connected, offlineIds, onRemove: handleRemove, onFinish: handleFinish, onCollections: setCollectionsFor, onEdit: setEditing };
+  const card = { email: me?.email, connected, offlineIds, onRemove: handleRemove, onRemoveDownload: handleRemoveDownload, onFinish: handleFinish, onCollections: setCollectionsFor, onEdit: setEditing };
 
   return (
     <div className={styles.container}>

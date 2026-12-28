@@ -5,6 +5,7 @@ import { findComicCover, findEpubCover, type RangeReader } from './epubCover';
 import { driveFileUrl } from './google';
 import { limit } from './limit';
 import { openDrivePdf } from './pdf';
+import { offlineGeneration } from './offline-storage';
 
 const WIDTH = 320; // px; library cards are about 150 px wide, so this stays sharp on phone screens
 const key = (fileId: string) => `reader.cover.${fileId}`;
@@ -70,6 +71,7 @@ async function drawEpubCover(fileId: string, token: string, canvas: HTMLCanvasEl
  * in localStorage. null if it can't be drawn (expired token, missing file, no cover): the card keeps its title.
  */
 export function bookCover(fileId: string, mimeType: string, token: string): Promise<string | null> {
+  const generation = offlineGeneration();
   const saved = localStorage.getItem(key(fileId));
   if (saved) return Promise.resolve(saved === NO_COVER ? null : saved);
   return queue(async () => {
@@ -80,6 +82,7 @@ export function bookCover(fileId: string, mimeType: string, token: string): Prom
       if (format === 'mobi') throw new Error('no MOBI covers yet');
       if (format === 'pdf') await drawPdfCover(fileId, token, canvas);
       else await drawEpubCover(fileId, token, canvas, format === 'cbz');
+      if (generation !== offlineGeneration()) return null;
       const url = canvas.toDataURL('image/jpeg', 0.75);
       try {
         localStorage.setItem(key(fileId), url);
@@ -89,7 +92,7 @@ export function bookCover(fileId: string, mimeType: string, token: string): Prom
       return url;
     } catch (e) {
       // Too big to draw: remembered, so it isn't downloaded again on every visit. Other failures are retried next time.
-      if ((e as { status?: number }).status === 413) localStorage.setItem(key(fileId), NO_COVER);
+      if (generation === offlineGeneration() && (e as { status?: number }).status === 413) localStorage.setItem(key(fileId), NO_COVER);
       return null;
     }
   });

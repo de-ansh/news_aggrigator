@@ -20,10 +20,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <OfflineSupport />
-        <div className="layoutContainer">
+        <OfflineSupport><div className="layoutContainer">
           {children}
-        </div>
+        </div></OfflineSupport>
       </body>
     </html>
   );
