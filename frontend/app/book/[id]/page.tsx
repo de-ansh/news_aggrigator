@@ -9,6 +9,7 @@ import { Book, fetchBooks, removeBook, saveProgress } from '@/lib/api';
 import { DriveAuthError, DriveBusyError, DriveMissingError, clearDriveToken, downloadBook, driveTokenExpiresAt, getDriveToken, googleConfigured, quietDriveToken } from '@/lib/google';
 import { renewDelay } from '@/lib/token-cache';
 import { debounce } from '@/lib/debounce';
+import {queueProgress,readPendingProgress,newerLocalProgress} from '@/lib/pending-progress';
 import { useMe } from '@/lib/useMe';
 import { readOfflineBook, removeOfflineBook, saveOfflineBook } from '@/lib/offline-books';
 import { readElsewhere } from '@/lib/elsewhere';
@@ -46,9 +47,13 @@ export default function BookPage() {
   const [readerKey, setReaderKey] = useState(0); // a new key reopens the reader at startPosition
 
   useEffect(() => {
+    // Snapshot the journal before OfflineSupport flushes it in parallel.
+    const local=readPendingProgress(localStorage,id);
     fetchBooks()
       .then((books) => {
         const found = books.find((b) => b.id === id) ?? null;
+        const recovered=found?newerLocalProgress(local,found.progress):null;
+        if(recovered){last.current={position:recovered.position,percent:recovered.percent};movedAt.current=Date.parse(recovered.clientUpdatedAt);}
         setBook(found);
         setFinished(Boolean(found?.progress?.finished));
       })
@@ -154,8 +159,8 @@ export default function BookPage() {
   // Saves at most every 2 s while reading; the last position is flushed when leaving the page.
   const saver = useMemo(
     () =>
-      debounce((position: string, percent: number) => {
-        saveProgress(id, { position, percent }, keepalive.current).catch(() => {});
+      debounce((position: string, percent: number, updatedAt:string) => {
+        saveProgress(id, { position, percent }, keepalive.current,updatedAt).catch(() => {});
       }, 2000),
     [id],
   );
@@ -165,8 +170,11 @@ export default function BookPage() {
       keepalive.current = true;
       saver.flush();
     };
+    const onVisibility=()=>{if(document.visibilityState==='hidden')onHide();else keepalive.current=false;};
+    document.addEventListener('visibilitychange',onVisibility);
     window.addEventListener('pagehide', onHide);
     return () => {
+      document.removeEventListener('visibilitychange',onVisibility);
       window.removeEventListener('pagehide', onHide);
       saver.flush();
     };
@@ -174,12 +182,14 @@ export default function BookPage() {
 
   const onLocation = useCallback(
     (position: string, percent: number) => {
-      movedAt.current = Date.now();
+      movedAt.current = Math.max(Date.now(),movedAt.current+1);
       setElsewhere(null);
       last.current = { position, percent };
-      saver.call(position, percent);
+      const updatedAt=new Date(movedAt.current).toISOString();
+      queueProgress(localStorage,id,{position,percent:Math.min(1,Math.max(0,percent)),clientUpdatedAt:updatedAt});
+      saver.call(position, percent,updatedAt);
     },
-    [saver],
+    [id,saver],
   );
 
   const onMissing = useCallback(() => setMissing(true), []);
@@ -245,7 +255,7 @@ export default function BookPage() {
       />
     );
   else if (stored && readsAsEpub(book.mimeType) && !epubData) body = <p className={styles.message}>Opening…</p>;
-  else if (stored && epubData) body = <EpubReader key={readerKey} bookId={id} title={book.title} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
+  else if (epubData && readsAsEpub(book.mimeType)) body = <EpubReader key={readerKey} bookId={id} title={book.title} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
   else if (missing)
     body = (
       <div className={styles.message}>
@@ -273,8 +283,7 @@ export default function BookPage() {
         onAuthError={onAuthError}
       />
     );
-  else if (!epubData) body = <p className={styles.message}>Downloading…</p>;
-  else body = <EpubReader key={readerKey} bookId={id} title={book.title} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
+  else body = <p className={styles.message}>Downloading…</p>;
 
   return (
     <div className={styles.container}>

@@ -1,29 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loginUrl, acceptReply } from './drive-login.ts';
+import { parseLoginStart, acceptReply } from './drive-login.ts';
 
-test('the sign-in asks for offline access to app-picked files and always shows consent (so Google issues the long-lived token)', () => {
-  const u = new URL(loginUrl({ authUrl: 'https://accounts.google.com/o/oauth2/v2/auth', clientId: 'cid', redirectUri: 'https://app.example/drive/callback' }, 'st-1', 'me@example.com'));
-  const q = Object.fromEntries(u.searchParams);
-  assert.equal(u.origin + u.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
-  assert.deepEqual(q, {
-    client_id: 'cid',
-    redirect_uri: 'https://app.example/drive/callback',
-    response_type: 'code',
-    scope: 'https://www.googleapis.com/auth/drive.file',
-    access_type: 'offline',
-    prompt: 'consent',
-    include_granted_scopes: 'true',
-    login_hint: 'me@example.com',
-    state: 'st-1',
-  });
+const state = 's'.repeat(43);
+const url = `https://accounts.google.com/o/oauth2/v2/auth?state=${state}&code_challenge_method=S256`;
+test('accepts the server-issued state with an exact Google OAuth destination', () => {
+  assert.deepEqual(parseLoginStart({ state, authorizationUrl: url }), { state, authorizationUrl: url });
+  assert.equal(parseLoginStart({ state, authorizationUrl: url.replace('accounts.google.com', 'accounts.google.com.evil.test') }), null);
+  assert.equal(parseLoginStart({ state: 'wrong', authorizationUrl: url }), null);
+  assert.equal(parseLoginStart({ state, authorizationUrl: url.replace('S256', 'plain') }), null);
+  assert.equal(parseLoginStart({ state, authorizationUrl: url.replace('/o/oauth2/v2/auth', '/other') }), null);
 });
 
-test('a reply is accepted only from this site, for this sign-in', () => {
-  const ok = { origin: 'https://app.example', data: { type: 'drive-login', code: 'c', state: 's' } };
-  assert.deepEqual(acceptReply(ok, 'https://app.example', 's'), { code: 'c' });
-  assert.equal(acceptReply({ ...ok, origin: 'https://evil.example' }, 'https://app.example', 's'), null);
-  assert.equal(acceptReply({ ...ok, data: { ...ok.data, state: 'other' } }, 'https://app.example', 's'), null);
-  assert.deepEqual(acceptReply({ ...ok, data: { type: 'drive-login', error: 'access_denied', state: 's' } }, 'https://app.example', 's'), { error: 'access_denied' });
-  assert.equal(acceptReply({ ...ok, data: 'hello' }, 'https://app.example', 's'), null);
+test('a reply is accepted only from this site and popup, for this sign-in', () => {
+  const popup = {};
+  const ok = { source: popup, origin: 'https://app.example', data: { type: 'drive-login', code: 'c', state: 's' } };
+  const accept = (e: { source: unknown; origin: string; data: unknown }) => acceptReply(e, 'https://app.example', 's', popup);
+  assert.deepEqual(accept(ok), { code: 'c' });
+  assert.equal(accept({ ...ok, source: {} }), null);
+  assert.equal(accept({ ...ok, origin: 'https://evil.example' }), null);
+  assert.equal(accept({ ...ok, data: { ...ok.data, state: 'other' } }), null);
+  assert.deepEqual(accept({ ...ok, data: { type: 'drive-login', error: 'access_denied', state: 's' } }), { error: 'access_denied' });
+  assert.equal(accept({ ...ok, data: 'hello' }), null);
 });

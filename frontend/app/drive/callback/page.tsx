@@ -14,7 +14,8 @@ export default function DriveCallback() {
     window.history.replaceState(null, '', window.location.pathname); // the code leaves the address bar and history
     if (window.opener && !window.opener.closed) {
       window.opener.postMessage(reply, window.location.origin);
-      window.close();
+      // Let the opener consume the message and close this popup; a close/message race could lose a valid code.
+      setMessage('Google Drive sign-in finished. You can close this window if it stays open.');
     } else setMessage('Google Drive sign-in finished. You can close this window and tap Connect again.');
   }, []);
   return <p style={{ padding: '2rem', textAlign: 'center' }}>{message}</p>;

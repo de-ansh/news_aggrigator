@@ -6,3 +6,6 @@ backend/data
 **/.env
 **/.env*.local
 **/.DS_Store
+
+**/drive.env
+**/auth.env
