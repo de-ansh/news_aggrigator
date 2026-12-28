@@ -14,12 +14,14 @@ import { parseKey } from './drive/crypto.js';
 import { getStats, fetchAllFeeds } from './services/feed-service.js';
 import { installOwnerAuth } from './owner-auth.js';
 import { mediumRoutes } from './services/medium-routes.js';
+import { speechAudioRoutes } from './services/speech-audio.js';
 
 const fastify = Fastify({ logger: true });
 
 await fastify.register(cors, {
   origin: ['http://localhost:4001', 'http://localhost:4001', 'http://localhost:5000'],
   methods: ['GET', 'POST', 'DELETE', 'PUT', 'PATCH'],
+  exposedHeaders: ['X-Reader-Speech-Offsets'],
 });
 
 // In production, oauth2-proxy signs users in with Google and passes their email in X-Forwarded-Email; Caddy strips any copy
@@ -87,6 +89,7 @@ fastify.delete<{ Params: { id: string } }>('/api/sources/:id', { preHandler: req
 });
 
 await fastify.register(mediumRoutes, { db: prisma });
+await fastify.register(speechAudioRoutes, {});
 
 // Articles
 fastify.get<{
