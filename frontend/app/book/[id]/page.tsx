@@ -32,6 +32,9 @@ export default function BookPage() {
   // The copy stored on this device: undefined while checking, null when there is none.
   const [stored, setStored] = useState<ArrayBuffer | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const [offlineBusy, setOfflineBusy] = useState(false);
+  const [offlineSaved, setOfflineSaved] = useState(false);
+  const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
   const [finishFailed, setFinishFailed] = useState(false);
   const [finished, setFinished] = useState(false);
   const last = useRef<{ position: string; percent: number } | null>(null);
@@ -74,6 +77,7 @@ export default function BookPage() {
       .catch(() => null)
       .then((data) => {
         setStored(data);
+        setOfflineSaved(Boolean(data));
         if (data && book && readsAsEpub(book.mimeType)) openAsEpub(book.mimeType, book.title, data);
       });
   }, [fileId, book?.mimeType]);
@@ -122,7 +126,6 @@ export default function BookPage() {
     downloadBook(book.driveFileId, tokenRef.current)
       .then((res) => res.arrayBuffer())
       .then((buf) => {
-        saveOfflineBook(book.driveFileId, buf).catch(() => {}); // next time it opens from this device
         if (!cancelled) openAsEpub(book.mimeType, book.title, buf);
       })
       .catch((e) => {
@@ -140,16 +143,28 @@ export default function BookPage() {
     };
   }, [book, hasToken, connect, downloadAttempt]);
 
-  // A PDF is read from Drive page by page; meanwhile the whole file is fetched once in the background and stored,
-  // so the next open is instant and works offline.
-  // shortcut: a very large scan is downloaded in full on first open, even on mobile data; add a size limit if that bites.
-  useEffect(() => {
-    if (!book || !hasToken || !tokenRef.current || stored !== null || book.mimeType !== 'application/pdf') return;
-    downloadBook(book.driveFileId, tokenRef.current)
-      .then((res) => res.arrayBuffer())
-      .then((buf) => saveOfflineBook(book.driveFileId, buf))
-      .catch(() => {}); // not stored this time; reading from Drive is unaffected
-  }, [book, hasToken, stored]);
+  // Full-file storage is explicit, even when the PDF reader only needed the first few byte ranges.
+  const toggleOffline = async () => {
+    if (!book || offlineBusy) return;
+    setOfflineBusy(true);
+    setOfflineNotice(null);
+    try {
+      if (offlineSaved) {
+        await removeOfflineBook(book.driveFileId);
+        setOfflineSaved(false);
+        // Keep the already-open reader in memory until the page closes.
+        setOfflineNotice('Offline copy removed. Your current reading session stays open.');
+      } else {
+        const currentToken = tokenRef.current ?? (me && (await quietDriveToken(me.email)));
+        if (!currentToken) throw new Error('Connect Google Drive before downloading this book.');
+        await saveOfflineBook(book.driveFileId, () => downloadBook(book.driveFileId, currentToken), book.id);
+        setOfflineSaved(true);
+        setOfflineNotice('Downloaded on this device. Open the library while online so it is available offline.');
+      }
+    } catch (e) {
+      setOfflineNotice(e instanceof Error ? e.message : 'Could not change the offline copy.');
+    } finally { setOfflineBusy(false); }
+  };
 
   // Saves at most every 2 s while reading; the last position is flushed when leaving the page.
   const saver = useMemo(
@@ -234,7 +249,7 @@ export default function BookPage() {
   if (error) body = <p className={styles.message}>{error}</p>;
   else if (book === undefined) body = <p className={styles.message}>Loading…</p>;
   else if (book === null) body = <p className={styles.message}>Book not found.</p>;
-  else if (!googleConfigured()) body = <p className={styles.message}>Book library isn&apos;t set up yet.</p>;
+  else if (!googleConfigured() && !stored) body = <p className={styles.message}>Book library isn&apos;t set up yet.</p>;
   else if (stored === undefined) body = <p className={styles.message}>Opening…</p>;
   else if (stored && book.mimeType === 'application/pdf')
     body = (
@@ -283,12 +298,18 @@ export default function BookPage() {
           ← Library
         </Link>
         <h1>{book ? withoutExtension(book.title) : ''}</h1>
+        {book && !missing && (stored || (token && (book.mimeType === 'application/pdf' || epubData))) && (
+          <button className={styles.finish} onClick={toggleOffline} disabled={offlineBusy} title="Keep a copy on this device (64 MB maximum)">
+            {offlineBusy ? 'Working…' : offlineSaved ? 'Remove download' : 'Download offline'}
+          </button>
+        )}
         {book && !missing && (
           <button className={styles.finish} onClick={markFinished} disabled={finished}>
             {finished ? 'Finished ✓' : finishFailed ? 'Not saved — try again' : 'Mark as finished'}
           </button>
         )}
       </header>
+      {offlineNotice && <p className={styles.offlineNotice} role="status">{offlineNotice}</p>}
       {elsewhere && book && (
         <div className={styles.elsewhere} role="status">
           <span>

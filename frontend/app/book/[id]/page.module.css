@@ -80,3 +80,6 @@
   border-color: var(--accent, #2563eb);
   color: #fff;
 }
+
+.offlineNotice { margin: 0; padding: 0.5rem 1rem; color: var(--text-muted); font-size: 0.8rem; text-align: center; }
+@media (max-width: 600px) { .header { gap: 0.35rem; padding-inline: 0.5rem; } .header h1 { min-width: 0; } .finish { font-size: 0.7rem; padding-inline: 0.35rem; } }

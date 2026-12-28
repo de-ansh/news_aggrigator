@@ -1,7 +1,8 @@
 'use client';
 
-// Downloaded books are kept in the browser (Cache Storage), so a book opened once reopens instantly and without a
-// connection. The service worker (public/sw.js) deletes this cache, with the rest, on sign-out.
+import { BOOK_LIMIT, boundedBody, checkGeneration, offlineGeneration, offlineResponse } from './offline-storage.ts';
+
+// Explicit copies are kept in Cache Storage. Opening a streamed PDF must not automatically fetch its entire file.
 const CACHE = 'reader-books-v1';
 const key = (fileId: string) => `/offline-book/${encodeURIComponent(fileId)}`;
 
@@ -11,12 +12,25 @@ export async function readOfflineBook(fileId: string): Promise<ArrayBuffer | nul
   return res ? res.arrayBuffer() : null;
 }
 
-// shortcut: a book replaced in Drive under the same file keeps its old copy here until it is removed from the shelf.
-export async function saveOfflineBook(fileId: string, data: ArrayBuffer): Promise<void> {
-  if (typeof caches === 'undefined') return;
+export async function saveOfflineBook(fileId: string, download: () => Promise<Response>, bookId: number): Promise<void> {
+  if (typeof caches === 'undefined' || !navigator.serviceWorker?.controller) throw new Error('Offline storage is not ready. Reload the app online and try again.');
+  const generation = offlineGeneration();
   const cache = await caches.open(CACHE);
-  await cache.put(key(fileId), new Response(data, { headers: { 'Content-Type': 'application/octet-stream' } }));
-  // Ask the browser not to clear stored books when space runs low (installed apps usually get this).
+  // Cache the HTML document as well as bytes. An already-open SPA route may otherwise only have an RSC payload;
+  // it must still open after a full offline reload. The service worker provides the reader JS and PDF assets.
+  const pages = await caches.open('reader-pages-v2');
+  for (const [path, expected] of [[`/book/${bookId}`, 'text/html'], ['/library', 'text/html'], ['/api/books', 'application/json']]) {
+    const source = await fetch(path, { cache: 'no-store' });
+    if (!source.ok || source.redirected || !source.headers.get('Content-Type')?.includes(expected)) throw new Error('Open this book while online before downloading.');
+    const data = await boundedBody(source, 4 * 1024 * 1024);
+    checkGeneration(generation);
+    await pages.put(path, offlineResponse(data, source));
+  }
+  const data = await boundedBody(await download(), BOOK_LIMIT);
+  if (!data.byteLength) throw new Error('The download was empty.');
+  checkGeneration(generation);
+  await cache.put(key(fileId), new Response(data, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(data.byteLength) } }));
+  checkGeneration(generation);
   navigator.storage?.persist?.().catch(() => {});
 }
 
