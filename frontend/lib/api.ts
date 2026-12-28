@@ -33,6 +33,23 @@ export interface Source {
   created_at: string;
 }
 
+export async function importMedium(input: { url: string; title?: string; text?: string }): Promise<{ id: number }> {
+  const res = await fetch(`${API_BASE}/api/articles/medium/import`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(typeof body.error === 'string' ? body.error : 'Medium import failed');
+  }
+  return res.json();
+}
+
+export async function retryMedium(): Promise<{ queued: number }> {
+  const res = await fetch(`${API_BASE}/api/articles/medium/retry`, { method: 'POST' });
+  if (!res.ok) throw new Error('Medium retry failed');
+  return res.json();
+}
+
 export async function fetchArticles(query?: string, limit = 50, offset = 0): Promise<Article[]> {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
@@ -285,3 +302,21 @@ export async function lookUp(text: string): Promise<LookUpResult> {
   if (!res.ok) throw new Error(`Look-up failed: ${res.status}`);
   return res.json();
 }
+
+export interface Collection {
+  id: number;
+  name: string;
+  bookIds: number[];
+}
+
+async function collectionsCall<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}/api/collections${path}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Could not save the collection.');
+  return res.json();
+}
+export const fetchCollections = () => collectionsCall<Collection[]>('');
+export const createCollection = (name: string) => collectionsCall<Collection>('', { method: 'POST', body: JSON.stringify({ name }) });
+export const renameCollection = (id: number, name: string) => collectionsCall<{ id: number; name: string }>(`/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+export const deleteCollection = (id: number) => collectionsCall<{ success: boolean }>(`/${id}`, { method: 'DELETE' });
+export const setInCollection = (id: number, bookId: number, inIt: boolean) =>
+  collectionsCall<{ success: boolean }>(`/${id}/books/${bookId}`, { method: inIt ? 'PUT' : 'DELETE' });

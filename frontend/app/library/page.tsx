@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Book, addBooks, fetchBooks, removeBook, saveProgress, clearProgress } from '@/lib/api';
+import { Book, Collection, addBooks, fetchBooks, removeBook, saveProgress, clearProgress, fetchCollections, createCollection, renameCollection, deleteCollection, setInCollection } from '@/lib/api';
+import { BookCollections, NameForm } from './Collections';
 import { disconnectDrive, driveLoginState, getDriveToken, googleConfigured, pickBooks, quietDriveToken, savedDriveToken } from '@/lib/google';
 import { bookCover } from '@/lib/covers';
 import { Kind, SortBy, arrange, progressLabel, searchBooks, shelves } from '@/lib/shelves';
@@ -30,7 +31,16 @@ const plainTitle = (b: Book) => b.title.replace(/\.(pdf|epub)$/i, '');
 // A steady colour per title, so books without a cover image are told apart at a glance.
 const hue = (title: string) => [...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
-type CardProps = { book: Book; email?: string; connected: boolean; offline: boolean; onRemove: (book: Book) => void; onFinish: (book: Book) => void; onEdit: (book: Book) => void };
+type CardProps = {
+  book: Book;
+  email?: string;
+  connected: boolean;
+  offline: boolean;
+  onRemove: (book: Book) => void;
+  onFinish: (book: Book) => void;
+  onCollections: (book: Book) => void;
+  onEdit: (book: Book) => void;
+};
 
 function Cover({ book, cover, offline }: { book: Book; cover: string | null; offline: boolean }) {
   return (
@@ -54,7 +64,7 @@ function Cover({ book, cover, offline }: { book: Book; cover: string | null; off
 }
 
 /** The ⋯ menu: the rarely used actions, kept away from the cover so they aren't hit by mistake. */
-function BookMenu({ book, onRemove, onFinish, onEdit }: Pick<CardProps, 'book' | 'onRemove' | 'onFinish' | 'onEdit'>) {
+function BookMenu({ book, onRemove, onFinish, onCollections, onEdit }: Pick<CardProps, 'book' | 'onRemove' | 'onFinish' | 'onCollections' | 'onEdit'>) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -76,6 +86,9 @@ function BookMenu({ book, onRemove, onFinish, onEdit }: Pick<CardProps, 'book' |
       </button>
       {open && (
         <div className={styles.menu} role="menu">
+          <button role="menuitem" onClick={() => (setOpen(false), onCollections(book))}>
+            Collections…
+          </button>
           <button role="menuitem" onClick={() => (setOpen(false), onFinish(book))}>
             {book.progress?.finished ? 'Mark as unread' : 'Mark as finished'}
           </button>
@@ -91,7 +104,7 @@ function BookMenu({ book, onRemove, onFinish, onEdit }: Pick<CardProps, 'book' |
   );
 }
 
-function BookCard({ book, email, connected, offline, onRemove, onFinish, onEdit }: CardProps) {
+function BookCard({ book, email, connected, offline, onRemove, onFinish, onCollections, onEdit }: CardProps) {
   const cover = useCover(book, email, connected);
   const percent = Math.round((book.progress?.percent ?? 0) * 100);
   return (
@@ -106,14 +119,14 @@ function BookCard({ book, email, connected, offline, onRemove, onFinish, onEdit 
           <div style={{ width: `${percent}%` }} />
         </div>
         <span>{progressLabel(book)}</span>
-        <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} onEdit={onEdit} />
+        <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} onEdit={onEdit} />
       </div>
     </div>
   );
 }
 
 /** A book being read: bigger, with where the reader is and a Resume button. */
-function ContinueCard({ book, email, connected, offline, onRemove, onFinish, onEdit }: CardProps) {
+function ContinueCard({ book, email, connected, offline, onRemove, onFinish, onCollections, onEdit }: CardProps) {
   const cover = useCover(book, email, connected);
   const percent = Math.round((book.progress?.percent ?? 0) * 100);
   return (
@@ -132,7 +145,7 @@ function ContinueCard({ book, email, connected, offline, onRemove, onFinish, onE
           <Link href={`/book/${book.id}`} className={styles.resume}>
             Resume
           </Link>
-          <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} onEdit={onEdit} />
+          <BookMenu book={book} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} onEdit={onEdit} />
         </div>
       </div>
     </div>
@@ -176,6 +189,10 @@ export default function LibraryPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [sort, setSort] = useState<SortBy>('read');
   const [kind, setKind] = useState<Kind>('all');
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [collectionId, setCollectionId] = useState<number | null>(null); // null: all books
+  const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
+  const [collectionsFor, setCollectionsFor] = useState<Book | null>(null);
   const [offlineIds, setOfflineIds] = useState<Set<string>>(new Set());
   const [driveLogin, setDriveLogin] = useState<'connected' | 'not-connected' | 'not-available' | null>(null);
   // A token without any popup, when the server keeps this user's Drive login: covers fill in on open.
@@ -189,13 +206,15 @@ export default function LibraryPage() {
       const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
       if (['read', 'added', 'title'].includes(v.sort)) setSort(v.sort);
       if (['all', 'pdf', 'epub'].includes(v.kind)) setKind(v.kind);
+      if (typeof v.collection === 'number') setCollectionId(v.collection);
     } catch {}
     offlineBookIds().then(setOfflineIds).catch(() => {});
   }, []);
-  const changeView = (next: { sort?: SortBy; kind?: Kind }) => {
-    const v = { sort, kind, ...next };
+  const changeView = (next: { sort?: SortBy; kind?: Kind; collection?: number | null }) => {
+    const v = { sort, kind, collection: collectionId, ...next };
     setSort(v.sort);
     setKind(v.kind);
+    setCollectionId(v.collection);
     localStorage.setItem(VIEW_KEY, JSON.stringify(v));
   };
 
@@ -212,11 +231,59 @@ export default function LibraryPage() {
 
   const load = useCallback(
     () =>
-      fetchBooks()
-        .then(setBooks)
-        .catch(() => setError('Could not load your library.')),
+      Promise.all([
+        fetchBooks()
+          .then(setBooks)
+          .catch(() => setError('Could not load your library.')),
+        fetchCollections()
+          .then(setCollections)
+          .catch(() => {}), // without them the library still works
+      ]),
     [],
   );
+
+  // Collections: the chosen one filters the shelves; a deleted or unknown one falls back to all books.
+  const chosen = collections.find((c) => c.id === collectionId) ?? null;
+  const saveName = async (name: string): Promise<string | null> => {
+    try {
+      if (naming === 'rename' && chosen) {
+        await renameCollection(chosen.id, name);
+        setCollections((cs) => cs.map((c) => (c.id === chosen.id ? { ...c, name } : c)).sort((a, b) => a.name.localeCompare(b.name)));
+      } else {
+        const made = await createCollection(name);
+        setCollections((cs) => [...cs, made].sort((a, b) => a.name.localeCompare(b.name)));
+        changeView({ collection: made.id });
+      }
+      setNaming(null);
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Could not save the collection.';
+    }
+  };
+  const removeCollection = async () => {
+    if (!chosen || !confirm(`Delete the collection "${chosen.name}"? Its books stay in your library.`)) return;
+    await deleteCollection(chosen.id).catch(() => setError('Could not delete the collection.'));
+    setCollections((cs) => cs.filter((c) => c.id !== chosen.id));
+    changeView({ collection: null });
+  };
+  const toggleIn = async (c: Collection, book: Book, inIt: boolean) => {
+    const before = collections;
+    setCollections((cs) => cs.map((x) => (x.id === c.id ? { ...x, bookIds: inIt ? [...x.bookIds, book.id] : x.bookIds.filter((id) => id !== book.id) } : x)));
+    await setInCollection(c.id, book.id, inIt).catch(() => {
+      setCollections(before);
+      setError('Could not change the collection.');
+    });
+  };
+  const createWith = async (book: Book, name: string): Promise<string | null> => {
+    try {
+      const made = await createCollection(name);
+      await setInCollection(made.id, book.id, true);
+      setCollections((cs) => [...cs, { ...made, bookIds: [book.id] }].sort((a, b) => a.name.localeCompare(b.name)));
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : 'Could not save the collection.';
+    }
+  };
 
   useEffect(() => void load(), [load]);
 
@@ -278,10 +345,10 @@ export default function LibraryPage() {
     load();
   };
 
-  const shown = arrange(books ?? [], sort, kind);
+  const shown = arrange(chosen ? (books ?? []).filter((b) => chosen.bookIds.includes(b.id)) : (books ?? []), sort, kind);
   const s = shelves(shown);
   const continuing = new Set(s.continueReading.map((b) => b.id));
-  const card = { email: me?.email, connected, offlineIds, onRemove: handleRemove, onFinish: handleFinish, onEdit: setEditing };
+  const card = { email: me?.email, connected, offlineIds, onRemove: handleRemove, onFinish: handleFinish, onCollections: setCollectionsFor, onEdit: setEditing };
 
   return (
     <div className={styles.container}>
@@ -331,6 +398,39 @@ export default function LibraryPage() {
                 </button>
               ))}
             </div>
+            <select
+              className={styles.sort}
+              value={naming === 'new' ? 'new' : (chosen?.id ?? 'all')}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === 'new') setNaming('new');
+                else {
+                  setNaming(null);
+                  changeView({ collection: v === 'all' ? null : Number(v) });
+                }
+              }}
+              aria-label="Collection"
+            >
+              <option value="all">All books</option>
+              {collections.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.bookIds.length})
+                </option>
+              ))}
+              <option value="new">New collection…</option>
+            </select>
+            {naming ? (
+              <NameForm key={naming} initial={naming === 'rename' ? chosen?.name : ''} label={naming === 'rename' ? 'Rename collection' : 'New collection name'} onSave={saveName} onCancel={() => setNaming(null)} />
+            ) : (
+              chosen && (
+                <span className={styles.collectionTools}>
+                  <button onClick={() => setNaming('rename')}>Rename</button>
+                  <button className={styles.danger} onClick={removeCollection}>
+                    Delete
+                  </button>
+                </span>
+              )
+            )}
             <select className={styles.sort} value={sort} onChange={(e) => changeView({ sort: e.target.value as SortBy })} aria-label="Sort by">
               <option value="read">Recently read</option>
               <option value="added">Recently added</option>
@@ -346,7 +446,13 @@ export default function LibraryPage() {
             <Shelf title="Reading" books={s.reading.filter((b) => !continuing.has(b.id))} {...card} />
             <Shelf title="Not started" books={s.notStarted} {...card} />
             <Shelf title="Finished" books={s.finished} {...card} />
-            {books && books.length > 0 && shown.length === 0 && <p className={styles.empty}>No {kind.toUpperCase()} books on your shelf.</p>}
+            {books && books.length > 0 && shown.length === 0 && (
+              <p className={styles.empty}>
+                {chosen
+                  ? `No ${kind === 'all' ? '' : kind.toUpperCase() + ' '}books in “${chosen.name}” yet. Use ⋯ › Collections… on a book to add it.`
+                  : `No ${kind.toUpperCase()} books on your shelf.`}
+              </p>
+            )}
           </>
         )}
         {driveLogin === 'connected' && (
@@ -365,6 +471,15 @@ export default function LibraryPage() {
           </p>
         )}
       </main>
+      {collectionsFor && (
+        <BookCollections
+          book={collectionsFor}
+          collections={collections}
+          onToggle={(c, inIt) => toggleIn(c, collectionsFor, inIt)}
+          onCreate={(name) => createWith(collectionsFor, name)}
+          onClose={() => setCollectionsFor(null)}
+        />
+      )}
     </div>
   );
 }

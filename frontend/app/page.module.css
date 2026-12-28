@@ -5,6 +5,7 @@
 
 .container {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
@@ -248,4 +249,9 @@
 
 .ctaLink:hover {
   border-color: var(--accent);
+}
+
+@media (max-width: 767px) {
+  .header { padding-left: 4rem; }
+  .searchInput { min-width: 0; }
 }

@@ -82,6 +82,7 @@ model Book {
   addedAt     DateTime      @default(now()) @map("added_at")
   progress    BookProgress?
   marks       BookMark[]
+  collections CollectionBook[]
 
   @@unique([userEmail, driveFileId])
   @@index([userEmail])
@@ -147,4 +148,28 @@ model ArticleMark {
 
   @@index([articleId, userEmail])
   @@map("article_marks")
+}
+
+/// A reader's own named group of books (Library > Collection). A book can be in several.
+model Collection {
+  id        Int              @id @default(autoincrement())
+  userEmail String           @map("user_email")
+  name      String
+  nameKey   String           @map("name_key") // the name in lower case, so "Work" and "work" are one collection
+  createdAt DateTime         @default(now()) @map("created_at")
+  books     CollectionBook[]
+
+  @@unique([userEmail, nameKey])
+  @@map("collections")
+}
+
+model CollectionBook {
+  collectionId Int        @map("collection_id")
+  bookId       Int        @map("book_id")
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  book         Book       @relation(fields: [bookId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, bookId])
+  @@index([bookId])
+  @@map("collection_books")
 }

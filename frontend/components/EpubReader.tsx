@@ -9,7 +9,7 @@ import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
 import styles from './Reader.module.css';
-import { FONTS, LINE_HEIGHT, PALETTE, Settings, WIDTH_PX, chapterMinutesLeft } from '@/lib/reading';
+import { ALIGN_CSS, FONTS, LINE_HEIGHT, PALETTE, Settings, WIDTH_PX, chapterMinutesLeft } from '@/lib/reading';
 import { ReadingSettings, useReadingSettings } from './ReadingSettings';
 import { tapSide } from '@/lib/tap';
 import { ContentsEntry, flattenContents } from '@/lib/contents';
@@ -35,6 +35,20 @@ function applySettings(rendition: Rendition, s: Settings, theme: keyof typeof PA
   rendition.themes.fontSize(`${s.size}%`);
   rendition.themes.override('font-family', FONTS[s.font]);
   rendition.themes.override('line-height', String(LINE_HEIGHT[s.spacing]));
+  for (const c of rendition.getContents() as unknown as EpubContents[]) alignIn(c.document, s.align);
+}
+
+// Alignment goes on the paragraphs themselves: books set their own, which a rule on <body> would not beat.
+// shortcut: Left also lines up a book's centred paragraphs (verse, epigraphs); upgrade by skipping centred classes.
+function alignIn(doc: Document, align: Settings['align']) {
+  const a = ALIGN_CSS[align];
+  let tag = doc.getElementById('reader-align');
+  if (!tag) {
+    tag = doc.createElement('style');
+    tag.id = 'reader-align';
+    doc.head.append(tag);
+  }
+  tag.textContent = `p, li, dd, blockquote { text-align: ${a.textAlign} !important; hyphens: ${a.hyphens} !important; -webkit-hyphens: ${a.hyphens} !important; }`;
 }
 
 const bodyOf = (t: keyof typeof PALETTE) => ({ body: { background: PALETTE[t].background, color: PALETTE[t].color } });
@@ -50,6 +64,8 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
   const [here, setHere] = useState<{ start: string; end: string; href: string } | null>(null);
   const [selection, setSelection] = useState<{ cfiRange: string; text: string; contents: EpubContents } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  // Where the reader was before the last jump (contents, slider, search, a note), to go back to.
+  const [back, setBack] = useState<{ cfi: string; label: string } | null>(null);
   const [listening, setListening] = useState(false);
   const [speechOk, setSpeechOk] = useState(false);
   useEffect(() => setSpeechOk(canReadAloud()), []);
@@ -96,6 +112,7 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
       for (const t of ['light', 'sepia', 'dark'] as const) rendition.themes.register(t, bodyOf(t));
       applySettings(rendition, settingsRef.current.settings, settingsRef.current.theme); // from the first page
       rendition.themes.default({ body: { 'touch-action': 'manipulation' } }); // no double-tap zoom eating quick taps
+      rendition.hooks.content.register((c: EpubContents) => alignIn(c.document, settingsRef.current.settings.align)); // each chapter as it loads
 
       // The book is drawn in an iframe, so taps and swipes on the text arrive as rendition events, not on the host div.
       let swipeX = 0;
@@ -335,6 +352,8 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
 
   // A jump from the contents or the slider is the reader moving on, so it is saved like a page turn.
   function jump(target: string) {
+    const from = hereRef.current;
+    if (from) setBack({ cfi: from.start, label: chapterOf(from.href) ?? 'where you were' });
     navigated.current = true;
     jumpingTo.current = target;
     renditionRef.current
@@ -431,6 +450,15 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
         )}
         {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
         {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
+        {back && (
+          <div className={styles.backPill} role="group" aria-label="Back after a jump">
+            <button onClick={() => jump(back.cfi)}>← Back to {back.label}</button>
+            <button onClick={() => setBack(null)} aria-label="Hide back button">
+              ✕
+            </button>
+          </div>
+        )}
+
         {searching && (
           <BookSearch
             run={runSearch}

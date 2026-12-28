@@ -3,6 +3,8 @@ import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import sanitizeHtml from 'sanitize-html';
 import { prisma } from '../lib/prisma.js';
+import { isMediumHost, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
+import type { PrismaClient } from '@prisma/client';
 
 const parser = new Parser({
   timeout: 10000,
@@ -30,11 +32,13 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
     'div', 'span',
   ],
   allowedAttributes: {
-    a: ['href', 'title'],
+    a: ['href', 'title', 'target', 'rel'],
     img: ['src', 'alt', 'title', 'width', 'height'],
     '*': ['class'],
   },
   allowedSchemes: ['http', 'https', 'data'],
+  allowedSchemesByTag: { a: ['http', 'https', 'mailto'] },
+  allowProtocolRelative: false,
   transformTags: {
     a: (tagName, attribs) => ({
       tagName,
@@ -131,7 +135,7 @@ export interface FetchResult {
 }
 
 export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
-  const sources = await prisma.source.findMany();
+  const sources = await prisma.source.findMany({ where: { type: { not: 'manual' } } });
   let added = 0;
   let failed = 0;
   const errors: Array<{ source: string; error: string }> = [];
@@ -202,7 +206,21 @@ function clean(html: string, url: string): Omit<Extracted, 'author'> {
   return { cleanHtml, plainText, leadImage: doc.querySelector('img[src]')?.getAttribute('src') ?? null, wordCount };
 }
 
+function isMediumArticle(url: string): boolean {
+  try { return isMediumHost(new URL(url).hostname); } catch { return false; }
+}
+
 async function readPage(url: string): Promise<Extracted> {
+  if (isMediumArticle(url)) {
+    try {
+      const parsed = await readMediumPage(url);
+      const content = clean(parsed.content, parsed.canonical);
+      if (content.wordCount < MIN_WORDS) throw new MediumProblem('Medium article is incomplete.');
+      return { ...content, author: parsed.author };
+    } catch (err) {
+      throw new PageProblem(err instanceof MediumProblem ? err.message : 'Medium request failed', err instanceof MediumProblem && err.retry);
+    }
+  }
   let response: Response;
   try {
     response = await fetch(url, { headers: FETCH_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(15000) });
@@ -293,4 +311,51 @@ export async function getStats() {
   ]);
 
   return { sources, total, pending, extracted, failed };
+}
+
+/** Manual saves are private to the single configured owner; no publisher tokens are stored. */
+export async function importMediumArticle(input: { url?: string; title?: string; text?: string }, db: PrismaClient = prisma, read = readMediumPage) {
+  const initial = mediumUrl(input.url ?? '');
+  const guid = 'medium-manual:' + initial.id;
+  if (!input.text?.trim()) {
+    const existing = await db.article.findUnique({ where: { guid }, select: { id: true } });
+    if (existing) return existing;
+  }
+  let title: string, canonical: string, author: string | null, content: Omit<Extracted, 'author'>;
+  if (input.text?.trim()) {
+    if (!input.title?.trim()) throw new MediumProblem('Enter a title for your pasted article.');
+    if (input.text.length > 500_000) throw new MediumProblem('Pasted text is too long.');
+    title = input.title.trim(); canonical = initial.canonical; author = null;
+    const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const paragraphs = input.text.trim().split(/\n\s*\n/).map(t => '<p>' + escape(t).replace(/\n/g, '<br>') + '</p>').join('');
+    content = clean(paragraphs, canonical);
+  } else {
+    const parsed = await read(initial.url.href);
+    title = parsed.title; canonical = parsed.canonical; author = parsed.author;
+    content = clean(parsed.content, canonical);
+    if (parsed.id !== initial.id) throw new MediumProblem('Medium returned a different story.');
+  }
+  if (content.wordCount < MIN_WORDS) throw new MediumProblem('Not enough article text to save.');
+  const saved = await db.$transaction(async tx => {
+    const source = await tx.source.upsert({ where: { feedUrl: 'manual:medium' }, update: {}, create: { type: 'manual', feedUrl: 'manual:medium', title: 'Medium · Saved articles' } });
+    if (source.type !== 'manual') throw new MediumProblem('Saved article source is not configured correctly.');
+    const article = await tx.article.upsert({ where: { guid },
+      create: { guid, sourceId: source.id, title, canonicalUrl: canonical, publishedAt: new Date(), status: 'extracted' },
+      update: { title, canonicalUrl: canonical, status: 'extracted' } });
+    const data = { ...content, author, fromFeed: false };
+    await tx.articleContent.upsert({ where: { articleId: article.id }, create: { articleId: article.id, ...data }, update: data });
+    return article;
+  });
+  return { id: saved.id };
+}
+
+export async function retryMediumArticles(db: PrismaClient = prisma) {
+  const candidates = await db.article.findMany({ where: { status: { in: ['fetch_failed', 'extract_failed'] }, canonicalUrl: { contains: 'medium.com' } }, select: { id: true, canonicalUrl: true }, orderBy: { publishedAt: 'desc' } });
+  const ids: number[] = [];
+  for (const r of candidates) {
+    try { mediumUrl(r.canonicalUrl); ids.push(r.id); } catch { /* not a supported Medium story */ }
+    if (ids.length >= 100) break;
+  }
+  const result = await db.article.updateMany({ where: { id: { in: ids }, status: { in: ['fetch_failed', 'extract_failed'] } }, data: { status: 'pending', attempts: 0, nextTryAt: null } });
+  return { queued: result.count };
 }

@@ -80,3 +80,23 @@ frontend/public/sw.js          offline support
 ## License
 
 MIT
+
+
+### Private Medium reading
+
+In the article list, select **Save Medium article**, paste a Medium-hosted story URL, and use **Save & read**.
+The resolver requests the normal publisher page without cookies or a third-party mirror, retains readable paragraphs,
+code blocks and images, and saves a token-free original URL. An author-issued Friend Link is sent only to Medium;
+the access query is not stored. Medium may still require sign-in, or mark a story as restricted even with a Friend Link.
+In that case, open the original in your browser and use the optional plain-text import only for text you already have
+permission to read. No hidden page state or paywall bypass is used. Custom-domain publications are not supported by this
+first Medium-specific URL importer. Feed-provided previews remain explicitly labeled as the feed copy.
+
+**Retry failed Medium articles** requeues at most 100 known failed Medium-hosted stories with the existing scheduler.
+It does not change unrelated failures or rerun the entire archive.
+
+Production is a single-owner private reading workspace: the configured `ADMIN_EMAIL` must match the trusted
+Google-authenticated email header for every private API. The proxy must continue stripping client-supplied identity
+headers and the backend must remain inaccessible directly from the internet. The unauthenticated container health endpoint
+`GET /healthz` returns only an OK indicator. Offline saved content remains on the owner's device and should be used on a
+trusted, personal browser profile. Local development without `ADMIN_EMAIL` remains local-only.
