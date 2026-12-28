@@ -155,3 +155,16 @@ The article queue is device-local, only stores IDs and short titles/source label
 Queue playback uses the private background-audio option and automatically prepares another bounded section at its end.
 An unavailable article is explicitly announced; feed previews are labeled as such, not represented as full articles.
 If the operating system blocks automatic playback, tap Play on the prepared section; this does not promise uninterrupted playback after force-closing the PWA.
+
+### Knowledge Vault
+
+Open **Knowledge Vault** from the reader sidebar to find your own saved
+highlights, annotation notes, book metadata and saved articles. Search the
+selected category, use existing book collections as topic filters, and revisit
+up to three existing highlights each UTC day. Export the currently visible
+page of results as a local Markdown file containing escaped text, reader links
+and saved locations (links open the reader, not the exact highlight). Searches
+and review results stay in memory only, are capped by source, use no external
+model, and never retrieve Drive book content or Drive credentials. No database
+migration or additional dependency is needed. General article tagging and
+full-library export are not included in this release.
