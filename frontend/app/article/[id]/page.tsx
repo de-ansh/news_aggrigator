@@ -26,6 +26,9 @@ const readPositions = (): Positions => {
   }
 };
 
+// Below this a feed copy is only a teaser, not the article.
+const SUMMARY_WORDS = 150;
+
 export default function ArticlePage() {
   const params = useParams();
   const router = useRouter();
@@ -269,7 +272,15 @@ export default function ArticlePage() {
           </div>
         </header>
 
-        {article.from_feed && (
+        {article.from_feed && (article.word_count ?? 0) < SUMMARY_WORDS ? (
+          // The site blocks readers and its feed only has a teaser: say so, and send the reader to the site.
+          <div className={`${styles.feedNote} ${styles.summaryOnly}`}>
+            <p>Only a short summary is available: the site doesn&rsquo;t let readers fetch the page.</p>
+            <a className={styles.readOnSite} href={article.canonical_url} target="_blank" rel="noopener noreferrer">
+              Read the full article on {new URL(article.canonical_url).hostname.replace(/^www\./, '')} ↗
+            </a>
+          </div>
+        ) : article.from_feed && (
           <p className={styles.feedNote}>
             This is the version from the site&rsquo;s feed: the page itself couldn&rsquo;t be read, so it may be shortened.{' '}
             <a href={article.canonical_url} target="_blank" rel="noopener noreferrer">
