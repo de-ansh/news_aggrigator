@@ -141,3 +141,54 @@ export async function readMediumPage(input: string, request = requestPage) {
   }
   throw new MediumProblem('Medium redirected too many times.');
 }
+
+
+/** Finds an explicitly advertised author-provided Friend Link in the public article preview.
+ * Does not fetch the link, guess keys, or open mirrors. */
+export function findAdvertisedFriendLink(html: string, input: string): string | null {
+  const initial = mediumUrl(input);
+  const dom = new JSDOM(html, { url: initial.canonical });
+  try {
+    const doc = dom.window.document;
+    doc.querySelectorAll('script,style,template,noscript,[hidden],[aria-hidden="true"],[style*="display:none"],[style*="display: none"]').forEach(n => n.remove());
+    for (const a of doc.querySelectorAll('article a[href]')) {
+      const context = a.parentElement?.textContent ?? '';
+      if (!/friend link|read.{0,50}free|non.member.{0,60}read|free .{0,20}(?:version|article)/i.test(context)) continue;
+      try {
+        const candidate = mediumUrl(new URL(a.getAttribute('href')!, initial.canonical).href);
+        if (candidate.id === initial.id && candidate.url.searchParams.get('sk')) return candidate.url.href;
+      } catch { /* not a same-article publisher access link */ }
+    }
+    return null;
+  } finally { dom.window.close(); }
+}
+
+export function freeVersionSearch(input: string, title?: string) {
+  const { canonical, id } = mediumUrl(input);
+  const path = new URL(canonical).pathname.replace(/\/$/, '').split('/').pop() ?? '';
+  const inferred = path.replace(new RegExp('-?' + id + '$', 'i'), '').replace(/-/g, ' ').trim();
+  const q = title?.trim() || inferred || id;
+  // Only the public title/ID, never a Friend Link token, is included; the user chooses to open the search.
+  return 'https://www.google.com/search?q=' + encodeURIComponent('"' + q.slice(0, 300) + '" author blog free');
+}
+
+export async function findMediumFreeVersion(input: string, request = requestPage) {
+  const initial = mediumUrl(input);
+  const searchUrl = freeVersionSearch(input);
+  if (initial.url.searchParams.get('sk')) return { friendLink: initial.url.href, searchUrl, status: 'provided' as const };
+  try {
+    let target = initial;
+    const signal = AbortSignal.timeout(TIMEOUT);
+    for (let i = 0; i <= 3; i++) {
+      const result = await request(target.url, signal);
+      if (result.redirect) {
+        target = mediumUrl(new URL(result.redirect, target.url).href);
+        if (target.id !== initial.id) break;
+        continue;
+      }
+      const friendLink = result.html ? findAdvertisedFriendLink(result.html, target.canonical) : null;
+      return { friendLink, searchUrl, status: friendLink ? 'found' as const : 'not_found' as const };
+    }
+  } catch { /* blocked or unrecognized publisher: offer user-initiated search, not another scraping route */ }
+  return { friendLink: null, searchUrl, status: 'unavailable' as const };
+}

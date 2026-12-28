@@ -5,6 +5,7 @@ import sanitizeHtml from 'sanitize-html';
 import { prisma } from '../lib/prisma.js';
 import { isMediumHost, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
 import type { PrismaClient } from '@prisma/client';
+import { renderCapturedArticle } from './captured-article.js';
 
 const parser = new Parser({
   timeout: 10000,
@@ -27,13 +28,14 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
     'p', 'br', 'hr', 'ul', 'ol', 'li',
     'blockquote', 'pre', 'code',
     'a', 'strong', 'em', 'b', 'i', 'u', 's',
-    'img', 'figure', 'figcaption',
-    'table', 'thead', 'tbody', 'tr', 'th', 'td',
+    'img', 'figure', 'figcaption', 'sup', 'sub', 'del', 'kbd', 'samp',
+    'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
     'div', 'span',
   ],
   allowedAttributes: {
     a: ['href', 'title', 'target', 'rel'],
     img: ['src', 'alt', 'title', 'width', 'height'],
+    th: ['colspan', 'rowspan'], td: ['colspan', 'rowspan'], ol: ['start'],
     '*': ['class'],
   },
   allowedSchemes: ['http', 'https', 'data'],
@@ -314,15 +316,20 @@ export async function getStats() {
 }
 
 /** Manual saves are private to the single configured owner; no publisher tokens are stored. */
-export async function importMediumArticle(input: { url?: string; title?: string; text?: string }, db: PrismaClient = prisma, read = readMediumPage) {
+export async function importMediumArticle(input: { url?: string; title?: string; text?: string; html?: string; author?: string }, db: PrismaClient = prisma, read = readMediumPage) {
   const initial = mediumUrl(input.url ?? '');
   const guid = 'medium-manual:' + initial.id;
-  if (!input.text?.trim()) {
+  if (input.text?.trim() && input.html?.trim()) throw new MediumProblem('Choose text or formatted capture, not both.');
+  if (!input.text?.trim() && !input.html?.trim()) {
     const existing = await db.article.findUnique({ where: { guid }, select: { id: true } });
     if (existing) return existing;
   }
   let title: string, canonical: string, author: string | null, content: Omit<Extracted, 'author'>;
-  if (input.text?.trim()) {
+  if (input.html?.trim()) {
+    if (!input.title?.trim()) throw new MediumProblem('Captured article needs a title.');
+    title = input.title.trim(); canonical = initial.canonical; author = input.author?.trim().slice(0, 200) || null;
+    content = clean(renderCapturedArticle(input.html, canonical), canonical);
+  } else if (input.text?.trim()) {
     if (!input.title?.trim()) throw new MediumProblem('Enter a title for your pasted article.');
     if (input.text.length > 500_000) throw new MediumProblem('Pasted text is too long.');
     title = input.title.trim(); canonical = initial.canonical; author = null;

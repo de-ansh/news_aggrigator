@@ -100,3 +100,16 @@ Google-authenticated email header for every private API. The proxy must continue
 headers and the backend must remain inaccessible directly from the internet. The unauthenticated container health endpoint
 `GET /healthz` returns only an OK indicator. Offline saved content remains on the owner's device and should be used on a
 trusted, personal browser profile. Local development without `ADMIN_EMAIL` remains local-only.
+
+### Find an authorized free version & save formatted browser content
+
+**Find free version** checks the normal publisher page for a visibly advertised, same-story author Friend Link.
+If the publisher blocks the request or no explicit link is found, it offers a search for the author's public
+copy; search results are not verified free versions and the search starts only when you open the link.
+No keys are guessed, and no proxy, unauthorized API or third-party mirror is used.
+
+The optional local Chrome extension in [tools/medium-clipper](tools/medium-clipper/README.md) reads the visible
+article in the current tab on your explicit action and sends the formatted capture only to your local
+Clean Reader. It preserves paragraphs, headings, lists, code, secure images, captions, tables and links.
+Embedded frames become links, scripts and hidden nodes are excluded, and the server sanitizes the result again.
+It is designed for content you can already read and are allowed to save; it does not provide access to locked stories.

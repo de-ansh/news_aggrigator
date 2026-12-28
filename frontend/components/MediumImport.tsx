@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { importMedium, retryMedium } from '@/lib/api';
+import { importMedium, retryMedium, findMediumFreeVersion } from '@/lib/api';
 import styles from './MediumImport.module.css';
 
 export default function MediumImport() {
@@ -14,6 +14,7 @@ export default function MediumImport() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [free, setFree] = useState<{friendLink: string | null; searchUrl: string; status: string} | null>(null);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true); setMessage('');
@@ -24,6 +25,15 @@ export default function MediumImport() {
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Import failed');
     } finally { setBusy(false); }
+  }
+  async function findFree() {
+    setBusy(true); setMessage(''); setFree(null);
+    try {
+      const result = await findMediumFreeVersion(url);
+      setFree(result);
+      setMessage(result.friendLink ? 'Publisher access link found. Open it in your browser.' : 'No verified free link was found. Search for an author-published copy.');
+    } catch (e) { setMessage(e instanceof Error ? e.message : 'Free-version lookup failed'); }
+    finally { setBusy(false); }
   }
   async function retry() {
     setBusy(true); setMessage('');
@@ -41,7 +51,7 @@ export default function MediumImport() {
       {open && <div className={styles.panel}>
         <form onSubmit={submit}>
           <label htmlFor="medium-url">Medium article or Friend Link</label>
-          <input id="medium-url" type="url" placeholder="https://medium.com/…" value={url} onChange={e => setUrl(e.target.value)} maxLength={4096} required autoComplete="off" />
+          <input id="medium-url" type="url" placeholder="https://medium.com/…" value={url} onChange={e => { setUrl(e.target.value); setFree(null); }} maxLength={4096} required autoComplete="off" />
           <p>Clean Reader opens the article using normal publisher access. If it is locked, open it in Medium and use the text you are authorized to read.</p>
           <label className={styles.check}><input type="checkbox" checked={paste} onChange={e => setPaste(e.target.checked)} /> Paste article text I can already read</label>
           {paste && <>
@@ -50,6 +60,11 @@ export default function MediumImport() {
             <label htmlFor="medium-text">Article text</label>
             <textarea id="medium-text" value={text} onChange={e => setText(e.target.value)} maxLength={500000} rows={8} required />
           </>}
+          <button type="button" className={styles.retry} disabled={busy || !url.trim()} onClick={findFree}>Find free version</button>
+          {free && <div className={styles.links}>
+            {free.friendLink && <a href={free.friendLink} target="_blank" rel="noopener noreferrer">Open publisher-provided access link ↗</a>}
+            <a href={free.searchUrl} target="_blank" rel="noopener noreferrer">Search for a public author copy ↗</a>
+          </div>}
           <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Working…' : 'Save & read'}</button>
         </form>
         <button type="button" className={styles.retry} disabled={busy} onClick={retry}>Retry failed Medium articles</button>

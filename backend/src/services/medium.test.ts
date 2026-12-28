@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mediumUrl, isPublicIPv4, parseMediumPage, readMediumPage } from './medium.js';
+import { mediumUrl, isPublicIPv4, parseMediumPage, readMediumPage, findAdvertisedFriendLink, freeVersionSearch, findMediumFreeVersion } from './medium.js';
 
 const URL = 'https://medium.com/@example/a-story-012345abc678';
 const words = Array.from({length: 120}, (_, i) => 'testword' + i).join(' ');
@@ -51,4 +51,27 @@ test('redirects cannot leave Medium or change the story, and friend-token is onl
     await assert.rejects(readMediumPage(URL, async () => { calls++; return { redirect }; }));
     assert.equal(calls, 1);
   }
+});
+
+
+test('only visibly advertised same-story Friend Links are returned, not guesses, unrelated links or mirrors', () => {
+  const url = URL;
+  const html = '<article><p>Non Members can read <a href="https://medium.com/p/012345abc678?sk=author-key">here for free</a></p></article>';
+  assert.equal(findAdvertisedFriendLink(html, url), 'https://medium.com/p/012345abc678?sk=author-key');
+  for (const bad of [
+    '<article><p>Read for free <a href="https://medium.com/p/111111111111?sk=key">here</a></p></article>',
+    '<article><p>Read for free <a href="https://freedium.example/p/012345abc678?sk=key">here</a></p></article>',
+    '<article><p hidden>Read for free <a href="https://medium.com/p/012345abc678?sk=hidden">here</a></p></article>',
+    '<article><p>Related <a href="https://medium.com/p/012345abc678?sk=unadvertised">link</a></p></article>',
+  ]) assert.equal(findAdvertisedFriendLink(bad,url),null);
+  assert.doesNotMatch(freeVersionSearch(url+'?sk=private-key'),/private-key|sk=/);
+});
+
+test('a blocked publisher returns a user-initiated search without guessing or fetching another source', async () => {
+  let calls = 0;
+  const result = await findMediumFreeVersion(URL, async () => {calls++; throw new Error('403');});
+  assert.equal(result.status,'unavailable');
+  assert.equal(result.friendLink,null);
+  assert.equal(calls,1);
+  assert.match(result.searchUrl,/https:\/\/www.google.com\/search\?q=/);
 });

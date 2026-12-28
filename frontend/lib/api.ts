@@ -44,6 +44,14 @@ export async function importMedium(input: { url: string; title?: string; text?: 
   return res.json();
 }
 
+export async function findMediumFreeVersion(url: string): Promise<{ friendLink: string | null; searchUrl: string; status: string }> {
+  const res = await fetch(`${API_BASE}/api/articles/medium/free-version`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
+  });
+  if (!res.ok) { const body = await res.json().catch(() => ({})); throw new Error(body.error || 'Free-version lookup failed'); }
+  return res.json();
+}
+
 export async function retryMedium(): Promise<{ queued: number }> {
   const res = await fetch(`${API_BASE}/api/articles/medium/retry`, { method: 'POST' });
   if (!res.ok) throw new Error('Medium retry failed');
