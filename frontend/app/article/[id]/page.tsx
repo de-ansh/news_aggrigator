@@ -17,6 +17,7 @@ import { ImageZoom, NotePopup } from '@/components/Overlays';
 import { isNoteLink, linkFacts, noteElement, noteText } from '@/lib/footnotes';
 import { HighlightButtons } from '@/components/HighlightButtons';
 import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
+import { QueueButton } from '@/components/QueueButton';
 import { KeepAwakeButton } from '@/components/KeepAwakeButton';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
@@ -345,6 +346,7 @@ export default function ArticlePage() {
           </div>
           <div className={styles.actions}>
             <button onClick={handleStar} title="Saved articles can be read without a connection">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>
+            <QueueButton item={{id:article.id,title:article.title,source:article.source_title}} />
             <KeepAwakeButton />
             {speechOk && (
               <button onClick={() => setListening(true)} aria-pressed={listening} title="Read the article aloud from where you are">

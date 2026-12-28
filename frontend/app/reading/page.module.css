@@ -1,0 +1,23 @@
+.page {max-width:880px;margin:0 auto;padding:2rem clamp(1rem,4vw,3rem);color:var(--text);}
+.page a {color:var(--accent);text-decoration:none;}
+.nav {display:flex;gap:1rem;flex-wrap:wrap;font-size:.88rem;margin-bottom:1.5rem;}
+.title {font-family:Georgia,serif;font-size:clamp(2rem,6vw,3rem);line-height:1.1;font-weight:500;margin:0 0 .5rem;}
+.subtitle {color:var(--text-muted);font-size:.94rem;line-height:1.5;margin:0 0 2rem;}
+.section {margin:2.25rem 0;}
+.sectionHeading {display:flex;align-items:baseline;justify-content:space-between;gap:1rem;border-bottom:1px solid var(--border);padding-bottom:.65rem;margin-bottom:.5rem;}
+.sectionHeading h2 {font-size:1.25rem;font-weight:600;margin:0;}
+.sectionHeading a {font-size:.85rem;}
+.row {display:flex;gap:1rem;align-items:center;padding:1rem 0;border-bottom:1px solid var(--border);min-width:0;}
+.rowInfo {flex:1;min-width:0;}
+.rowInfo a {display:block;color:var(--text);font-size:1rem;font-weight:600;line-height:1.4;overflow-wrap:anywhere;}
+.meta {font-size:.8rem;color:var(--text-muted);margin:.35rem 0 0;overflow-wrap:anywhere;}
+.kind {border:1px solid var(--border);border-radius:4px;padding:.34rem .5rem;font-size:.7rem;color:var(--text-muted);width:3.45rem;text-align:center;flex-shrink:0;}
+.progress {height:3px;margin-top:.6rem;background:var(--border);border-radius:2px;max-width:180px;}
+.progress div {height:100%;background:var(--accent);border-radius:2px;}
+.row button,.page button {border:1px solid var(--border);border-radius:4px;background:var(--bg-alt);color:var(--text);padding:.55rem .7rem;font:inherit;font-size:.8rem;cursor:pointer;}
+.page button:disabled {opacity:.45;cursor:default;}
+.page .primary {background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:600;padding:.65rem 1rem;}
+.empty {font-size:.9rem;color:var(--text-muted);padding:.8rem 0;line-height:1.5;}
+.queueControls {display:flex;flex-wrap:wrap;gap:.4rem;}
+.now {font-size:.9rem;color:var(--accent);border:1px solid var(--border);padding:.75rem;border-radius:5px;margin:1rem 0;}
+@media(max-width:480px){.row{gap:.6rem;align-items:flex-start;flex-wrap:wrap;}.rowInfo{min-width:calc(100% - 5rem);}.row button {margin-left:4rem;}.queueControls button{margin-left:0;}.page{padding-top:1.25rem;}}
