@@ -170,6 +170,7 @@ export default function Home() {
                 By Source
               </button>
             </div>
+            <Link href="/reading" className={styles.viewBtn}>My reading</Link>
             <input
               type="text"
               placeholder="Search articles..."
