@@ -22,10 +22,20 @@ export default function OfflineSupport({ children }: { children: ReactNode }) {
       // An already-open tab must not keep displaying another session's article or book after sign-out.
       if (!['/about', '/privacy', '/terms', '/drive/callback'].includes(location.pathname)) setCleared(true);
     };
+    // Capture the app's sign-out links rather than depend on any one sidebar/page's click handler.
+    const signOut = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target.closest('a[href]') as HTMLAnchorElement | null : null;
+      if (!target || new URL(target.href).origin !== location.origin || new URL(target.href).pathname !== '/oauth2/sign_out') return;
+      event.preventDefault();
+      event.stopPropagation();
+      clearDriveToken();
+      void clearPrivateOfflineData().finally(() => location.assign(target.href));
+    };
+    document.addEventListener('click', signOut, true);
     navigator.serviceWorker?.addEventListener('message', purge);
     send();
     window.addEventListener('online', send);
-    return () => { window.removeEventListener('online', send); navigator.serviceWorker?.removeEventListener('message', purge); };
+    return () => { document.removeEventListener('click', signOut, true); window.removeEventListener('online', send); navigator.serviceWorker?.removeEventListener('message', purge); };
   }, []);
   // Unmount private readers first. Their final progress-cleanup handlers may write local state, so clear again after
   // the unmount has committed instead of leaving hidden, still-running reader pages in the background.

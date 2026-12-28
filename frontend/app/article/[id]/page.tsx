@@ -333,7 +333,6 @@ export default function ArticlePage() {
           </div>
           <div className={styles.actions}>
             <button onClick={handleStar} title="Save this article to your reading list">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>
-            <OfflineArticleButton key={article.id} id={article.id} />
             {speechOk && (
               <button onClick={() => setListening(true)} aria-pressed={listening} title="Read the article aloud from where you are">
                 Listen
@@ -345,6 +344,7 @@ export default function ArticlePage() {
             <a href={article.canonical_url} target="_blank" rel="noopener noreferrer">
               <button type="button">View Original</button>
             </a>
+            <OfflineArticleButton key={article.id} id={article.id} />
           </div>
         </header>
 
