@@ -1,4 +1,47 @@
-// Read aloud with the device's own voices (speechSynthesis): nothing is sent anywhere.
+// Use only voices explicitly reported as local by the browser. Never let the
+// synthesis engine choose an unspecified default (which might be cloud-backed).
+
+type VoiceInfo = Pick<SpeechSynthesisVoice, 'localService' | 'voiceURI' | 'lang' | 'default' | 'name'>;
+
+/** Show installed, on-device voices first by reading language and regional locale. */
+export function rankLocalVoices<T extends VoiceInfo>(voices: readonly T[], locales: readonly string[]): T[] {
+  const normalized = locales.map(locale => locale.toLowerCase().replaceAll('_', '-'));
+  const seen = new Set<string>();
+  const score = (voice: T) => {
+    const lang = voice.lang.toLowerCase().replaceAll('_', '-');
+    const exact = normalized.indexOf(lang);
+    const primary = normalized.findIndex(locale => locale.split('-')[0] === lang.split('-')[0]);
+    // Language and locale take priority over device defaults.
+    if (exact >= 0) return 3000 - exact * 10 + Number(voice.default);
+    if (primary >= 0) return 2000 - primary * 10 + Number(voice.default);
+    return Number(voice.default);
+  };
+  return voices.filter(voice => {
+    if (voice.localService !== true || !voice.voiceURI || seen.has(voice.voiceURI)) return false;
+    seen.add(voice.voiceURI);
+    return true;
+  }).sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
+}
+
+/** A remembered voice is valid only if still explicitly installed and local. */
+export function selectLocalVoice<T extends VoiceInfo>(voices: readonly T[], preferred: string, locales: readonly string[]): T | null {
+  const ranked = rankLocalVoices(voices, locales);
+  const selected = ranked.find(voice => voice.voiceURI === preferred);
+  if (selected) return selected;
+  const languages = new Set(locales.map(locale => locale.toLowerCase().replaceAll('_', '-').split('-')[0]));
+  return ranked.find(voice => languages.has(voice.lang.toLowerCase().replaceAll('_', '-').split('-')[0])) ?? null;
+}
+
+/** Only reading-language-compatible browser locale preferences precede the document language. */
+export function readingVoiceLocales(documentLang: string, deviceLocales: readonly string[]): string[] {
+  const language = (documentLang || 'en').toLowerCase().replaceAll('_', '-');
+  const primary = language.split('-')[0];
+  const compatible = deviceLocales.filter(locale => locale.toLowerCase().replaceAll('_', '-').split('-')[0] === primary);
+  return language.includes('-') ? [language, ...compatible] : [...compatible, language];
+}
+
+export const VOICE_SAMPLE = 'Welcome to Clean Reader. This is a short sample of your reading voice. Take a moment to enjoy the next chapter.';
+
 
 /** A part of the text to read, and how to show the reader where it is (scroll to it, turn to its page). */
 export type SpeechChunk = { text: string; show?: () => void };
