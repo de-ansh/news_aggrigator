@@ -5,8 +5,10 @@ export type Settings = {
   spacing: 'tight' | 'normal' | 'loose';
   width: 'narrow' | 'normal' | 'wide';
   theme: 'auto' | 'light' | 'sepia' | 'dark';
+  /** justify also hyphenates: justified lines without it leave wide gaps between words. */
+  align: 'left' | 'justify';
 };
-export const DEFAULTS: Settings = { size: 100, font: 'serif', spacing: 'normal', width: 'normal', theme: 'auto' };
+export const DEFAULTS: Settings = { size: 100, font: 'serif', spacing: 'normal', width: 'normal', theme: 'auto', align: 'left' };
 export const SIZE_MIN = 80;
 export const SIZE_MAX = 160;
 
@@ -25,6 +27,7 @@ export function parseSettings(raw: string | null, legacy: { size?: string | null
     spacing: pick(v.spacing, ['tight', 'normal', 'loose'] as const, DEFAULTS.spacing),
     width: pick(v.width, ['narrow', 'normal', 'wide'] as const, DEFAULTS.width),
     theme: pick(v.theme, ['auto', 'light', 'sepia', 'dark'] as const, DEFAULTS.theme),
+    align: pick(v.align, ['left', 'justify'] as const, DEFAULTS.align),
   };
 }
 
@@ -78,3 +81,9 @@ export function neighbours(ids: number[], id: number): { prev: number | null; ne
 
 /** sessionStorage: the ids of the article list last shown, in order, so an article can offer the next one. */
 export const LIST_KEY = 'reader.list.ids';
+
+/** The CSS for the alignment setting. */
+export const ALIGN_CSS = {
+  left: { textAlign: 'left', hyphens: 'manual' },
+  justify: { textAlign: 'justify', hyphens: 'auto' },
+} as const;
