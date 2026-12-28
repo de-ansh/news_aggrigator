@@ -6,7 +6,8 @@ import { sameBookKey } from './titles.js';
 // Books live in each user's Google Drive; this API stores only which files a user added and where they are in each.
 // Every query is scoped by request.userEmail, so another user's book id behaves exactly like a missing one.
 
-const MIME_TYPES = ['application/pdf', 'application/epub+zip'];
+// MOBI and CBZ are converted to EPUB in the reader's browser; the server only stores which kind a book is.
+const MIME_TYPES = ['application/pdf', 'application/epub+zip', 'application/x-mobipocket-ebook', 'application/vnd.comicbook+zip'];
 
 const bookInput = {
   type: 'object',

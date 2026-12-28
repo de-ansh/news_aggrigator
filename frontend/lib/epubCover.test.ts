@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { findEpubCover, coverHref } from './epubCover.ts';
+import { findEpubCover, findComicCover, coverHref } from './epubCover.ts';
+import JSZip from 'jszip';
 
 // A range reader over a local file, standing in for Drive's Range requests; counts the bytes fetched.
 function fileReader(file: string) {
@@ -57,4 +58,14 @@ test('reads the cover image out of real EPUB files while fetching only a small p
     const size = readFileSync(file).length;
     console.log(`${path.basename(file).slice(0, 50).padEnd(50)} ${cover.mime.padEnd(10)} fetched ${(stats.fetched / 1024).toFixed(0)} KB of ${(size / 1024 / 1024).toFixed(1)} MB`);
   }
+});
+
+test('findComicCover: the first page of a comic, in reading order, read in ranges', async () => {
+  const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
+  const zip = new JSZip().file('Saga/page10.png', new Uint8Array(40_000)).file('Saga/page1.png', PNG).file('__MACOSX/Saga/._page1.png', 'x');
+  const data = new Uint8Array(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
+  const reader = { tail: async (n: number) => ({ bytes: data.subarray(Math.max(0, data.length - n)), total: data.length }), range: async (a: number, b: number) => data.subarray(a, b) };
+  const cover = await findComicCover(reader);
+  assert.deepEqual(cover && [...cover.bytes], [...PNG]);
+  assert.equal(cover?.mime, 'image/png');
 });

@@ -9,6 +9,7 @@ import { bookCover } from '@/lib/covers';
 import { Kind, SortBy, arrange, progressLabel, searchBooks, shelves } from '@/lib/shelves';
 import { offlineBookIds } from '@/lib/offline-books';
 import { useMe } from '@/lib/useMe';
+import { type Format, LABEL, formatOf, withoutExtension } from '@/lib/book-formats';
 import { EditDetails } from './EditDetails';
 import styles from './page.module.css';
 
@@ -27,7 +28,7 @@ function useCover(book: Book, email: string | undefined, connected: boolean) {
   return cover;
 }
 
-const plainTitle = (b: Book) => b.title.replace(/\.(pdf|epub)$/i, '');
+const plainTitle = (b: Book) => withoutExtension(b.title);
 // A steady colour per title, so books without a cover image are told apart at a glance.
 const hue = (title: string) => [...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
@@ -54,7 +55,7 @@ function Cover({ book, cover, offline }: { book: Book; cover: string | null; off
         <img src={cover} alt="" className={styles.coverImage} />
       ) : (
         <>
-          <span className={styles.badge}>{book.mimeType === 'application/pdf' ? 'PDF' : 'EPUB'}</span>
+          <span className={styles.badge}>{LABEL[formatOf(book.mimeType)]}</span>
           <span className={styles.coverTitle}>{plainTitle(book)}</span>
         </>
       )}
@@ -205,7 +206,7 @@ export default function LibraryPage() {
     try {
       const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
       if (['read', 'added', 'title'].includes(v.sort)) setSort(v.sort);
-      if (['all', 'pdf', 'epub'].includes(v.kind)) setKind(v.kind);
+      if (['all', 'pdf', 'epub', 'mobi', 'cbz'].includes(v.kind)) setKind(v.kind);
       if (typeof v.collection === 'number') setCollectionId(v.collection);
     } catch {}
     offlineBookIds().then(setOfflineIds).catch(() => {});
@@ -296,6 +297,7 @@ export default function LibraryPage() {
     const y = window.scrollY;
     const restore = () => requestAnimationFrame(() => window.scrollTo({ top: y }));
     const skippedAll: string[] = [];
+    const refusedAll: string[] = [];
     try {
       const token = await getDriveToken(me.email);
       setConnected(true);
@@ -303,19 +305,29 @@ export default function LibraryPage() {
       // On touchscreens (iPad) Google's picker selects only one file per tap, so reopen it until the user cancels.
       const oneAtATime = window.matchMedia('(pointer: coarse)').matches;
       for (;;) {
-        const picked = await pickBooks(token);
+        const { books: picked, refused } = await pickBooks(token);
         restore();
-        if (picked.length === 0) break;
+        refusedAll.push(...refused);
+        if (picked.length === 0) {
+          if (refused.length && oneAtATime) continue; // on a touchscreen, let them pick another
+          break;
+        }
         const { skipped } = await addBooks(picked);
         skippedAll.push(...skipped);
         await load();
         restore();
         if (!oneAtATime) break;
       }
-      if (skippedAll.length)
+      if (refusedAll.length)
+        setNotice(
+          refusedAll.length === 1
+            ? `“${refusedAll[0]}” isn’t a book Clean Reader can open (PDF, EPUB, MOBI or CBZ).`
+            : `${refusedAll.length} files weren’t books Clean Reader can open (PDF, EPUB, MOBI or CBZ), so they were left out.`,
+        );
+      else if (skippedAll.length)
         setNotice(
           skippedAll.length === 1
-            ? `“${skippedAll[0].replace(/\.(pdf|epub)$/i, '')}” is already on your shelf.`
+            ? `“${withoutExtension(skippedAll[0])}” is already on your shelf.`
             : `${skippedAll.length} books were already on your shelf and were skipped.`,
         );
     } catch (e) {
@@ -345,6 +357,8 @@ export default function LibraryPage() {
     load();
   };
 
+  // PDF and EPUB always; MOBI and CBZ once there are some (or one is the filter now).
+  const kinds: ('all' | Format)[] = ['all', 'pdf', 'epub', ...(['mobi', 'cbz'] as const).filter((f) => kind === f || books?.some((b) => formatOf(b.mimeType) === f))];
   const shown = arrange(chosen ? (books ?? []).filter((b) => chosen.bookIds.includes(b.id)) : (books ?? []), sort, kind);
   const s = shelves(shown);
   const continuing = new Set(s.continueReading.map((b) => b.id));
@@ -392,9 +406,9 @@ export default function LibraryPage() {
               onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
             />
             <div className={styles.segmented} role="group" aria-label="Show">
-              {(['all', 'pdf', 'epub'] as const).map((k) => (
+              {kinds.map((k) => (
                 <button key={k} aria-pressed={kind === k} onClick={() => changeView({ kind: k })}>
-                  {k === 'all' ? 'All' : k.toUpperCase()}
+                  {k === 'all' ? 'All' : LABEL[k]}
                 </button>
               ))}
             </div>

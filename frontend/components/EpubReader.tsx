@@ -113,6 +113,10 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
     if (el.localName === 'img' || el.localName === 'image') {
       const src = (el as HTMLImageElement).currentSrc || el.getAttribute('src') || el.getAttribute('href') || el.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
       if (!src) return;
+      // A tap near the edge still turns the page, even on a picture: on a comic page, every tap lands on one.
+      const frameLeft = (doc.defaultView?.frameElement as Element | null)?.getBoundingClientRect().left ?? 0;
+      const r = hostRef.current?.getBoundingClientRect();
+      if (r && tapSide((frameLeft + e.clientX - r.left) / r.width)) return;
       stop();
       setZoom({ src, alt: el.getAttribute('alt') ?? '' });
     }
