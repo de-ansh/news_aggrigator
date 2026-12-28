@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shelves, arrange, progressLabel } from './shelves.ts';
+import { shelves, arrange, progressLabel, searchBooks } from './shelves.ts';
 
 const reading = (id: number, updatedAt: string) => ({ id, progress: { finished: false, updatedAt } });
 
@@ -61,4 +61,10 @@ test('progressLabel shows the page for PDFs and the percentage for EPUBs', () =>
   assert.equal(progressLabel(lib[1]), 'New');
   assert.equal(progressLabel(lib[2]), 'Finished');
   assert.equal(progressLabel(b(4, 'x.epub', 'application/epub+zip', '2026-12-01', { position: 'epubcfi(/6/4!/2)', percent: 0.071, finished: false, updatedAt: '2026-12-20' })), '7%');
+});
+
+test('searchBooks also finds books by author', () => {
+  const books = [{ title: 'Designing Data-Intensive Applications', author: 'Martin Kleppmann' }, { title: 'Refactoring', author: 'Martin Fowler' }, { title: 'SICP' }];
+  assert.deepEqual(searchBooks(books, 'martin').map((b) => b.title), ['Designing Data-Intensive Applications', 'Refactoring']);
+  assert.deepEqual(searchBooks(books, 'fowler refactoring').map((b) => b.title), ['Refactoring']);
 });

@@ -52,6 +52,7 @@ export async function bookRoutes(fastify: FastifyInstance, opts: { db: PrismaCli
       id: b.id,
       driveFileId: b.driveFileId,
       title: b.title,
+      author: b.author,
       mimeType: b.mimeType,
       addedAt: b.addedAt.toISOString(),
       progress: b.progress && {
@@ -107,6 +108,35 @@ export async function bookRoutes(fastify: FastifyInstance, opts: { db: PrismaCli
     if (count === 0) return reply.status(404).send({ error: 'Book not found' });
     return { success: true };
   });
+
+  // Edit details: the title and author the reader wants shown (the Drive file keeps its own name).
+  fastify.patch<{ Params: { id: number }; Body: { title?: string; author?: string } }>(
+    '/api/books/:id',
+    {
+      schema: {
+        params: idParams,
+        body: {
+          type: 'object',
+          minProperties: 1,
+          additionalProperties: false,
+          properties: { title: { type: 'string', maxLength: 300 }, author: { type: 'string', maxLength: 200 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const book = await ownBook(request.params.id, request.userEmail);
+      if (!book) return reply.status(404).send({ error: 'Book not found' });
+      const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
+      const data: { title?: string; author?: string } = {};
+      if (request.body.title !== undefined) {
+        data.title = tidy(request.body.title);
+        if (!data.title) return reply.status(400).send({ error: 'A book needs a title' });
+      }
+      if (request.body.author !== undefined) data.author = tidy(request.body.author);
+      const updated = await db.book.update({ where: { id: book.id }, data });
+      return { id: updated.id, title: updated.title, author: updated.author };
+    },
+  );
 
   // Mark as unread: the book goes back to not started, on every device.
   fastify.delete<{ Params: { id: number } }>('/api/books/:id/progress', { schema: { params: idParams } }, async (request, reply) => {

@@ -77,6 +77,7 @@ model Book {
   userEmail   String        @map("user_email")
   driveFileId String        @map("drive_file_id")
   title       String
+  author      String        @default("") // the reader's own, from Edit details
   mimeType    String        @map("mime_type")
   addedAt     DateTime      @default(now()) @map("added_at")
   progress    BookProgress?
