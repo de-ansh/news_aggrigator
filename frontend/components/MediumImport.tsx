@@ -31,7 +31,13 @@ export default function MediumImport() {
     try {
       const result = await findMediumFreeVersion(url);
       setFree(result);
-      setMessage(result.friendLink ? 'Publisher access link found. Open it in your browser.' : 'No verified free link was found. Search for an author-published copy.');
+      setMessage(result.status === 'unavailable'
+        ? 'The publisher did not provide a readable preview, so Clean Reader could not check for a free link. A free copy may still exist. Search the web or paste an author-shared Friend Link.'
+        : result.status === 'provided'
+          ? 'You entered a Friend Link. Open it in your browser to check access.'
+          : result.friendLink
+            ? 'The article advertises an author-provided Friend Link. Open it in your browser to check access.'
+            : 'No author-provided free link was advertised in the preview. Search for a public author copy.');
     } catch (e) { setMessage(e instanceof Error ? e.message : 'Free-version lookup failed'); }
     finally { setBusy(false); }
   }
@@ -51,7 +57,7 @@ export default function MediumImport() {
       {open && <div className={styles.panel}>
         <form onSubmit={submit}>
           <label htmlFor="medium-url">Medium article or Friend Link</label>
-          <input id="medium-url" type="url" placeholder="https://medium.com/…" value={url} onChange={e => { setUrl(e.target.value); setFree(null); }} maxLength={4096} required autoComplete="off" />
+          <input id="medium-url" type="url" placeholder="https://medium.com/…" value={url} onChange={e => { setUrl(e.target.value); setFree(null); setMessage(''); }} disabled={busy} maxLength={4096} required autoComplete="off" />
           <p>Medium and Level Up Coding links are supported. Clean Reader opens articles using normal publisher access. If it is locked, open it in Medium and use the text you are authorized to read.</p>
           <label className={styles.check}><input type="checkbox" checked={paste} onChange={e => setPaste(e.target.checked)} /> Paste article text I can already read</label>
           {paste && <>
