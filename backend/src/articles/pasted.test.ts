@@ -1,0 +1,46 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+import { createTempDb } from '../test/temp-db.js';
+import { installOwnerAuth } from '../owner-auth.js';
+import { pastedTextRoutes } from './pasted.js';
+
+const temp = createTempDb();
+const app = Fastify();
+const owner = 'owner@example.test';
+installOwnerAuth(app, owner);
+await app.register(pastedTextRoutes, { db: temp.db });
+after(async () => {
+  await app.close();
+  await temp.cleanup();
+});
+
+const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
+const paste = (id: number, text: string, email = owner) => app.inject({ method: 'PUT', url: `/api/articles/${id}/text`, headers: { 'x-forwarded-email': email }, payload: { text } });
+
+async function summaryOnly() {
+  const source = await temp.db.source.create({ data: { type: 'article-list', feedUrl: `https://example.test/${Math.random()}.json`, title: 'List' } });
+  return temp.db.article.create({
+    data: { sourceId: source.id, guid: `g${Math.random()}`, title: 'Design A Rate Limiter', canonicalUrl: 'https://x.com/a/status/1', status: 'extracted', content: { create: { cleanHtml: '<p>One line.</p>', plainText: 'One line.', wordCount: 2, fromFeed: true } } },
+  });
+}
+
+test('pasting an article’s full text: it replaces the summary, as the article itself', async () => {
+  const a = await summaryOnly();
+  const r = await paste(a.id, `${words(40)}\n\n<script>alert(1)</script> & ${words(20)}\nsecond line`);
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.json().wordCount > 50, true);
+  const c = await temp.db.articleContent.findUniqueOrThrow({ where: { articleId: a.id } });
+  assert.equal(c.fromFeed, false); // no longer "only a short summary"
+  assert.equal((c.cleanHtml ?? '').split('<p>').length - 1, 2); // blank lines make paragraphs
+  assert.match(c.cleanHtml ?? '', /&lt;script&gt;alert\(1\)&lt;\/script&gt; &amp; word0/); // pasted as text, never as HTML
+  assert.match(c.cleanHtml ?? '', /word19<br \/>second line/);
+});
+
+test('pasting: too little text, an unknown article, or anyone but the owner is refused', async () => {
+  const a = await summaryOnly();
+  assert.equal((await paste(a.id, words(10))).statusCode, 422);
+  assert.equal((await paste(999_999, words(80))).statusCode, 404);
+  assert.equal((await paste(a.id, words(80), 'someone@else.test')).statusCode, 403);
+  assert.equal((await temp.db.articleContent.findUniqueOrThrow({ where: { articleId: a.id } })).fromFeed, true);
+});

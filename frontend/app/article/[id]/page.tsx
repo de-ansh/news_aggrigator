@@ -4,6 +4,7 @@ import { keepOffline, dropOffline } from '@/lib/saved-articles';
 import { useState, useEffect, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Article, fetchArticle, markArticleRead, toggleArticleStar, formatDate } from '@/lib/api';
+import { PasteText } from './PasteText';
 import { ALIGN_CSS, FONTS, LINE_HEIGHT, LIST_KEY, PALETTE, Positions, WIDTH_PX, minutesLeft, neighbours, rememberPosition } from '@/lib/reading';
 import { debounce } from '@/lib/debounce';
 import { ReadingSettings, useReadingSettings } from '@/components/ReadingSettings';
@@ -354,6 +355,7 @@ export default function ArticlePage() {
             <a className={styles.readOnSite} href={article.canonical_url} target="_blank" rel="noopener noreferrer">
               Read the full article on {new URL(article.canonical_url).hostname.replace(/^www\./, '')} ↗
             </a>
+            <PasteText articleId={article.id} host={new URL(article.canonical_url).hostname.replace(/^www\./, '')} onSaved={loadArticle} />
           </div>
         ) : article.from_feed && (
           <p className={styles.feedNote}>
