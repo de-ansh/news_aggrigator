@@ -1,0 +1,17 @@
+.page {max-width:850px;margin:0 auto;padding:clamp(1rem,4vw,3rem);color:var(--text);line-height:1.5}
+.page nav {display:flex;gap:1.25rem;margin-bottom:3rem;flex-wrap:wrap;font-size:.9rem}
+.page a {color:var(--accent);text-decoration:none;overflow-wrap:anywhere}
+.page h1 {font-family:Georgia,serif;font-weight:500;font-size:clamp(2.5rem,7vw,4rem);line-height:1.1;margin:.2rem 0 .8rem}
+.eyebrow {font-size:.72rem;font-weight:600;letter-spacing:.12em;color:var(--text-muted);margin:0 0 .4rem}
+.lede {max-width:48ch;color:var(--text-muted);margin:0 0 2rem}
+.form {display:grid;gap:.7rem;border-block:1px solid var(--border);padding:1.4rem 0}
+.form textarea {box-sizing:border-box;width:100%;border:1px solid var(--border);border-radius:5px;background:var(--bg-alt);color:var(--text);font:inherit;padding:.8rem;min-height:6rem;resize:vertical}
+.consent {display:flex;gap:.6rem;align-items:flex-start;font-size:.88rem;color:var(--text-muted)}
+.consent input {margin-top:.26rem}
+.form button {justify-self:start;border:0;background:var(--accent);color:var(--bg);border-radius:4px;font:inherit;font-weight:600;padding:.7rem 1rem;cursor:pointer}
+.form button:disabled {opacity:.5;cursor:default}
+.detail {font-size:.83rem;color:var(--text-muted);margin:1rem 0}
+.notice {border:1px solid var(--border);padding:1rem;border-radius:4px}
+.row {border-top:1px solid var(--border);padding:1rem 0}
+.row a {font-size:1.1rem;font-weight:600}
+.row p:not(.eyebrow) {overflow-wrap:anywhere;margin:.5rem 0;color:var(--text-muted);font-size:.94rem;white-space:pre-wrap}

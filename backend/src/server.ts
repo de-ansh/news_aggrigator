@@ -7,6 +7,7 @@ import { bookRoutes } from './books/routes.js';
 import { articleMarkRoutes } from './articles/marks.js';
 import { pastedTextRoutes } from './articles/pasted.js';
 import { statsRoutes } from './stats.js';
+import { inboxRoutes } from './articles/inbox.js';
 import { lookUpRoutes } from './lookup.js';
 import { collectionRoutes } from './books/collections.js';
 import { driveRoutes, googleOAuth } from './drive/routes.js';
@@ -14,7 +15,10 @@ import { parseKey } from './drive/crypto.js';
 import { getStats, fetchAllFeeds } from './services/feed-service.js';
 import { installOwnerAuth } from './owner-auth.js';
 import { mediumRoutes } from './services/medium-routes.js';
+import { vaultRoutes } from './vault.js';
 import { speechAudioRoutes } from './services/speech-audio.js';
+import { newsletterRoutes } from './services/newsletter-routes.js';
+import { semanticRoutes, localEmbedding } from './services/semantic-search.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -40,8 +44,10 @@ await fastify.register(bookRoutes, { db: prisma });
 await fastify.register(articleMarkRoutes, { db: prisma });
 await fastify.register(pastedTextRoutes, { db: prisma });
 await fastify.register(statsRoutes, { db: prisma });
+await fastify.register(inboxRoutes, { db: prisma });
 await fastify.register(lookUpRoutes, {});
 await fastify.register(collectionRoutes, { db: prisma });
+await fastify.register(vaultRoutes, { db: prisma });
 
 // Google Drive logins kept on the server (optional): only when all four settings are present, otherwise the browser
 // keeps asking Google for 1-hour tokens itself.
@@ -68,7 +74,7 @@ fastify.post<{
 }>('/api/sources', { preHandler: requireAdmin }, async (request, reply) => {
   const { type = 'rss', feed_url, title } = request.body;
 
-  if (!feed_url || !title || type === 'manual' || feed_url === 'manual:medium') {
+  if (!feed_url || !title || type === 'manual' || feed_url.startsWith('manual:')) {
     return reply.status(400).send({ error: 'feed_url and title are required' });
   }
 
@@ -89,7 +95,9 @@ fastify.delete<{ Params: { id: string } }>('/api/sources/:id', { preHandler: req
 });
 
 await fastify.register(mediumRoutes, { db: prisma });
+await fastify.register(newsletterRoutes, { db: prisma });
 await fastify.register(speechAudioRoutes, {});
+await fastify.register(semanticRoutes, { db: prisma, embed: localEmbedding(process.env) });
 
 // Articles
 fastify.get<{

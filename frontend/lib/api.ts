@@ -33,6 +33,15 @@ export interface Source {
   created_at: string;
 }
 
+export async function importNewsletter(input: { format: 'text' | 'html' | 'eml'; title?: string; publication?: string; url?: string; content: string; authorized: true }): Promise<{ id: number }> {
+  const res = await fetch(`${API_BASE}/api/articles/newsletter/import`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(typeof body.error === 'string' ? body.error : 'Newsletter import failed');
+  }
+  return res.json();
+}
+
 export async function importMedium(input: { url: string; title?: string; text?: string }): Promise<{ id: number }> {
   const res = await fetch(`${API_BASE}/api/articles/medium/import`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
