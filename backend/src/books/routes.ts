@@ -32,8 +32,9 @@ const markParams = {
 } as const;
 
 const note = { type: 'string', maxLength: 10000 } as const;
+export const color = { type: 'string', enum: ['yellow', 'green', 'blue', 'pink'] } as const;
 
-type MarkInput = { kind: 'bookmark' | 'highlight'; position: string; excerpt?: string; note?: string };
+type MarkInput = { kind: 'bookmark' | 'highlight'; position: string; excerpt?: string; note?: string; color?: string };
 
 type BookInput = { driveFileId: string; title: string; mimeType: string };
 type ProgressInput = { position: string; percent: number; clientUpdatedAt: string; finished?: boolean };
@@ -150,12 +151,13 @@ export async function bookRoutes(fastify: FastifyInstance, opts: { db: PrismaCli
   );
 
   // Bookmarks and highlights. A mark is reached only through a book its user owns, so another user's ids act missing.
-  const showMark = (m: { id: number; kind: string; position: string; excerpt: string; note: string; createdAt: Date }) => ({
+  const showMark = (m: { id: number; kind: string; position: string; excerpt: string; note: string; color: string; createdAt: Date }) => ({
     id: m.id,
     kind: m.kind,
     position: m.position,
     excerpt: m.excerpt,
     note: m.note,
+    color: m.color,
     createdAt: m.createdAt.toISOString(),
   });
   const ownMark = (bookId: number, markId: number, userEmail: string) =>
@@ -182,6 +184,7 @@ export async function bookRoutes(fastify: FastifyInstance, opts: { db: PrismaCli
             position: { type: 'string', minLength: 1, maxLength: 2000 },
             excerpt: { type: 'string', maxLength: 2000 },
             note,
+            color,
           },
         },
       },
@@ -193,13 +196,13 @@ export async function bookRoutes(fastify: FastifyInstance, opts: { db: PrismaCli
     },
   );
 
-  fastify.patch<{ Params: { id: number; markId: number }; Body: { note: string } }>(
+  fastify.patch<{ Params: { id: number; markId: number }; Body: { note?: string; color?: string } }>(
     '/api/books/:id/marks/:markId',
-    { schema: { params: markParams, body: { type: 'object', required: ['note'], additionalProperties: false, properties: { note } } } },
+    { schema: { params: markParams, body: { type: 'object', minProperties: 1, additionalProperties: false, properties: { note, color } } } },
     async (request, reply) => {
       const mark = await ownMark(request.params.id, request.params.markId, request.userEmail);
       if (!mark) return reply.status(404).send({ error: 'Mark not found' });
-      return showMark(await db.bookMark.update({ where: { id: mark.id }, data: { note: request.body.note } }));
+      return showMark(await db.bookMark.update({ where: { id: mark.id }, data: request.body }));
     },
   );
 

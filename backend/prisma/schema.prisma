@@ -110,6 +110,7 @@ model BookMark {
   // The highlighted text, or the chapter or page a bookmark is in.
   excerpt   String   @default("")
   note      String   @default("")
+  color     String   @default("yellow") // yellow, green, blue or pink
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
@@ -138,6 +139,7 @@ model ArticleMark {
   position  String
   excerpt   String   @default("")
   note      String   @default("")
+  color     String   @default("yellow")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
   article   Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)

@@ -225,10 +225,12 @@ export interface Mark {
   /** The highlighted text, or the chapter or page a bookmark is in. */
   excerpt: string;
   note: string;
+  /** yellow, green, blue or pink (lib/highlights.ts). */
+  color: string;
   createdAt: string;
 }
 
-export type NewMark = Pick<Mark, 'kind' | 'position' | 'excerpt'> & { note?: string };
+export type NewMark = Pick<Mark, 'kind' | 'position' | 'excerpt'> & { note?: string; color?: string };
 
 // owner: "books/<id>" or "articles/<id>"; both have the same marks routes.
 async function marksCall<T>(path: string, init?: RequestInit): Promise<T> {
@@ -242,8 +244,8 @@ async function marksCall<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const fetchMarks = (owner: string) => marksCall<Mark[]>(`${owner}/marks`);
 export const addMark = (owner: string, mark: NewMark) => marksCall<Mark>(`${owner}/marks`, { method: 'POST', body: JSON.stringify(mark) });
-export const updateMarkNote = (owner: string, markId: number, note: string) =>
-  marksCall<Mark>(`${owner}/marks/${markId}`, { method: 'PATCH', body: JSON.stringify({ note }) });
+export const updateMark = (owner: string, markId: number, change: { note?: string; color?: string }) =>
+  marksCall<Mark>(`${owner}/marks/${markId}`, { method: 'PATCH', body: JSON.stringify(change) });
 export const deleteMark = (owner: string, markId: number) => marksCall<{ success: boolean }>(`${owner}/marks/${markId}`, { method: 'DELETE' });
 
 export interface Stats {

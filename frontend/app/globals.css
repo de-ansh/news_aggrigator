@@ -52,8 +52,17 @@ input {
 }
 
 /* Highlights in articles (drawn with the CSS Custom Highlight API by app/article/[id]/page.tsx). */
-::highlight(reader-mark) {
+::highlight(reader-mark-yellow) {
   background-color: rgba(245, 196, 0, 0.38);
+}
+::highlight(reader-mark-green) {
+  background-color: rgba(76, 195, 106, 0.35);
+}
+::highlight(reader-mark-blue) {
+  background-color: rgba(74, 157, 248, 0.33);
+}
+::highlight(reader-mark-pink) {
+  background-color: rgba(240, 103, 166, 0.33);
 }
 
 /* The block being read aloud (components/ReadAloud.tsx). */

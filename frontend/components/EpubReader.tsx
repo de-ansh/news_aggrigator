@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Book as EpubBook, Contents as EpubContents, EpubCFI, Rendition } from 'epubjs';
 import { LookUp } from '@/components/LookUp';
+import { HighlightButtons } from '@/components/HighlightButtons';
+import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
@@ -20,6 +22,8 @@ import { BookSearch, type SearchRun } from './BookSearch';
 
 type Props = {
   bookId: number;
+  /** For exported highlights. */
+  title?: string;
   data: ArrayBuffer;
   startPosition: string | null;
   onLocation: (position: string, percent: number) => void;
@@ -37,8 +41,8 @@ const bodyOf = (t: keyof typeof PALETTE) => ({ body: { background: PALETTE[t].ba
 
 const HIGHLIGHT_STYLE = { fill: '#f5c400', 'fill-opacity': '0.35', 'mix-blend-mode': 'multiply' };
 
-export default function EpubReader({ bookId, data, startPosition, onLocation }: Props) {
-  const { marks, add, setNote, remove, problem } = useMarks(`books/${bookId}`);
+export default function EpubReader({ bookId, title, data, startPosition, onLocation }: Props) {
+  const { marks, add, setNote, setColor, remove, problem } = useMarks(`books/${bookId}`);
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [searching, setSearching] = useState(false);
   const foundMark = useRef<string | null>(null); // the search result jumped to, marked until the next search
@@ -51,7 +55,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   useEffect(() => setSpeechOk(canReadAloud()), []);
   const [ready, setReady] = useState(false);
   const cfiRef = useRef<EpubCFI | null>(null);
-  const drawn = useRef(new Map<number, string>()); // highlight id -> CFI range drawn on the page
+  const drawn = useRef(new Map<string, string>()); // "highlight id:colour" -> CFI range drawn on the page
   const hostRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<Rendition | null>(null);
   const bookRef = useRef<EpubBook | null>(null);
@@ -188,7 +192,8 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   useEffect(() => {
     const rendition = renditionRef.current;
     if (!ready || !rendition) return;
-    const highlights = new Map(marks.filter((m) => m.kind === 'highlight').map((m) => [m.id, m.position]));
+    // Keyed by id and colour, so a recoloured highlight is taken off and drawn again.
+    const highlights = new Map(marks.filter((m) => m.kind === 'highlight').map((m) => [`${m.id}:${colourOf(m)}`, m.position]));
     for (const [id, cfi] of drawn.current)
       if (!highlights.has(id)) {
         rendition.annotations.remove(cfi, 'highlight');
@@ -197,7 +202,8 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
     for (const [id, cfi] of highlights)
       if (!drawn.current.has(id)) {
         try {
-          rendition.annotations.highlight(cfi, { id }, () => setShowMarks({ editId: null }), 'reader-highlight', HIGHLIGHT_STYLE);
+          const fill = COLOURS[id.split(':')[1] as Colour].fill;
+          rendition.annotations.highlight(cfi, { id }, () => setShowMarks({ editId: null }), 'reader-highlight', { ...HIGHLIGHT_STYLE, fill });
           drawn.current.set(id, cfi);
         } catch {
           // a highlight saved against another edition of the file: listed, not drawn
@@ -233,9 +239,9 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
     else await add({ kind: 'bookmark', position: here.start, excerpt: chapterOf(here.href) ?? (percent === null ? '' : `${Math.round(percent * 100)}%`) });
   };
 
-  const highlightSelection = async (withNote: boolean) => {
+  const highlightSelection = async (color: Colour, withNote: boolean) => {
     if (!selection) return;
-    const created = await add({ kind: 'highlight', position: selection.cfiRange, excerpt: selection.text });
+    const created = await add({ kind: 'highlight', position: selection.cfiRange, excerpt: selection.text, color });
     selection.contents.window.getSelection()?.removeAllRanges();
     setSelection(null);
     if (created && withNote) setShowMarks({ editId: created.id });
@@ -414,8 +420,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
         {panel.overlay && <Contents entries={toc} onPick={jump} onClose={panel.closeOverlay} activeIndex={activeChapter} />}
         {selection && (
           <div className={styles.selectionBar} role="toolbar" aria-label="Selected text">
-            <button onClick={() => highlightSelection(false)}>Highlight</button>
-            <button onClick={() => highlightSelection(true)}>Highlight + note</button>
+            <HighlightButtons onHighlight={highlightSelection} />
             {canLookUp(selection.text) && (
               <button onClick={() => (setLookingUp(selection.text), setSelection(null))}>Look up</button>
             )}
@@ -444,7 +449,24 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
           />
         )}
         {showMarks && (
-          <Marks marks={sortedMarks} editId={showMarks.editId} onGo={goToMark} onSetNote={setNote} onRemove={remove} onClose={() => setShowMarks(null)} />
+          <Marks
+            marks={sortedMarks}
+            editId={showMarks.editId}
+            onGo={goToMark}
+            onSetNote={setNote}
+            onSetColor={setColor}
+            onRemove={remove}
+            onClose={() => setShowMarks(null)}
+            title={title}
+            where={(m) => {
+              try {
+                const href = bookRef.current?.spine.get(m.position)?.href;
+                return (href && chapterOf(href)) || null;
+              } catch {
+                return null;
+              }
+            }}
+          />
         )}
         {problem && (
           <div className={styles.toast} role="status">

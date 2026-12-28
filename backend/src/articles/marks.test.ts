@@ -57,3 +57,11 @@ test('bad input is refused: an unknown article, a malformed position, no sign-in
   assert.equal((await call('a@x', 'POST', `/api/articles/${articleId}/marks`, { position: '9-3' })).statusCode, 400);
   assert.equal((await call('', 'GET', `/api/articles/${articleId}/marks`)).statusCode, 401);
 });
+
+test('an article highlight has a colour too', async () => {
+  const m = (await call('a@x', 'POST', `/api/articles/${articleId}/marks`, { position: '1-5', color: 'blue' })).json();
+  assert.equal(m.color, 'blue');
+  const r = (await call('a@x', 'PATCH', `/api/articles/${articleId}/marks/${m.id}`, { color: 'yellow' })).json();
+  assert.equal(r.color, 'yellow');
+  assert.equal((await call('a@x', 'POST', `/api/articles/${articleId}/marks`, { position: '1-5', color: 'mauve' })).statusCode, 400);
+});

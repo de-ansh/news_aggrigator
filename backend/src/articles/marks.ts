@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
+import { color } from '../books/routes.js';
 
 const params = { type: 'object', required: ['id'], properties: { id: { type: 'integer', minimum: 1 } } } as const;
 const markParams = {
@@ -15,12 +16,13 @@ const range = (position: string) => {
   return m && Number(m[1]) < Number(m[2]) ? [Number(m[1]), Number(m[2])] : null;
 };
 
-const show = (m: { id: number; position: string; excerpt: string; note: string; createdAt: Date }) => ({
+const show = (m: { id: number; position: string; excerpt: string; note: string; color: string; createdAt: Date }) => ({
   id: m.id,
   kind: 'highlight' as const, // the same shape as book marks, so the readers share the notes panel
   position: m.position,
   excerpt: m.excerpt,
   note: m.note,
+  color: m.color,
   createdAt: m.createdAt.toISOString(),
 });
 
@@ -38,7 +40,7 @@ export async function articleMarkRoutes(fastify: FastifyInstance, opts: { db: Pr
     return marks.sort((a, b) => range(a.position)![0] - range(b.position)![0]).map(show);
   });
 
-  fastify.post<{ Params: { id: number }; Body: { position: string; excerpt?: string; note?: string } }>(
+  fastify.post<{ Params: { id: number }; Body: { position: string; excerpt?: string; note?: string; color?: string } }>(
     '/api/articles/:id/marks',
     {
       schema: {
@@ -47,7 +49,7 @@ export async function articleMarkRoutes(fastify: FastifyInstance, opts: { db: Pr
           type: 'object',
           required: ['position'],
           additionalProperties: false,
-          properties: { position: { type: 'string', minLength: 3, maxLength: 40 }, excerpt: { type: 'string', maxLength: 2000 }, note },
+          properties: { position: { type: 'string', minLength: 3, maxLength: 40 }, excerpt: { type: 'string', maxLength: 2000 }, note, color },
         },
       },
     },
@@ -59,13 +61,13 @@ export async function articleMarkRoutes(fastify: FastifyInstance, opts: { db: Pr
     },
   );
 
-  fastify.patch<{ Params: { id: number; markId: number }; Body: { note: string } }>(
+  fastify.patch<{ Params: { id: number; markId: number }; Body: { note?: string; color?: string } }>(
     '/api/articles/:id/marks/:markId',
-    { schema: { params: markParams, body: { type: 'object', required: ['note'], additionalProperties: false, properties: { note } } } },
+    { schema: { params: markParams, body: { type: 'object', minProperties: 1, additionalProperties: false, properties: { note, color } } } },
     async (request, reply) => {
       const mark = await own(request.params.id, request.params.markId, request.userEmail);
       if (!mark) return reply.status(404).send({ error: 'Mark not found' });
-      return show(await db.articleMark.update({ where: { id: mark.id }, data: { note: request.body.note } }));
+      return show(await db.articleMark.update({ where: { id: mark.id }, data: request.body }));
     },
   );
 

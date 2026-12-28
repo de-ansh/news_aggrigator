@@ -5,6 +5,8 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { driveRefusal } from '@/lib/google';
 import { openDrivePdf, openPdfBytes } from '@/lib/pdf';
 import { LookUp } from '@/components/LookUp';
+import { HighlightButtons } from '@/components/HighlightButtons';
+import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
@@ -22,6 +24,8 @@ type Dest = string | unknown[];
 
 type Props = {
   bookId: number;
+  /** For exported highlights. */
+  title?: string;
   fileId: string;
   /** Read from Drive with this token, or, when the book is stored on this device, from `data`. */
   token: string | null;
@@ -38,7 +42,7 @@ const ZOOMS = [1, 1.25, 1.5, 2, 3];
 const KEEP_RENDERED = 8; // drawn pages kept for instant turns (this view, 2 ahead, 1 behind); each can take tens of MB
 const DOUBLE_TAP_MS = 280;
 
-export default function PdfReader({ bookId, fileId, token, data, startPosition, onLocation, onMissing, onAuthError }: Props) {
+export default function PdfReader({ bookId, title, fileId, token, data, startPosition, onLocation, onMissing, onAuthError }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => Math.max(1, Number(startPosition) || 1));
   const [spreadChoice, setSpreadChoice] = useState<'1' | '2' | null>(null);
@@ -49,7 +53,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   const [zoomIndex, setZoomIndex] = useState(0);
   const zoom = ZOOMS[zoomIndex];
   const rendered = useRef(new Map<string, Promise<HTMLDivElement>>());
-  const { marks, add, setNote, remove, problem } = useMarks(`books/${bookId}`);
+  const { marks, add, setNote, setColor, remove, problem } = useMarks(`books/${bookId}`);
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [searching, setSearching] = useState(false);
   const [found, setFound] = useState(''); // words from the last search picked, marked on the pages shown
@@ -329,9 +333,9 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
   }, []);
   useEffect(() => setPicked(null), [page]);
 
-  const highlightPicked = async (withNote: boolean) => {
+  const highlightPicked = async (color: Colour, withNote: boolean) => {
     if (!picked) return;
-    const created = await add({ kind: 'highlight', position: pdfMarkPosition(picked.page, picked.start, picked.end), excerpt: picked.text });
+    const created = await add({ kind: 'highlight', position: pdfMarkPosition(picked.page, picked.start, picked.end), excerpt: picked.text, color });
     document.getSelection()?.removeAllRanges();
     setPicked(null);
     if (created && withNote) setShowMarks({ editId: created.id });
@@ -344,10 +348,10 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
       const layer = box.querySelector('.textLayer');
       const paint = box.querySelector(`.${styles.pageMarks}`);
       if (!layer || !paint) continue;
-      const ranges: { start: number; end: number; cls: string }[] = [];
+      const ranges: { start: number; end: number; cls: string; bg?: string }[] = [];
       for (const m of marks) {
         const at = m.kind === 'highlight' ? parsePdfMark(m.position) : null;
-        if (at?.page === n && at.start !== null && at.end !== null) ranges.push({ start: at.start, end: at.end, cls: styles.pageHighlight });
+        if (at?.page === n && at.start !== null && at.end !== null) ranges.push({ start: at.start, end: at.end, cls: styles.pageHighlight, bg: COLOURS[colourOf(m)].css });
       }
       if (found) for (const f of findMatches(layer.textContent ?? '', found)) ranges.push({ ...f, cls: styles.pageFound });
       paintRanges(box, layer, paint, ranges);
@@ -517,8 +521,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
         )}
         {picked && (
           <div className={styles.selectionBar} role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>
-            <button onClick={() => highlightPicked(false)}>Highlight</button>
-            <button onClick={() => highlightPicked(true)}>Highlight + note</button>
+            <HighlightButtons onHighlight={highlightPicked} />
             {canLookUp(picked.text) && (
               <button
                 onClick={() => {
@@ -549,8 +552,11 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
             editId={showMarks.editId}
             onGo={(m) => setPage(Math.min(pdf?.numPages ?? 1, Math.max(1, parsePdfMark(m.position)?.page ?? 1)))}
             onSetNote={setNote}
+            onSetColor={setColor}
             onRemove={remove}
             onClose={() => setShowMarks(null)}
+            title={title}
+            where={(m) => (parsePdfMark(m.position) ? `Page ${parsePdfMark(m.position)!.page}` : null)}
           />
         )}
         {searching && (
@@ -581,7 +587,7 @@ export default function PdfReader({ bookId, fileId, token, data, startPosition, 
 }
 
 /** Coloured boxes over the given character ranges of a page's text layer. */
-function paintRanges(box: HTMLElement, layer: Element, paint: Element, ranges: { start: number; end: number; cls: string }[]) {
+function paintRanges(box: HTMLElement, layer: Element, paint: Element, ranges: { start: number; end: number; cls: string; bg?: string }[]) {
   paint.replaceChildren();
   if (!ranges.length) return;
   const nodes: [Text, number][] = [];
@@ -592,7 +598,7 @@ function paintRanges(box: HTMLElement, layer: Element, paint: Element, ranges: {
     pos += t.length;
   }
   const origin = box.getBoundingClientRect();
-  for (const { start, end, cls } of ranges)
+  for (const { start, end, cls, bg } of ranges)
     for (const [t, at] of nodes) {
       if (at + t.length <= start || at >= end) continue;
       const r = document.createRange();
@@ -602,6 +608,7 @@ function paintRanges(box: HTMLElement, layer: Element, paint: Element, ranges: {
         const d = document.createElement('div');
         d.className = cls;
         d.style.cssText = `left:${rect.left - origin.left}px;top:${rect.top - origin.top}px;width:${rect.width}px;height:${rect.height}px`;
+        if (bg) d.style.background = bg;
         paint.append(d);
       }
     }
