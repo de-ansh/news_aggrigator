@@ -14,6 +14,7 @@ import { parseKey } from './drive/crypto.js';
 import { getStats, fetchAllFeeds } from './services/feed-service.js';
 import { installOwnerAuth } from './owner-auth.js';
 import { mediumRoutes } from './services/medium-routes.js';
+import { vaultRoutes } from './vault.js';
 import { speechAudioRoutes } from './services/speech-audio.js';
 
 const fastify = Fastify({ logger: true });
@@ -42,6 +43,7 @@ await fastify.register(pastedTextRoutes, { db: prisma });
 await fastify.register(statsRoutes, { db: prisma });
 await fastify.register(lookUpRoutes, {});
 await fastify.register(collectionRoutes, { db: prisma });
+await fastify.register(vaultRoutes, { db: prisma });
 
 // Google Drive logins kept on the server (optional): only when all four settings are present, otherwise the browser
 // keeps asking Google for 1-hour tokens itself.
