@@ -168,3 +168,13 @@ and review results stay in memory only, are capped by source, use no external
 model, and never retrieve Drive book content or Drive credentials. No database
 migration or additional dependency is needed. General article tagging and
 full-library export are not included in this release.
+
+### Smart reading inbox
+
+Open **Smart inbox** from Articles. The private endpoint returns at most 250 recent extracted articles per selected
+source and unread/saved/all filter. It uses title-keyword topics and a transparent score (unread +12, saved +6,
+published in the last 24 hours +3, full text rather than feed preview +2). Same URLs ignoring known marketing
+parameters and conservatively similar substantial titles within seven days are grouped visually, not merged or deleted.
+Every alternate stays individually readable. The daily brief is up to five highly ranked unread groups from the last 24
+hours (no external AI or automatic messages). Older articles remain accessible in Articles. No new database schema,
+credentials or network providers.
