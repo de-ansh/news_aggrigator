@@ -246,3 +246,17 @@
 .feedNote a {
   color: var(--accent);
 }
+
+.summaryOnly p {
+  margin: 0 0 0.75rem;
+}
+
+.feedNote a.readOnSite {
+  display: inline-block;
+  padding: 0.5rem 0.9rem;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
