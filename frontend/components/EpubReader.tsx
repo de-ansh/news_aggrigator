@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Book as EpubBook, Contents as EpubContents, EpubCFI, Rendition } from 'epubjs';
+import { LookUp } from '@/components/LookUp';
+import { canLookUp } from '@/lib/look-up';
 import styles from './Reader.module.css';
 import { FONTS, LINE_HEIGHT, PALETTE, Settings, WIDTH_PX, chapterMinutesLeft } from '@/lib/reading';
 import { ReadingSettings, useReadingSettings } from './ReadingSettings';
@@ -41,6 +43,7 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
   // The page on screen, as the CFIs where it starts and ends, and the chapter file it is in.
   const [here, setHere] = useState<{ start: string; end: string; href: string } | null>(null);
   const [selection, setSelection] = useState<{ cfiRange: string; text: string; contents: EpubContents } | null>(null);
+  const [lookingUp, setLookingUp] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const cfiRef = useRef<EpubCFI | null>(null);
   const drawn = useRef(new Map<number, string>()); // highlight id -> CFI range drawn on the page
@@ -364,11 +367,15 @@ export default function EpubReader({ bookId, data, startPosition, onLocation }: 
           <div className={styles.selectionBar} role="toolbar" aria-label="Selected text">
             <button onClick={() => highlightSelection(false)}>Highlight</button>
             <button onClick={() => highlightSelection(true)}>Highlight + note</button>
+            {canLookUp(selection.text) && (
+              <button onClick={() => (setLookingUp(selection.text), setSelection(null))}>Look up</button>
+            )}
             <button onClick={() => setSelection(null)} aria-label="Cancel">
               ✕
             </button>
           </div>
         )}
+        {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
         {searching && (
           <BookSearch
             run={runSearch}

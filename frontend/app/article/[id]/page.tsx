@@ -11,6 +11,8 @@ import { useMarks } from '@/lib/useMarks';
 import { offsetsIn, parseSpan, rangeIn, spanPosition } from '@/lib/text-search';
 import { Marks } from '@/components/Marks';
 import readerStyles from '@/components/Reader.module.css';
+import { LookUp } from '@/components/LookUp';
+import { canLookUp } from '@/lib/look-up';
 import styles from './page.module.css';
 
 const POSITIONS_KEY = 'reader.article.positions';
@@ -43,6 +45,7 @@ export default function ArticlePage() {
   const [picked, setPicked] = useState<{ start: number; end: number; text: string } | null>(null);
 
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
+  const [lookingUp, setLookingUp] = useState<string | null>(null);
   const contentRef = useRef<HTMLElement>(null);
 
   // The article's HTML is put in once per article, not on every render: re-inserting it (as dangerouslySetInnerHTML
@@ -318,6 +321,17 @@ export default function ArticlePage() {
         <div className={readerStyles.selectionBar} role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>
           <button onClick={() => highlightPicked(false)}>Highlight</button>
           <button onClick={() => highlightPicked(true)}>Highlight + note</button>
+          {canLookUp(picked.text) && (
+            <button
+              onClick={() => {
+                setLookingUp(picked.text);
+                document.getSelection()?.removeAllRanges();
+                setPicked(null);
+              }}
+            >
+              Look up
+            </button>
+          )}
           <button
             onClick={() => {
               document.getSelection()?.removeAllRanges();
@@ -329,6 +343,7 @@ export default function ArticlePage() {
           </button>
         </div>
       )}
+      {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
       {showMarks && (
         <Marks marks={marks} editId={showMarks.editId} onGo={(m) => goToMark(m.position)} onSetNote={setNote} onRemove={remove} onClose={() => setShowMarks(null)} />
       )}
