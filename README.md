@@ -17,13 +17,14 @@ A distraction-free article reading platform. No ads, no trackers, no recommendat
 ## Quick Start
 
 ```bash
-# Install dependencies
-npm install
+# Use Node 22 and the root workspace lockfile (including security overrides).
+corepack enable
+pnpm install --frozen-lockfile
 
 # Start both frontend and backend
-npm run dev
+pnpm run dev
 
-# Frontend: http://localhost:3000
+# Frontend: http://localhost:4001
 # Backend:  http://localhost:4000
 ```
 
@@ -42,15 +43,15 @@ Example feeds:
 
 ```bash
 # Fetch new articles from all feeds
-npm run fetch
+pnpm run fetch
 
 # Extract content from pending articles
-npm run extract
+pnpm run extract
 ```
 
 ### 3. Read
 
-Open http://localhost:3000 and enjoy distraction-free reading.
+Open http://localhost:4001 and enjoy distraction-free reading.
 
 ## Keyboard Shortcuts
 
@@ -96,12 +97,12 @@ Open http://localhost:3000 and enjoy distraction-free reading.
 ## Scripts
 
 ```bash
-npm run dev           # Run both frontend + backend
-npm run dev:backend   # Backend only
-npm run dev:frontend  # Frontend only
-npm run fetch         # Fetch RSS feeds
-npm run extract       # Extract article content
-npm run build         # Build frontend for production
+pnpm run dev           # Run both frontend + backend
+pnpm run dev:backend   # Backend only
+pnpm run dev:frontend  # Frontend only
+pnpm run fetch         # Fetch RSS feeds
+pnpm run extract       # Extract article content
+pnpm run build         # Build frontend for production
 ```
 
 ## License
