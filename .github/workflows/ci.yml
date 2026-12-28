@@ -41,7 +41,10 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter backend
       - run: pnpm --filter backend db:generate
       - run: pnpm --filter backend typecheck
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends espeak-ng
       - run: pnpm --filter backend test
+        env:
+          READER_TTS_SMOKE: '1'
 
   frontend:
     runs-on: ubuntu-latest

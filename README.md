@@ -101,3 +101,16 @@ Google-authenticated email header for every private API. The proxy must continue
 headers and the backend must remain inaccessible directly from the internet. The unauthenticated container health endpoint
 `GET /healthz` returns only an OK indicator. Offline saved content remains on the owner's device and should be used on a
 trusted, personal browser profile. Local development without `ADMIN_EMAIL` remains local-only.
+
+
+### Mobile reading and listening
+The reader keeps the screen awake while a book or article is visible (turn it off with the Keep screen on control).
+The lock is released in the background and on close. Positions are journaled locally before delayed network saves,
+and flushed when the page is hidden. An EPUB already downloaded remains readable even if Drive refresh fails.
+
+Device read-aloud offers installed local voices, speed selection, shorter bounded utterances and no silent skipping after a speech error.
+For listening with the screen locked, select Background, choose a basic English voice and prepare a section. This deliberately
+uses the private Clean Reader backend's Debian eSpeak NG executable; selected text is processed in memory, not stored, logged or
+sent to another provider. The browser plays a standard WAV media track with OS media controls where supported; lock-screen metadata does not reveal the article or book title. Sections are bounded
+to 12,000 characters/48 parts and prepared one at a time. Very long books require another section when a track ends; background
+continuation and screen wake lock are subject to the browser/OS, and force-closing the PWA can stop playback.

@@ -1,5 +1,5 @@
 import type { PickedBook } from './google';
-import { ProgressBody, queueProgress, sendPending } from './pending-progress';
+import { ProgressBody, queueProgress, sendPending, acknowledgeProgress, clearBookPending } from './pending-progress';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -48,6 +48,20 @@ export async function retryMedium(): Promise<{ queued: number }> {
   const res = await fetch(`${API_BASE}/api/articles/medium/retry`, { method: 'POST' });
   if (!res.ok) throw new Error('Medium retry failed');
   return res.json();
+}
+
+export async function prepareBackgroundAudio(parts: string[], signal: AbortSignal,voice:string): Promise<{blob:Blob;offsets:number[]}> {
+  const res=await fetch(`${API_BASE}/api/reading/audio`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({parts,authorized:true,voice}),signal});
+  if(!res.ok) {
+    const body=await res.json().catch(()=>({}));
+    throw new Error(typeof body.error==='string'?body.error:'Could not prepare background audio.');
+  }
+  let offsets:unknown;
+  try {offsets=JSON.parse(res.headers.get('X-Reader-Speech-Offsets')??'null');}catch{}
+  if(!Array.isArray(offsets) || offsets.length!==parts.length || offsets[0]!==0 || offsets.some((x,i)=>typeof x!=='number'||!Number.isFinite(x)||x<0||(i>0&&x<offsets[i-1]))) throw new Error('Invalid audio timing.');
+  const blob=await res.blob();
+  if(blob.type!=='audio/wav'||blob.size<44||blob.size>36*1024*1024+44)throw new Error('Invalid audio response.');
+  return {blob,offsets};
 }
 
 export async function fetchArticles(query?: string, limit = 50, offset = 0): Promise<Article[]> {
@@ -149,6 +163,7 @@ export async function addBooks(books: PickedBook[]): Promise<{ added: number; sk
 export async function removeBook(id: number): Promise<void> {
   const res = await fetch(`${API_BASE}/api/books/${id}`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to remove book');
+  clearBookPending(localStorage,id);
 }
 
 /** keepalive lets the save finish while the page is closing. */
@@ -156,11 +171,13 @@ export async function saveProgress(
   id: number,
   p: { position: string; percent: number; finished?: boolean },
   keepalive = false,
+  clientUpdatedAt = new Date().toISOString(),
 ): Promise<boolean> {
   /** Whether the server has it. A save that can't get through (offline) is kept and sent when the app is back online. */
-  const body = { ...p, percent: Math.min(1, Math.max(0, p.percent)), clientUpdatedAt: new Date().toISOString() };
+  const body = { ...p, percent: Math.min(1, Math.max(0, p.percent)), clientUpdatedAt };
+  queueProgress(localStorage,id,body);
   const result = await putProgress(id, body, keepalive);
-  if (result === 'retry') queueProgress(localStorage, id, body);
+  if (result !== 'retry') acknowledgeProgress(localStorage,id,body);
   return result === 'ok';
 }
 
@@ -174,6 +191,7 @@ export async function updateBook(id: number, details: { title?: string; author?:
 export async function clearProgress(id: number): Promise<void> {
   const res = await fetch(`${API_BASE}/api/books/${id}/progress`, { method: 'DELETE' });
   if (!res.ok) throw new Error('Failed to mark the book as unread');
+  clearBookPending(localStorage,id);
 }
 
 async function putProgress(id: number, body: ProgressBody, keepalive = false): Promise<'ok' | 'rejected' | 'retry'> {
@@ -183,7 +201,7 @@ async function putProgress(id: number, body: ProgressBody, keepalive = false): P
     body: JSON.stringify(body),
     keepalive,
   }).catch(() => null);
-  if (!res || res.status >= 500) return 'retry';
+  if (!res || res.status >= 500 || res.status===401 || res.status===429) return 'retry';
   return res.ok ? 'ok' : 'rejected'; // a 4xx (book removed, bad input) will never succeed: drop it
 }
 

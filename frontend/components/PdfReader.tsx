@@ -7,6 +7,7 @@ import { openDrivePdf, openPdfBytes } from '@/lib/pdf';
 import { LookUp } from '@/components/LookUp';
 import { HighlightButtons } from '@/components/HighlightButtons';
 import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
+import { KeepAwakeButton } from '@/components/KeepAwakeButton';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
@@ -519,6 +520,7 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
             >
               Search
             </button>
+            <KeepAwakeButton />
             {speechOk && (
               <button onClick={() => setListening(true)} aria-pressed={listening} title="Read aloud from this page">
                 Listen
@@ -553,7 +555,7 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
           </div>
         )}
         {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
-        {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
+        {listening && <ReadAloud source={speechSource} onClose={stopListening} title={title} />}
         {back !== null && back !== page && (
           <div className={styles.backPill} role="group" aria-label="Back after a jump">
             <button onClick={() => jumpTo(back)}>← Back to page {back}</button>
