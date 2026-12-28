@@ -1,0 +1,8 @@
+# Optional production runtime, separately scanned; no model or private content in image.
+FROM python:3.13-slim@sha256:fef1bf0551bb3484ded65b80d46c43ac63aad610c92c162baccf0350554ece72
+COPY backend/scripts/neural-arm64-requirements.txt /tmp/requirements.txt
+RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /tmp/requirements.txt && python -m pip check && rm /tmp/requirements.txt
+COPY backend/scripts/piper-synthesize.py backend/scripts/private-neural-server.py /app/
+WORKDIR /app
+USER 65532:65532
+ENTRYPOINT ["python","-I","/app/private-neural-server.py"]

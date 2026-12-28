@@ -2,7 +2,8 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 
 export const MODEL = 'nomic-embed-text:v1.5';
-const ORIGIN = 'http://127.0.0.1:11434';
+const LOOPBACK_ORIGIN = 'http://127.0.0.1:11434';
+const PRIVATE_ORIGIN = 'http://reader-embedding:11434';
 const DIMENSIONS = 768;
 const MAX_TEXT = 1800;
 const LIMIT = 12;
@@ -13,9 +14,12 @@ type Embed = (inputs: string[], signal: AbortSignal) => Promise<number[][]>;
 /** Configuration is server-side only: never accept an embedding origin or model from a browser. */
 export function localEmbedding(env: NodeJS.ProcessEnv, transport: typeof fetch = fetch): Embed | null {
   if (env.SEMANTIC_SEARCH_ENABLED !== '1' || !/^[a-f0-9]{64}$/.test(env.SEMANTIC_MODEL_DIGEST ?? '')) return null;
+  const mode = env.SEMANTIC_MODEL_TRANSPORT ?? 'loopback';
+  if (mode !== 'loopback' && mode !== 'private-compose') return null;
+  const origin = mode === 'private-compose' ? PRIVATE_ORIGIN : LOOPBACK_ORIGIN;
   const digest = env.SEMANTIC_MODEL_DIGEST;
   async function request(path: '/api/tags' | '/api/embed', signal: AbortSignal, body?: unknown) {
-    const res = await transport(ORIGIN + path, { method: body ? 'POST' : 'GET',
+    const res = await transport(origin + path, { method: body ? 'POST' : 'GET',
       ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
       redirect: 'error', signal });
     if (!res.ok || !res.body) throw new Error('Local model unavailable');

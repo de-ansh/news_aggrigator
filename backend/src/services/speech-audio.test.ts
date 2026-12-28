@@ -2,7 +2,7 @@ import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import {installOwnerAuth} from '../owner-auth.js';
-import {makeWave,pcmFromWave,renderAudio,speechAudioRoutes,SPEECH_VOICES,NEURAL_VOICE} from './speech-audio.js';
+import {makeWave,pcmFromWave,renderAudio,speechAudioRoutes,SPEECH_VOICES,NEURAL_VOICE,privateNeuralAudio} from './speech-audio.js';
 
 test('rebuild streaming WAV lengths, combine exact PCM and timestamps',async()=>{
   const samples=Buffer.alloc(22_050*2);
@@ -79,4 +79,15 @@ test('real optional neural voice returns timed, non-silent audio; no fallback fo
   }finally{await real.close();}
   await assert.rejects(renderAudio(['x'.repeat(501)],undefined,NEURAL_VOICE),/shorter/);
   await assert.rejects(renderAudio(Array(9).fill('text'),undefined,NEURAL_VOICE),/shorter/);
+});
+
+
+test('private neural adapter accepts only bounded framed PCM from the fixed internal service',async()=>{
+  const parts=['Synthetic one','Synthetic two'];const pcm=Buffer.alloc(4410);pcm.writeInt16LE(420);const head=Buffer.alloc(4);head.writeUInt32LE(pcm.length);
+  const data=Buffer.concat([head,pcm,head,pcm]);
+  const good=(async(url:string,init:RequestInit)=>{assert.equal(url,'http://reader-neural:11435/render');assert.equal(init.redirect,'error');assert.equal(init.method,'POST');assert.deepEqual(JSON.parse(init.body as string),parts);return new Response(data,{headers:{'Content-Type':'application/octet-stream'}});}) as typeof fetch;
+  const result=await privateNeuralAudio(parts,good);assert.deepEqual(result.offsets,[0,.1]);assert.deepEqual(pcmFromWave(result.wave),Buffer.concat([pcm,pcm]));
+  await assert.rejects(privateNeuralAudio(['x'.repeat(501)],good),/shorter/);
+  const broken=(async()=>new Response(data.subarray(0,6),{headers:{'Content-Type':'application/octet-stream'}})) as typeof fetch;
+  await assert.rejects(privateNeuralAudio(parts,broken),/could not prepare/);
 });

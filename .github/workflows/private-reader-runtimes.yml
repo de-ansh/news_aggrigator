@@ -1,0 +1,72 @@
+name: Private reader runtime qualification
+on:
+  pull_request:
+    paths:
+      - 'backend/scripts/private-neural-server.py'
+      - 'backend/scripts/Dockerfile.private-neural'
+      - 'backend/scripts/piper-synthesize.py'
+      - 'backend/scripts/neural-arm64-requirements.txt'
+      - 'backend/src/services/semantic-search*'
+      - 'backend/src/services/speech-audio*'
+      - 'scripts/prepare-private-reader-models.py'
+      - 'docker-compose.prod.yml'
+      - '.github/workflows/private-reader-runtimes.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/scripts/private-neural-server.py'
+      - 'backend/scripts/Dockerfile.private-neural'
+      - 'backend/src/services/semantic-search*'
+      - 'backend/src/services/speech-audio*'
+      - 'scripts/prepare-private-reader-models.py'
+      - 'docker-compose.prod.yml'
+      - '.github/workflows/private-reader-runtimes.yml'
+permissions:
+  contents: read
+jobs:
+  private-runtimes-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate default and explicitly enabled Compose configurations
+        run: |
+          touch auth.env
+          ADMIN_EMAIL=owner@example.test docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+          ADMIN_EMAIL=owner@example.test docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile reader-semantic --profile reader-neural config --quiet
+      - name: Verify public model assets
+        run: python3 scripts/prepare-private-reader-models.py "$RUNNER_TEMP/reader-models"
+      - name: Build exact runtime candidates
+        run: |
+          docker build --file backend/Dockerfile --tag clean-reader-backend-ci .
+          docker build --file backend/scripts/Dockerfile.private-neural --tag clean-reader-neural-ci .
+          docker pull --platform linux/arm64 ollama/ollama:0.40.26@sha256:ba838de995923de91839eac2209a38dafe5d72e38802e7de948564c3c4344544
+      - name: Private-network synthetic model integration
+        run: |
+          docker network create --internal reader-embed-test
+          docker network create --internal reader-neural-test
+          trap 'docker rm -f reader-embedding reader-neural >/dev/null 2>&1 || true; docker network rm reader-embed-test reader-neural-test >/dev/null 2>&1 || true' EXIT
+          docker run -d --name reader-embedding --network reader-embed-test --cpus .65 --memory 1536m --pids-limit 128 --user 65532:65532 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
+            -e HOME=/tmp -e OLLAMA_MODELS=/models -e OLLAMA_HOST=0.0.0.0:11434 -e OLLAMA_NO_CLOUD=1 -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_CONTEXT_LENGTH=2048 \
+            -v "$RUNNER_TEMP/reader-models/embedding:/models:ro" ollama/ollama:0.40.26@sha256:ba838de995923de91839eac2209a38dafe5d72e38802e7de948564c3c4344544 serve
+          docker run -d --name reader-neural --network reader-neural-test --cpus .6 --memory 768m --pids-limit 64 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
+            -v "$RUNNER_TEMP/reader-models/neural:/models/neural:ro" clean-reader-neural-ci
+          for network in reader-embed-test reader-neural-test; do
+            test "$(docker network inspect -f '{{.Internal}}' "$network")" = true
+            docker run --rm --network "$network" --entrypoint node clean-reader-backend-ci -e 'fetch("https://example.com/",{signal:AbortSignal.timeout(3000)}).then(()=>process.exit(1)).catch(()=>process.exit(0))'
+          done
+          for service in reader-embedding reader-neural; do test "$(docker inspect -f '{{.State.Running}}' "$service")" = true; done
+          docker run --rm --network reader-embed-test --entrypoint node clean-reader-backend-ci -e 'async function go(){for(let i=0;i<30;i++){try{if((await fetch("http://reader-embedding:11434/api/tags")).ok)return;}catch{}await new Promise(r=>setTimeout(r,1000))}process.exitCode=1}go()'
+          docker run --rm --network reader-embed-test --cpus .5 --memory 768m \
+            -e SEMANTIC_SEARCH_ENABLED=1 -e SEMANTIC_MODEL_TRANSPORT=private-compose -e SEMANTIC_MODEL_DIGEST=0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f \
+            --entrypoint node clean-reader-backend-ci --import tsx scripts/semantic-model-smoke.ts
+          docker run --rm --network reader-neural-test --entrypoint node clean-reader-backend-ci -e 'async function go(){for(let i=0;i<30;i++){try{if((await fetch("http://reader-neural:11435/healthz")).ok)return;}catch{}await new Promise(r=>setTimeout(r,1000))}process.exitCode=1}go()'
+          docker run --rm --network reader-neural-test --cpus .5 --memory 768m \
+            -e READER_NEURAL_TTS=1 -e READER_NEURAL_TRANSPORT=private-compose -e READER_NEURAL_SMOKE=1 \
+            --entrypoint node clean-reader-backend-ci --import tsx --test src/services/speech-audio.test.ts
+      - name: Scan exact optional runtime images (fail closed)
+        run: |
+          scanner=aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          for image in clean-reader-neural-ci ollama/ollama:0.40.26@sha256:ba838de995923de91839eac2209a38dafe5d72e38802e7de948564c3c4344544; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$scanner" image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 "$image"
+          done
