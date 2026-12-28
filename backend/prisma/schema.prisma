@@ -34,6 +34,7 @@ model Article {
   source       Source             @relation(fields: [sourceId], references: [id], onDelete: Cascade)
   content      ArticleContent?
   states       UserArticleState[]
+  marks        ArticleMark[]
 
   @@index([publishedAt(sort: Desc)])
   @@index([status])
@@ -126,4 +127,21 @@ model DriveLogin {
   updatedAt    DateTime @updatedAt @map("updated_at")
 
   @@map("drive_logins")
+}
+
+/// A reader's highlight in an article, with an optional note. position is "start-end": character offsets in the
+/// article's text as shown (its clean HTML's text), which never changes once extracted.
+model ArticleMark {
+  id        Int      @id @default(autoincrement())
+  articleId Int      @map("article_id")
+  userEmail String   @map("user_email")
+  position  String
+  excerpt   String   @default("")
+  note      String   @default("")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  article   Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@index([articleId, userEmail])
+  @@map("article_marks")
 }

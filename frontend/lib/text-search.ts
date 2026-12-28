@@ -21,3 +21,42 @@ export function parsePdfMark(position: string): { page: number; start: number | 
   if (!m) return null;
   return { page: Number(m[1]), start: m[2] ? Number(m[2]) : null, end: m[3] ? Number(m[3]) : null };
 }
+
+// Article highlights: a character range of the article's text as shown ("10-42").
+export const spanPosition = (start: number, end: number) => `${start}-${end}`;
+
+export function parseSpan(position: string): { start: number; end: number } | null {
+  const m = /^(\d+)-(\d+)$/.exec(position);
+  return m && Number(m[1]) < Number(m[2]) ? { start: Number(m[1]), end: Number(m[2]) } : null;
+}
+
+/** Where a DOM range starts and ends in the text of `root` (offsets match `root.textContent`). */
+export function offsetsIn(root: Node, range: Range): { start: number; end: number } {
+  const upTo = (node: Node, offset: number) => {
+    const r = document.createRange();
+    r.setStart(root, 0);
+    r.setEnd(node, offset);
+    return r.toString().length;
+  };
+  return { start: upTo(range.startContainer, range.startOffset), end: upTo(range.endContainer, range.endOffset) };
+}
+
+/** The DOM range for characters start..end of `root`'s text, or null if the text is shorter. */
+export function rangeIn(root: Node, start: number, end: number): Range | null {
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const r = document.createRange();
+  let pos = 0;
+  let started = false;
+  for (let t = walk.nextNode() as Text | null; t; t = walk.nextNode() as Text | null) {
+    if (!started && pos + t.length > start) {
+      r.setStart(t, start - pos);
+      started = true;
+    }
+    if (started && pos + t.length >= end) {
+      r.setEnd(t, end - pos);
+      return r;
+    }
+    pos += t.length;
+  }
+  return null;
+}

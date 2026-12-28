@@ -50,3 +50,8 @@ button {
 input {
   font-family: inherit;
 }
+
+/* Highlights in articles (drawn with the CSS Custom Highlight API by app/article/[id]/page.tsx). */
+::highlight(reader-mark) {
+  background-color: rgba(245, 196, 0, 0.38);
+}

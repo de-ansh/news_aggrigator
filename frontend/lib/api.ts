@@ -220,7 +220,7 @@ export function getReadingTime(wordCount: number | null): string {
 export interface Mark {
   id: number;
   kind: 'bookmark' | 'highlight';
-  /** An EPUB CFI (a CFI range for a highlight) or a PDF page number. */
+  /** An EPUB CFI (a CFI range for a highlight), a PDF page ("12" or "12:40-95"), or an article's "start-end". */
   position: string;
   /** The highlighted text, or the chapter or page a bookmark is in. */
   excerpt: string;
@@ -230,8 +230,9 @@ export interface Mark {
 
 export type NewMark = Pick<Mark, 'kind' | 'position' | 'excerpt'> & { note?: string };
 
+// owner: "books/<id>" or "articles/<id>"; both have the same marks routes.
 async function marksCall<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}/api/books/${path}`, {
+  const res = await fetch(`${API_BASE}/api/${path}`, {
     ...init,
     headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
   });
@@ -239,8 +240,8 @@ async function marksCall<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 
-export const fetchMarks = (bookId: number) => marksCall<Mark[]>(`${bookId}/marks`);
-export const addMark = (bookId: number, mark: NewMark) => marksCall<Mark>(`${bookId}/marks`, { method: 'POST', body: JSON.stringify(mark) });
-export const updateMarkNote = (bookId: number, markId: number, note: string) =>
-  marksCall<Mark>(`${bookId}/marks/${markId}`, { method: 'PATCH', body: JSON.stringify({ note }) });
-export const deleteMark = (bookId: number, markId: number) => marksCall<{ success: boolean }>(`${bookId}/marks/${markId}`, { method: 'DELETE' });
+export const fetchMarks = (owner: string) => marksCall<Mark[]>(`${owner}/marks`);
+export const addMark = (owner: string, mark: NewMark) => marksCall<Mark>(`${owner}/marks`, { method: 'POST', body: JSON.stringify(mark) });
+export const updateMarkNote = (owner: string, markId: number, note: string) =>
+  marksCall<Mark>(`${owner}/marks/${markId}`, { method: 'PATCH', body: JSON.stringify({ note }) });
+export const deleteMark = (owner: string, markId: number) => marksCall<{ success: boolean }>(`${owner}/marks/${markId}`, { method: 'DELETE' });

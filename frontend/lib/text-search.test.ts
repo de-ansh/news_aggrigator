@@ -21,3 +21,11 @@ test('a PDF highlight is stored as page and character range, and read back', () 
   assert.deepEqual(parsePdfMark('7'), { page: 7, start: null, end: null }); // a page bookmark
   assert.equal(parsePdfMark('nonsense'), null);
 });
+
+test('an article highlight is stored as "start-end", and read back', async () => {
+  const { spanPosition, parseSpan } = await import('./text-search.ts');
+  assert.equal(spanPosition(10, 42), '10-42');
+  assert.deepEqual(parseSpan('10-42'), { start: 10, end: 42 });
+  assert.equal(parseSpan('42-10'), null);
+  assert.equal(parseSpan('12:40-95'), null);
+});
