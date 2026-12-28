@@ -15,6 +15,7 @@ import { getStats, fetchAllFeeds } from './services/feed-service.js';
 import { installOwnerAuth } from './owner-auth.js';
 import { mediumRoutes } from './services/medium-routes.js';
 import { speechAudioRoutes } from './services/speech-audio.js';
+import { semanticRoutes, localEmbedding } from './services/semantic-search.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -90,6 +91,7 @@ fastify.delete<{ Params: { id: string } }>('/api/sources/:id', { preHandler: req
 
 await fastify.register(mediumRoutes, { db: prisma });
 await fastify.register(speechAudioRoutes, {});
+await fastify.register(semanticRoutes, { db: prisma, embed: localEmbedding(process.env) });
 
 // Articles
 fastify.get<{
