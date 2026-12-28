@@ -166,3 +166,10 @@ test('edit a book: its title and author, for its owner only', async () => {
   assert.equal((await edit(A, {})).statusCode, 400);
   assert.equal((await edit(B, { title: 'Mine now' })).statusCode, 404);
 });
+
+test('accepts MOBI and CBZ books, converted on the reader device', async () => {
+  const mobi = { driveFileId: 'file-mmmmmmmmmm', title: 'Dune.mobi', mimeType: 'application/x-mobipocket-ebook' };
+  const cbz = { driveFileId: 'file-cccccccccc', title: 'Saga #1.cbz', mimeType: 'application/vnd.comicbook+zip' };
+  assert.equal((await add(A, [mobi, cbz])).statusCode, 200);
+  assert.deepEqual((await list(A)).map((b: { mimeType: string }) => b.mimeType).sort(), [cbz.mimeType, mobi.mimeType]);
+});

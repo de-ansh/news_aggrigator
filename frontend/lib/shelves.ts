@@ -1,3 +1,4 @@
+import { type Format, formatOf } from './book-formats.ts';
 type Shelvable = { progress: { finished: boolean; updatedAt: string } | null };
 
 /** Splits a library into the Library page's shelves. "Continue reading" is the 3 most recently read unfinished books. */
@@ -25,12 +26,12 @@ export function searchBooks<T extends { title: string; author?: string }>(books:
 }
 
 export type SortBy = 'read' | 'added' | 'title';
-export type Kind = 'all' | 'pdf' | 'epub';
+export type Kind = 'all' | Format;
 type Arrangeable = { title: string; mimeType: string; addedAt: string; progress: { updatedAt: string } | null };
 
 /** The Library's sort and format filter. "Recently read" falls back to when a book was added, for unread books. */
 export function arrange<T extends Arrangeable>(books: T[], sort: SortBy, kind: Kind): T[] {
-  const wanted = books.filter((b) => kind === 'all' || (kind === 'pdf') === (b.mimeType === 'application/pdf'));
+  const wanted = books.filter((b) => kind === 'all' || formatOf(b.mimeType) === kind);
   const touched = (b: T) => Date.parse(b.progress?.updatedAt ?? b.addedAt);
   const compare: Record<SortBy, (x: T, y: T) => number> = {
     read: (x, y) => touched(y) - touched(x),

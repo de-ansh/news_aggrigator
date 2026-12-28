@@ -68,3 +68,12 @@ test('searchBooks also finds books by author', () => {
   assert.deepEqual(searchBooks(books, 'martin').map((b) => b.title), ['Designing Data-Intensive Applications', 'Refactoring']);
   assert.deepEqual(searchBooks(books, 'fowler refactoring').map((b) => b.title), ['Refactoring']);
 });
+
+test('arrange: the format filter knows MOBI and CBZ', () => {
+  const at = '2026-12-01T00:00:00Z';
+  const lib = ['application/pdf', 'application/epub+zip', 'application/x-mobipocket-ebook', 'application/vnd.comicbook+zip'].map((mimeType, id) => ({ id, title: `b${id}`, mimeType, addedAt: at, progress: null }));
+  assert.deepEqual(arrange(lib, 'title', 'mobi').map((b) => b.id), [2]);
+  assert.deepEqual(arrange(lib, 'title', 'cbz').map((b) => b.id), [3]);
+  assert.deepEqual(arrange(lib, 'title', 'epub').map((b) => b.id), [1]);
+  assert.deepEqual(arrange(lib, 'title', 'pdf').map((b) => b.id), [0]);
+});

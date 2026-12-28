@@ -1,5 +1,6 @@
 'use client';
 
+import { formatOf, readsAsEpub, withoutExtension } from '@/lib/book-formats';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
@@ -54,6 +55,18 @@ export default function BookPage() {
       .catch(() => setError('Could not load this book.'));
   }, [id]);
 
+  // MOBI and CBZ are converted to an EPUB here, then read like one. A book that can't be converted says why.
+  const openAsEpub = useCallback((mimeType: string, title: string, data: ArrayBuffer) => {
+    const format = formatOf(mimeType);
+    const convert =
+      format === 'mobi'
+        ? import('@/lib/convert/mobi').then((m) => m.mobiToEpub(data, withoutExtension(title)))
+        : format === 'cbz'
+          ? import('@/lib/convert/cbz').then((m) => m.cbzToEpub(data, withoutExtension(title)))
+          : Promise.resolve(data);
+    convert.then(setEpubData).catch((e) => setError(e instanceof Error ? e.message : 'Could not open this book.'));
+  }, []);
+
   const fileId = book?.driveFileId;
   useEffect(() => {
     if (!fileId) return;
@@ -61,7 +74,7 @@ export default function BookPage() {
       .catch(() => null)
       .then((data) => {
         setStored(data);
-        if (data && book?.mimeType === 'application/epub+zip') setEpubData(data);
+        if (data && book && readsAsEpub(book.mimeType)) openAsEpub(book.mimeType, book.title, data);
       });
   }, [fileId, book?.mimeType]);
 
@@ -104,13 +117,13 @@ export default function BookPage() {
   // starting position). A 401 means the token went stale: drop it, get one fresh token, and retry once.
   const hasToken = token !== null;
   useEffect(() => {
-    if (!book || !hasToken || !tokenRef.current || book.mimeType !== 'application/epub+zip') return;
+    if (!book || !hasToken || !tokenRef.current || !readsAsEpub(book.mimeType)) return;
     let cancelled = false;
     downloadBook(book.driveFileId, tokenRef.current)
       .then((res) => res.arrayBuffer())
       .then((buf) => {
         saveOfflineBook(book.driveFileId, buf).catch(() => {}); // next time it opens from this device
-        if (!cancelled) setEpubData(buf);
+        if (!cancelled) openAsEpub(book.mimeType, book.title, buf);
       })
       .catch((e) => {
         if (cancelled) return;
@@ -231,6 +244,7 @@ export default function BookPage() {
         onAuthError={onAuthError}
       />
     );
+  else if (stored && readsAsEpub(book.mimeType) && !epubData) body = <p className={styles.message}>Opening…</p>;
   else if (stored && epubData) body = <EpubReader key={readerKey} bookId={id} title={book.title} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
   else if (missing)
     body = (
@@ -268,7 +282,7 @@ export default function BookPage() {
         <Link href="/library" className={styles.back}>
           ← Library
         </Link>
-        <h1>{book?.title.replace(/\.(pdf|epub)$/i, '') ?? ''}</h1>
+        <h1>{book ? withoutExtension(book.title) : ''}</h1>
         {book && !missing && (
           <button className={styles.finish} onClick={markFinished} disabled={finished}>
             {finished ? 'Finished ✓' : finishFailed ? 'Not saved — try again' : 'Mark as finished'}

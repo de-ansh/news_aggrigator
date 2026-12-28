@@ -1,6 +1,7 @@
 'use client';
 
-import { findEpubCover, type RangeReader } from './epubCover';
+import { formatOf } from './book-formats.ts';
+import { findComicCover, findEpubCover, type RangeReader } from './epubCover';
 import { driveFileUrl } from './google';
 import { limit } from './limit';
 import { openDrivePdf } from './pdf';
@@ -53,9 +54,9 @@ function driveRanges(fileId: string, token: string): RangeReader {
   };
 }
 
-/** The cover image an EPUB names, scaled down. Throws if it has none. */
-async function drawEpubCover(fileId: string, token: string, canvas: HTMLCanvasElement): Promise<void> {
-  const cover = await findEpubCover(driveRanges(fileId, token));
+/** The cover image an EPUB names (or a comic's first page), scaled down. Throws if it has none. */
+async function drawEpubCover(fileId: string, token: string, canvas: HTMLCanvasElement, comic = false): Promise<void> {
+  const cover = await (comic ? findComicCover : findEpubCover)(driveRanges(fileId, token));
   if (!cover) throw new Error('no cover image');
   const image = await createImageBitmap(new Blob([cover.bytes as BlobPart], { type: cover.mime }));
   canvas.width = WIDTH;
@@ -74,7 +75,11 @@ export function bookCover(fileId: string, mimeType: string, token: string): Prom
   return queue(async () => {
     try {
       const canvas = document.createElement('canvas');
-      await (mimeType === 'application/pdf' ? drawPdfCover : drawEpubCover)(fileId, token, canvas);
+      const format = formatOf(mimeType);
+      // shortcut: a MOBI keeps its title card; its cover is a picture record, found by reading the MOBI header ranges.
+      if (format === 'mobi') throw new Error('no MOBI covers yet');
+      if (format === 'pdf') await drawPdfCover(fileId, token, canvas);
+      else await drawEpubCover(fileId, token, canvas, format === 'cbz');
       const url = canvas.toDataURL('image/jpeg', 0.75);
       try {
         localStorage.setItem(key(fileId), url);
