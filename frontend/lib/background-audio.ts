@@ -9,10 +9,10 @@ export class SpeechBatcher {
   private ended = false;
   private readonly iterator:AsyncIterator<SpeechChunk>;
   constructor(iterator:AsyncIterator<SpeechChunk>) {this.iterator=iterator;}
-  async next(): Promise<SpeechChunk[]> {
+  async next(maxText=BACKGROUND_MAX_TEXT,maxParts=BACKGROUND_MAX_PARTS): Promise<SpeechChunk[]> {
     const out:SpeechChunk[]=[];
-    let remaining=BACKGROUND_MAX_TEXT;
-    while(remaining>0 && out.length<BACKGROUND_MAX_PARTS) {
+    let remaining=maxText;
+    while(remaining>0 && out.length<maxParts) {
       if (!this.pending) {
         if(this.ended) break;
         const n=await this.iterator.next();

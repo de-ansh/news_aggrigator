@@ -70,6 +70,12 @@ export async function retryMedium(): Promise<{ queued: number }> {
   return res.json();
 }
 
+export async function neuralVoiceAvailable():Promise<boolean>{
+  const res=await fetch(`${API_BASE}/api/reading/audio/voices`,{cache:'no-store'});
+  if(!res.ok)return false;
+  return (await res.json()).neural===true;
+}
+
 export async function prepareBackgroundAudio(parts: string[], signal: AbortSignal,voice:string): Promise<{blob:Blob;offsets:number[]}> {
   const res=await fetch(`${API_BASE}/api/reading/audio`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({parts,authorized:true,voice}),signal});
   if(!res.ok) {

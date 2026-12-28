@@ -2,7 +2,7 @@ import {test,after} from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import {installOwnerAuth} from '../owner-auth.js';
-import {makeWave,pcmFromWave,renderAudio,speechAudioRoutes,SPEECH_VOICES} from './speech-audio.js';
+import {makeWave,pcmFromWave,renderAudio,speechAudioRoutes,SPEECH_VOICES,NEURAL_VOICE} from './speech-audio.js';
 
 test('rebuild streaming WAV lengths, combine exact PCM and timestamps',async()=>{
   const samples=Buffer.alloc(22_050*2);
@@ -62,4 +62,21 @@ test('real installed eSpeak produces non-silent WAV for every supported voice', 
     assert.ok(r.offsets[1]>0);
     assert.ok(pcmFromWave(r.wave).some(n=>n!==0));
   }
+});
+
+test('neural voice is unavailable by default and requires explicit opt-in',async()=>{
+  if(process.env.READER_NEURAL_TTS==='1')return;
+  await assert.rejects(renderAudio(['A fictional sentence.'],undefined,NEURAL_VOICE),/not enabled/);
+  const r=await app.inject({method:'GET',url:'/api/reading/audio/voices',headers});
+  assert.equal(r.statusCode,200);assert.equal(r.json().neural,false);assert.equal(r.headers['cache-control'],'no-store');
+  assert.equal((await app.inject({method:'GET',url:'/api/reading/audio/voices',headers:{'x-forwarded-email':'stranger@example.test'}})).statusCode,403);
+});
+test('real optional neural voice returns timed, non-silent audio; no fallback for invalid size',{skip:process.env.READER_NEURAL_SMOKE!=='1'},async()=>{
+  const real=Fastify();installOwnerAuth(real,'owner@example.test');
+  try{await real.register(speechAudioRoutes);
+    const r=await real.inject({method:'POST',url,headers,payload:{authorized:true,voice:NEURAL_VOICE,parts:['A fictional reader opens a book.','Then the reader makes a note.']}});
+    assert.equal(r.statusCode,200,r.body);assert.ok(r.rawPayload.length>44100);assert.ok(JSON.parse(String(r.headers['x-reader-speech-offsets']))[1]>0);assert.ok(pcmFromWave(r.rawPayload).some(n=>n!==0));
+  }finally{await real.close();}
+  await assert.rejects(renderAudio(['x'.repeat(501)],undefined,NEURAL_VOICE),/shorter/);
+  await assert.rejects(renderAudio(Array(9).fill('text'),undefined,NEURAL_VOICE),/shorter/);
 });
