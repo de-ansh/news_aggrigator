@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { clearCovers } from '@/lib/covers';
 import { clearDriveToken } from '@/lib/google';
+import { clearListenQueue } from '@/lib/listen-queue';
 import { clearPending } from '@/lib/pending-progress';
 import { useMe } from '@/lib/useMe';
 import styles from './Sidebar.module.css';
@@ -149,6 +150,8 @@ export default function Sidebar({
           {/* Quick Links */}
           <nav className={styles.quickLinks}>
             <h3>Pages</h3>
+            <Link href="/reading" className={styles.quickLink}>My reading</Link>
+            <Link href="/listen" className={styles.quickLink}>Listening queue</Link>
             <Link href="/library" className={styles.quickLink}>
               Library
             </Link>
@@ -156,7 +159,7 @@ export default function Sidebar({
               By Source
             </Link>
             <Link href="/stats" className={styles.quickLink}>
-              Your reading
+              Reading stats
             </Link>
             {me?.isAdmin && (
               <Link href="/sources" className={styles.quickLink}>
@@ -173,7 +176,7 @@ export default function Sidebar({
           </p>
           {me && me.email !== 'local' && (
             <p className={styles.hint}>
-              {me.email} • <a href="/oauth2/sign_out" onClick={() => (clearDriveToken(), clearCovers(), clearPending(localStorage))}>Sign out</a>
+              {me.email} • <a href="/oauth2/sign_out" onClick={() => (clearDriveToken(), clearCovers(), clearPending(localStorage), clearListenQueue())}>Sign out</a>
             </p>
           )}
         </div>

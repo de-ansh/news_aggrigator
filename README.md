@@ -138,3 +138,11 @@ uses the private Clean Reader backend's Debian eSpeak NG executable; selected te
 sent to another provider. The browser plays a standard WAV media track with OS media controls where supported; lock-screen metadata does not reveal the article or book title. Sections are bounded
 to 12,000 characters/48 parts and prepared one at a time. Very long books require another section when a track ends; background
 continuation and screen wake lock are subject to the browser/OS, and force-closing the PWA can stop playback.
+
+
+### My reading and listening queue
+My reading brings the current books and local article positions, saved articles and book shelf into one accessible page.
+The article queue is device-local, only stores IDs and short titles/source labels, is cleared on sign-out, and can be reordered.
+Queue playback uses the private background-audio option and automatically prepares another bounded section at its end.
+An unavailable article is explicitly announced; feed previews are labeled as such, not represented as full articles.
+If the operating system blocks automatic playback, tap Play on the prepared section; this does not promise uninterrupted playback after force-closing the PWA.
