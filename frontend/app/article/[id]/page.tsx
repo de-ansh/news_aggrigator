@@ -4,7 +4,7 @@ import { keepOffline, dropOffline } from '@/lib/saved-articles';
 import { useState, useEffect, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Article, fetchArticle, markArticleRead, toggleArticleStar, formatDate } from '@/lib/api';
-import { FONTS, LINE_HEIGHT, LIST_KEY, PALETTE, Positions, WIDTH_PX, minutesLeft, neighbours, rememberPosition } from '@/lib/reading';
+import { ALIGN_CSS, FONTS, LINE_HEIGHT, LIST_KEY, PALETTE, Positions, WIDTH_PX, minutesLeft, neighbours, rememberPosition } from '@/lib/reading';
 import { debounce } from '@/lib/debounce';
 import { ReadingSettings, useReadingSettings } from '@/components/ReadingSettings';
 import { useMarks } from '@/lib/useMarks';
@@ -337,7 +337,7 @@ export default function ArticlePage() {
         <article
           ref={contentRef}
           className={styles.content}
-          style={{ fontFamily: FONTS[settings.font], fontSize: `${1.125 * (settings.size / 100)}rem`, lineHeight: LINE_HEIGHT[settings.spacing] }}
+          style={{ fontFamily: FONTS[settings.font], fontSize: `${1.125 * (settings.size / 100)}rem`, lineHeight: LINE_HEIGHT[settings.spacing], ...ALIGN_CSS[settings.align] }}
         />
 
         <nav className={styles.after} aria-label="More to read">

@@ -89,6 +89,7 @@ export function ReadingSettings({ settings, change, showWidth = true }: { settin
           </div>
           <Choice label="Font" value={settings.font} options={[['serif', 'Serif'], ['sans', 'Sans']]} onChange={(font) => change({ font })} />
           <Choice label="Spacing" value={settings.spacing} options={[['tight', 'Tight'], ['normal', 'Normal'], ['loose', 'Loose']]} onChange={(spacing) => change({ spacing })} />
+          <Choice label="Alignment" value={settings.align} options={[['left', 'Left'], ['justify', 'Justified']]} onChange={(align) => change({ align })} />
           {showWidth && <Choice label="Width" value={settings.width} options={[['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']]} onChange={(width) => change({ width })} />}
           <Choice label="Theme" value={settings.theme} options={[['auto', 'Auto'], ['light', 'Light'], ['sepia', 'Sepia'], ['dark', 'Dark']]} onChange={(theme) => change({ theme })} />
         </div>
