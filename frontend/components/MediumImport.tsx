@@ -38,7 +38,7 @@ export default function MediumImport() {
         : result.status === 'found' ? 'The article advertises an author-provided Friend Link. Open it to check access.'
         : result.status === 'indexed' ? 'A matching Friend Link was found in the public search index. Access has not been verified.'
         : result.status === 'candidates' ? 'Found possible public copies. Check the author and availability before saving.'
-        : result.searchStatus === 'rate_limited' ? 'The automatic search service has reached its free request limit. Try again later; a free copy may still exist.'
+        : result.searchStatus === 'rate_limited' ? 'Automatic search is temporarily rate-limited. Try again later; a free copy may still exist.'
         : result.searchStatus === 'unavailable' ? 'Automatic web search is temporarily unavailable. A free copy may still exist.'
         : 'Automatic public search completed, but no matching free link was found.');
     } catch (e) { setMessage(e instanceof Error ? e.message : 'Free-version lookup failed'); }
@@ -70,7 +70,7 @@ export default function MediumImport() {
             <textarea id="medium-text" value={text} onChange={e => setText(e.target.value)} maxLength={500000} rows={8} required />
           </>}
           <button type="button" className={styles.retry} disabled={busy || !url.trim()} onClick={findFree}>Find free version</button>
-          <p>Searches the publisher and public web index (Tavily) using the article title and ID only.</p>
+          <p>Searches the publisher and configured public search indexes using only the public article title and ID.</p>
           {free && <div className={styles.links}>
             {free.friendLink && <a href={free.friendLink} target="_blank" rel="noopener noreferrer">Open {free.status === 'indexed' ? 'matching indexed Friend Link' : 'publisher access link'} ↗</a>}
             {free.candidates?.filter(c => c.url !== free.friendLink).map(c => <a key={c.url} href={c.url} target="_blank" rel="noopener noreferrer">{c.title} · {c.source} ({c.kind === 'indexed_friend' ? 'indexed Friend Link' : 'possible public copy'}) ↗</a>)}

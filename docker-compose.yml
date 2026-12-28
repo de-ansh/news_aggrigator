@@ -11,7 +11,9 @@ services:
       EXTRACT_CRON: ${EXTRACT_CRON:-*/5 * * * *}
       # Empty = no login (local dev). Set in production, where oauth2-proxy passes the signed-in email.
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
-      # Optional free search API key; empty uses documented, rate-limited keyless search.
+      # Optional public search keys (backend only). Auto tries Exa when configured, then Tavily.
+      PUBLIC_SEARCH_PROVIDER: ${PUBLIC_SEARCH_PROVIDER:-auto}
+      EXA_API_KEY: ${EXA_API_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}
     volumes:
       # SQLite database lives on the host; the directory must be writable by uid 1000 (the container's node user).
