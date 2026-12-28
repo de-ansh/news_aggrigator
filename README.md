@@ -1,6 +1,6 @@
 # Clean Reader
 
-A distraction-free reader for two things: articles from RSS feeds, shown as clean text, and your own PDF and EPUB books, kept in your Google Drive. No ads, no trackers, no recommendations.
+A distraction-free reader for two things: articles from RSS feeds, shown as clean text, and your own PDF, EPUB, MOBI and CBZ books, kept in your Google Drive. No ads, no trackers, no recommendations.
 
 Live at https://news.signalworklabs.dev (Google sign-in).
 
@@ -13,7 +13,8 @@ Live at https://news.signalworklabs.dev (Google sign-in).
 - Sources are managed by the admin (`ADMIN_EMAIL`); everyone else reads them.
 
 **Books**
-- Pick PDFs and EPUBs from your Google Drive (Google Picker, `drive.file` access only). The books stay in your Drive; the server keeps only the shelf, your progress, bookmarks, highlights and notes, so they follow you across devices.
+- Pick PDFs, EPUBs, MOBIs and CBZ comics from your Google Drive (Google Picker, `drive.file` access only). The books stay in your Drive; the server keeps only the shelf, your progress, bookmarks, highlights and notes, so they follow you across devices.
+- MOBI (the older Kindle format, inside most `.mobi` files) and CBZ comics are converted to EPUB in your browser when you open them. DRM-protected Kindle books and KF8/AZW3 files can't be opened.
 - PDF: swipe or tap to turn, pinch to zoom, one or two pages, dark pages, select and copy text, highlights.
 - EPUB: the same reading settings as articles, minutes left in the chapter, highlights and notes.
 - Both: contents (beside the book on wide screens), a position slider, search inside the book, offline copies, and a Library with Continue reading, sort and filter.

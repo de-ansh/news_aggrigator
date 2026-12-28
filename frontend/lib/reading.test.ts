@@ -6,7 +6,7 @@ test('settings: saved values are kept, bad ones fall back, old EPUB size and the
   assert.deepEqual(parseSettings(null, {}), DEFAULTS);
   assert.deepEqual(
     parseSettings(JSON.stringify({ size: 120, font: 'sans', spacing: 'loose', width: 'wide', theme: 'sepia', align: 'justify' }), {}),
-    { size: 120, font: 'sans', spacing: 'loose', width: 'wide', theme: 'sepia', align: 'justify' },
+    { size: 120, font: 'sans', spacing: 'loose', width: 'wide', theme: 'sepia', align: 'justify', layout: 'pages' },
   );
   assert.equal(parseSettings(JSON.stringify({ align: 'centre' }), {}).align, 'left'); // unknown: the default
   assert.deepEqual(parseSettings(JSON.stringify({ size: 9999, font: 'comic', theme: 'pink' }), {}), DEFAULTS);
@@ -47,4 +47,10 @@ test('previous and next article come from the list the reader came from', () => 
   assert.deepEqual(neighbours([5, 9, 2], 9), { prev: 5, next: 2 });
   assert.deepEqual(neighbours([5, 9, 2], 5), { prev: null, next: 9 });
   assert.deepEqual(neighbours([5, 9, 2], 7), { prev: null, next: null });
+});
+
+test('parseSettings: page turns or scrolling, pages by default', () => {
+  assert.equal(parseSettings(null, {}).layout, 'pages');
+  assert.equal(parseSettings(JSON.stringify({ layout: 'scroll' }), {}).layout, 'scroll');
+  assert.equal(parseSettings(JSON.stringify({ layout: 'sideways' }), {}).layout, 'pages');
 });

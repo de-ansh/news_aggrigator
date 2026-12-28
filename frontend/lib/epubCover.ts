@@ -1,3 +1,4 @@
+import { comicPages, imageType } from './convert/pictures.ts';
 // Reads an EPUB's cover image without downloading the whole book. An EPUB is a zip file: its table of contents
 // (the central directory) sits at the end, so a few range requests find container.xml, then the package file (OPF)
 // that names the cover, then the cover image itself.
@@ -84,4 +85,14 @@ export async function findEpubCover(read: RangeReader): Promise<{ bytes: Uint8Ar
   const cover = coverHref(utf8.decode(await readEntry(read, opf)), opfPath);
   const image = cover && entries.get(cover.path);
   return image ? { bytes: await readEntry(read, image), mime: cover.mime } : null;
+}
+
+/** A comic's (CBZ's) cover: its first page picture, fetched alone. */
+export async function findComicCover(read: RangeReader): Promise<{ bytes: Uint8Array; mime: string } | null> {
+  const entries = await centralDirectory(read);
+  const first = entries && comicPages([...entries.keys()])[0];
+  if (!entries || !first) return null;
+  const bytes = await readEntry(read, entries.get(first)!);
+  const type = imageType(bytes);
+  return type ? { bytes, mime: type.mime } : null;
 }

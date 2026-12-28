@@ -1,5 +1,6 @@
 'use client';
 
+import { withoutExtension } from '@/lib/book-formats';
 import { useEffect, useRef, useState } from 'react';
 import type { Book, Collection } from '@/lib/api';
 import styles from './page.module.css';
@@ -59,7 +60,7 @@ export function BookCollections({
     <div className={styles.dialogBackdrop} onClick={onClose}>
       <div className={styles.dialog} role="dialog" aria-modal="true" aria-label={`Collections for ${book.title}`} onClick={(e) => e.stopPropagation()}>
         <h2>Collections</h2>
-        <p className={styles.dialogFor}>{book.title.replace(/\.(pdf|epub)$/i, '')}</p>
+        <p className={styles.dialogFor}>{withoutExtension(book.title)}</p>
         {collections.length > 0 && (
           <ul className={styles.collectionChecks}>
             {collections.map((c) => (

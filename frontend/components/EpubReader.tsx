@@ -113,6 +113,10 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
     if (el.localName === 'img' || el.localName === 'image') {
       const src = (el as HTMLImageElement).currentSrc || el.getAttribute('src') || el.getAttribute('href') || el.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
       if (!src) return;
+      // A tap near the edge still turns the page, even on a picture: on a comic page, every tap lands on one.
+      const frameLeft = (doc.defaultView?.frameElement as Element | null)?.getBoundingClientRect().left ?? 0;
+      const r = hostRef.current?.getBoundingClientRect();
+      if (r && tapSide((frameLeft + e.clientX - r.left) / r.width)) return;
       stop();
       setZoom({ src, alt: el.getAttribute('alt') ?? '' });
     }
@@ -130,7 +134,8 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
   const bookRef = useRef<EpubBook | null>(null);
   const [toc, setToc] = useState<ContentsEntry<string>[]>([]);
   const panel = useContentsPanel();
-  const { settings, theme, change } = useReadingSettings();
+  const { settings, theme, change, loaded } = useReadingSettings();
+  const scrolling = settings.layout === 'scroll';
   const [chapterLeft, setChapterLeft] = useState<number | null>(null);
   const [percent, setPercent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +152,7 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host) return;
+    if (!host || !loaded) return; // open in the saved layout, not the defaults first
     let book: EpubBook | null = null;
     let cancelled = false;
     let onKey: ((e: KeyboardEvent) => void) | null = null;
@@ -160,7 +165,12 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
       book.loaded.navigation
         .then((nav) => !cancelled && setToc(flattenContents(nav.toc, (n) => n.label, (n) => n.subitems, (n) => n.href)))
         .catch(() => {});
-      const rendition = book.renderTo(host, { width: '100%', height: '100%', flow: 'paginated', spread: 'auto' });
+      const rendition = book.renderTo(
+        host,
+        scrolling
+          ? { width: '100%', height: '100%', flow: 'scrolled', manager: 'continuous' } // chapters one after another, one long page
+          : { width: '100%', height: '100%', flow: 'paginated', spread: 'auto' },
+      );
       renditionRef.current = rendition;
       for (const t of ['light', 'sepia', 'dark'] as const) rendition.themes.register(t, bodyOf(t));
       applySettings(rendition, settingsRef.current.settings, settingsRef.current.theme); // from the first page
@@ -171,13 +181,24 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
         c.document.addEventListener('click', (e) => bookClick.current(e, c.document, href), true);
       });
       rendition.hooks.content.register((c: EpubContents) => alignIn(c.document, settingsRef.current.settings.align)); // each chapter as it loads
+      // Scrolling: epub.js scrolls to the saved spot while the chapter is still in its unstyled, shorter layout, then keeps
+      // that pixel offset as it grows, landing paragraphs early. While the book settles, go back to the spot on each change.
+      const opened = Date.now();
+      const SETTLE_MS = 3000;
+      const settling = () => scrolling && !navigated.current && Date.now() - opened < SETTLE_MS;
+      if (scrolling)
+        rendition.hooks.content.register((c: EpubContents) => {
+          const frame = c.window.frameElement;
+          if (!frame) return;
+          new ResizeObserver(() => settling() && startRef.current && rendition.display(startRef.current).catch(() => {})).observe(frame);
+        });
 
       // The book is drawn in an iframe, so taps and swipes on the text arrive as rendition events, not on the host div.
       let swipeX = 0;
       rendition.on('touchstart', (e: TouchEvent) => (swipeX = e.changedTouches[0].clientX));
       rendition.on('touchend', (e: TouchEvent) => {
         const dx = e.changedTouches[0].clientX - swipeX;
-        if (Math.abs(dx) > 50) turn(dx < 0 ? 'next' : 'prev');
+        if (!scrolling && Math.abs(dx) > 50) turn(dx < 0 ? 'next' : 'prev');
       });
       // Selecting text offers to highlight it.
       rendition.on('selected', (cfiRange: string, contents: EpubContents) => {
@@ -192,7 +213,7 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
         const frameLeft = (e.view?.frameElement as Element | null)?.getBoundingClientRect().left ?? 0;
         const r = host.getBoundingClientRect();
         const side = tapSide((frameLeft + e.clientX - r.left) / r.width);
-        if (side) turn(side);
+        if (side && !scrolling) turn(side); // scrolling: a tap is just a tap
       });
 
       let locationsReady = false;
@@ -228,15 +249,22 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
         await rendition.display(); // a saved position from an older edition of the file: start at the beginning
       }
       if (!cancelled) setReady(true);
+      if (scrolling) {
+        // Scrolling is moving through the book, as a page turn is. Not while it settles: epub.js filling in the
+        // chapters around the opening spot (and the re-anchoring above) mustn't save over another device's place.
+        host.querySelector('.epub-container')?.addEventListener('scroll', () => Date.now() - opened > SETTLE_MS && (navigated.current = true), { passive: true });
+      }
       // Re-lay the pages when the book area changes width (contents shown or hidden, window resized).
       let last = `${host.clientWidth}x${host.clientHeight}`;
       resizer = new ResizeObserver(() => {
         const size = `${host.clientWidth}x${host.clientHeight}`;
         if (size === last || !host.clientWidth) return;
         last = size;
+        const at = jumpingTo.current ?? (scrolling ? current : null); // before the resize moves it
         rendition.resize(host.clientWidth, host.clientHeight);
         // epubjs re-lays the pages at where it last was: a jump still on its way there would be undone.
-        if (jumpingTo.current) rendition.display(jumpingTo.current).catch(() => {});
+        // Scrolling keeps its pixel offset while the text rewraps, so it would drift: go back to the same words.
+        if (at) rendition.display(at).catch(() => {});
       });
       resizer.observe(host);
       // Percentages need generated locations; that can take a few seconds on a long book, so it runs after first display.
@@ -250,13 +278,16 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
       cancelled = true;
       if (onKey) window.removeEventListener('keyup', onKey);
       resizer?.disconnect();
+      // Switching pages/scroll rebuilds the view: open it again where the reader is now.
+      const at = (renditionRef.current?.location as { start?: { cfi?: string } } | undefined)?.start?.cfi;
+      if (at) startRef.current = at;
       book?.destroy();
       renditionRef.current = null;
       bookRef.current = null;
       drawn.current.clear();
       setReady(false);
     };
-  }, [data]);
+  }, [data, scrolling, loaded]);
 
   useEffect(() => {
     if (renditionRef.current) applySettings(renditionRef.current, settings, theme);
@@ -440,7 +471,7 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
               Contents
             </button>
           )}
-          <ReadingSettings settings={settings} change={change} />
+          <ReadingSettings settings={settings} change={change} showLayout />
           <button onClick={() => turn('prev')} aria-label="Previous page">
             ←
           </button>
@@ -473,7 +504,7 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
           onTouchStart={(e) => (touchX.current = e.touches[0].clientX)}
           onTouchEnd={(e) => {
             const dx = e.changedTouches[0].clientX - touchX.current;
-            if (Math.abs(dx) > 50) turn(dx < 0 ? 'next' : 'prev');
+            if (!scrolling && Math.abs(dx) > 50) turn(dx < 0 ? 'next' : 'prev');
           }}
         />
         {percent === null ? (

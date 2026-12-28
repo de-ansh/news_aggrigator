@@ -2,12 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Book, updateBook } from '@/lib/api';
+import { withoutExtension } from '@/lib/book-formats';
 import styles from './page.module.css';
 
 /** Edit details: the title and author the reader wants shown. The file in Google Drive keeps its own name. */
 export function EditDetails({ book, onSaved, onClose }: { book: Book; onSaved: () => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [title, setTitle] = useState(book.title.replace(/\.(pdf|epub)$/i, ''));
+  const [title, setTitle] = useState(withoutExtension(book.title));
   const [author, setAuthor] = useState(book.author);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);

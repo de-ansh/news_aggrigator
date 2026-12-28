@@ -1,5 +1,6 @@
 'use client';
 
+import { MIME, PICKER_MIME_TYPES, pickedFormat } from './book-formats.ts';
 import { isRateLimited } from './drive-errors';
 import { readStoredToken, tokenStillValid } from './token-cache';
 import { acceptReply, loginUrl, type LoginConfig } from './drive-login';
@@ -206,14 +207,17 @@ export function clearDriveToken(): void {
   localStorage.removeItem(STORE_KEY);
 }
 
-/** Opens Google Picker on the user's Drive, limited to PDF and EPUB, with multi-select. Resolves [] on cancel. */
-export async function pickBooks(token: string): Promise<PickedBook[]> {
+/**
+ * Opens Google Picker on the user's Drive with multi-select: PDF, EPUB, MOBI and CBZ. Resolves the books (with their
+ * format's type) and the names of picked files that aren't books this app reads; both empty on cancel.
+ */
+export async function pickBooks(token: string): Promise<{ books: PickedBook[]; refused: string[] }> {
   await loadScript('https://apis.google.com/js/api.js');
   await new Promise<void>((resolve) => window.gapi.load('picker', () => resolve()));
   const picker = window.google.picker;
   return new Promise((resolve) => {
     const view = new picker.DocsView(picker.ViewId.DOCS)
-      .setMimeTypes('application/pdf,application/epub+zip')
+      .setMimeTypes(PICKER_MIME_TYPES)
       .setIncludeFolders(true);
     new picker.PickerBuilder()
       .addView(view)
@@ -225,9 +229,16 @@ export async function pickBooks(token: string): Promise<PickedBook[]> {
       .setCallback((data: { action: string; docs?: { id: string; name: string; mimeType: string }[] }) => {
         if (data.action === picker.Action.PICKED) {
           // The server accepts titles up to 500 characters; a longer Drive file name must not fail the whole pick.
-          resolve((data.docs ?? []).map((d) => ({ driveFileId: d.id, title: d.name.slice(0, 500), mimeType: d.mimeType })));
+          const books: PickedBook[] = [];
+          const refused: string[] = [];
+          for (const d of data.docs ?? []) {
+            const format = pickedFormat(d.name, d.mimeType);
+            if (format) books.push({ driveFileId: d.id, title: d.name.slice(0, 500), mimeType: MIME[format] });
+            else refused.push(d.name);
+          }
+          resolve({ books, refused });
         } else if (data.action === picker.Action.CANCEL) {
-          resolve([]);
+          resolve({ books: [], refused: [] });
         }
       })
       .build()

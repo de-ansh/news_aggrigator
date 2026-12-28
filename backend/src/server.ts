@@ -5,6 +5,7 @@ import { prisma, disconnectPrisma } from './lib/prisma.js';
 import { startScheduler } from './scheduler.js';
 import { bookRoutes } from './books/routes.js';
 import { articleMarkRoutes } from './articles/marks.js';
+import { pastedTextRoutes } from './articles/pasted.js';
 import { statsRoutes } from './stats.js';
 import { lookUpRoutes } from './lookup.js';
 import { collectionRoutes } from './books/collections.js';
@@ -35,6 +36,7 @@ fastify.get('/api/me', async (request) => ({ email: request.userEmail, isAdmin: 
 // Books (each user's own, from their Google Drive)
 await fastify.register(bookRoutes, { db: prisma });
 await fastify.register(articleMarkRoutes, { db: prisma });
+await fastify.register(pastedTextRoutes, { db: prisma });
 await fastify.register(statsRoutes, { db: prisma });
 await fastify.register(lookUpRoutes, {});
 await fastify.register(collectionRoutes, { db: prisma });
