@@ -44,6 +44,17 @@ export async function importMedium(input: { url: string; title?: string; text?: 
   return res.json();
 }
 
+export type FreeVersion = { friendLink: string | null; searchUrl: string; status: string;
+  searchStatus: 'not_needed' | 'completed' | 'rate_limited' | 'unavailable';
+  candidates: {title: string; url: string; kind: 'indexed_friend' | 'title_match'; source: string}[] };
+export async function findMediumFreeVersion(url: string): Promise<FreeVersion> {
+  const res = await fetch(`${API_BASE}/api/articles/medium/free-version`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
+  });
+  if (!res.ok) { const body = await res.json().catch(() => ({})); throw new Error(body.error || 'Free-version lookup failed'); }
+  return res.json();
+}
+
 export async function retryMedium(): Promise<{ queued: number }> {
   const res = await fetch(`${API_BASE}/api/articles/medium/retry`, { method: 'POST' });
   if (!res.ok) throw new Error('Medium retry failed');

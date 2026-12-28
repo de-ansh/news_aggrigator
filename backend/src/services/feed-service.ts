@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
 import Parser from 'rss-parser';
 import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import sanitizeHtml from 'sanitize-html';
 import { prisma } from '../lib/prisma.js';
-import { isMediumHost, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
+import { isMediumHost, MEDIUM_PUBLICATION_HOSTS, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
 import type { PrismaClient } from '@prisma/client';
+import { canonicalCapturedUrl, renderCapturedArticle } from './captured-article.js';
 
 const parser = new Parser({
   timeout: 10000,
@@ -27,13 +29,14 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
     'p', 'br', 'hr', 'ul', 'ol', 'li',
     'blockquote', 'pre', 'code',
     'a', 'strong', 'em', 'b', 'i', 'u', 's',
-    'img', 'figure', 'figcaption',
-    'table', 'thead', 'tbody', 'tr', 'th', 'td',
+    'img', 'figure', 'figcaption', 'sup', 'sub', 'del', 'kbd', 'samp',
+    'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
     'div', 'span',
   ],
   allowedAttributes: {
     a: ['href', 'title', 'target', 'rel'],
     img: ['src', 'alt', 'title', 'width', 'height'],
+    th: ['colspan', 'rowspan'], td: ['colspan', 'rowspan'], ol: ['start'],
     '*': ['class'],
   },
   allowedSchemes: ['http', 'https', 'data'],
@@ -355,15 +358,20 @@ export function pastedContent(text: string, url: string): Omit<Extracted, 'autho
 export const PASTE_MIN_WORDS = MIN_WORDS;
 
 /** Manual saves are private to the single configured owner; no publisher tokens are stored. */
-export async function importMediumArticle(input: { url?: string; title?: string; text?: string }, db: PrismaClient = prisma, read = readMediumPage) {
+export async function importMediumArticle(input: { url?: string; title?: string; text?: string; html?: string; author?: string }, db: PrismaClient = prisma, read = readMediumPage) {
   const initial = mediumUrl(input.url ?? '');
   const guid = 'medium-manual:' + initial.id;
-  if (!input.text?.trim()) {
+  if (input.text?.trim() && input.html?.trim()) throw new MediumProblem('Choose text or formatted capture, not both.');
+  if (!input.text?.trim() && !input.html?.trim()) {
     const existing = await db.article.findUnique({ where: { guid }, select: { id: true } });
     if (existing) return existing;
   }
   let title: string, canonical: string, author: string | null, content: Omit<Extracted, 'author'>;
-  if (input.text?.trim()) {
+  if (input.html?.trim()) {
+    if (!input.title?.trim()) throw new MediumProblem('Captured article needs a title.');
+    title = input.title.trim(); canonical = initial.canonical; author = input.author?.trim().slice(0, 200) || null;
+    content = clean(renderCapturedArticle(input.html, canonical), canonical);
+  } else if (input.text?.trim()) {
     if (!input.title?.trim()) throw new MediumProblem('Enter a title for your pasted article.');
     if (input.text.length > 500_000) throw new MediumProblem('Pasted text is too long.');
     title = input.title.trim(); canonical = initial.canonical; author = null;
@@ -388,8 +396,30 @@ export async function importMediumArticle(input: { url?: string; title?: string;
   return { id: saved.id };
 }
 
+// User-initiated visible browser capture from an independently opened author copy.
+ // Never fetch the supplied URL; never convert a search snippet into an article.
+export async function importCapturedPublicArticle(input: {url: string; title: string; html: string; author?: string}, db: PrismaClient = prisma) {
+  const canonical = canonicalCapturedUrl(input.url);
+  if (isMediumHost(new URL(canonical).hostname)) return importMediumArticle(input, db);
+  const title = input.title.trim();
+  if (!title) throw new MediumProblem('Captured article needs a title.');
+  const content = clean(renderCapturedArticle(input.html, canonical), canonical);
+  if (content.wordCount < MIN_WORDS) throw new MediumProblem('Not enough article text to save.');
+  const guid = 'public-capture:' + createHash('sha256').update(canonical).digest('hex');
+  const author = input.author?.trim().slice(0,200) || null;
+  const saved = await db.$transaction(async tx => {
+    const source = await tx.source.upsert({where:{feedUrl:'manual:public-capture'},update:{},create:{type:'manual',feedUrl:'manual:public-capture',title:'Saved public articles'}});
+    if (source.type !== 'manual') throw new MediumProblem('Saved article source is not configured correctly.');
+    const article = await tx.article.upsert({where:{guid},create:{guid,sourceId:source.id,title,canonicalUrl:canonical,publishedAt:new Date(),status:'extracted'},update:{title,canonicalUrl:canonical,status:'extracted'}});
+    const data = {...content,author,fromFeed:false};
+    await tx.articleContent.upsert({where:{articleId:article.id},create:{articleId:article.id,...data},update:data});
+    return article;
+  });
+  return {id:saved.id};
+}
+
 export async function retryMediumArticles(db: PrismaClient = prisma) {
-  const candidates = await db.article.findMany({ where: { status: { in: ['fetch_failed', 'extract_failed'] }, canonicalUrl: { contains: 'medium.com' } }, select: { id: true, canonicalUrl: true }, orderBy: { publishedAt: 'desc' } });
+  const candidates = await db.article.findMany({ where: { status: { in: ['fetch_failed', 'extract_failed'] }, OR: ['medium.com', ...MEDIUM_PUBLICATION_HOSTS].map(host => ({ canonicalUrl: { contains: host } })) }, select: { id: true, canonicalUrl: true }, orderBy: { publishedAt: 'desc' } });
   const ids: number[] = [];
   for (const r of candidates) {
     try { mediumUrl(r.canonicalUrl); ids.push(r.id); } catch { /* not a supported Medium story */ }
