@@ -59,3 +59,15 @@ jobs:
       - run: pnpm --filter frontend typecheck
       - run: pnpm --filter frontend test
       - run: pnpm --filter frontend build
+
+  # The production VPS is ARM64. Verify the actual image and native speech engine,
+  # not merely the host package on the x86 test runner.
+  backend-image-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --file backend/Dockerfile --tag clean-reader-backend-ci .
+      - run: |
+          docker run --rm --network none --cpus 1 --memory 768m \
+            -e READER_TTS_SMOKE=1 --entrypoint node clean-reader-backend-ci \
+            --import tsx --test src/services/speech-audio.test.ts
