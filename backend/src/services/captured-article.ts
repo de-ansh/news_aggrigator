@@ -1,6 +1,20 @@
+import { isIP } from 'node:net';
 import { JSDOM } from 'jsdom';
 import sanitizeHtml from 'sanitize-html';
 import { MediumProblem } from './medium.js';
+
+function publicHttps(u: URL): boolean {
+  return u.protocol === 'https:' && !u.username && !u.password && !u.port && !isIP(u.hostname) && u.hostname.includes('.') && !u.hostname.endsWith('.') && !/\.(?:local|internal|localhost|test|home|lan)$/.test(u.hostname);
+}
+
+/** Token-free provenance for a user-authorized browser capture, never a fetch destination. */
+export function canonicalCapturedUrl(value: string): string {
+  let u: URL;
+  try { u = new URL(value); } catch { throw new MediumProblem('Enter a valid public article URL.'); }
+  if (value.length > 4096 || !publicHttps(u) || u.pathname === '/' || /freedium|paywall|unpaywall|bypass|mirror|archive\.(?:is|ph|today)/i.test(u.hostname)) throw new MediumProblem('Open the actual public author or publisher page, not a mirror or private URL.');
+  u.search = ''; u.hash = '';
+  return u.href;
+}
 
 /** Local rendering of user-supplied, authorized article HTML. No network, scripts or embedded frames. */
 export function renderCapturedArticle(html: string, baseUrl: string): string {
@@ -13,7 +27,7 @@ export function renderCapturedArticle(html: string, baseUrl: string): string {
       if (!value) return '';
       try {
         const u = new URL(value, baseUrl);
-        if (u.protocol !== 'https:' || u.username || u.password) return '';
+        if (!publicHttps(u)) return '';
         for (const k of [...u.searchParams.keys()]) {
           if (/^(?:sk|gi|source|token|access_token|key|signature|session|auth|utm_.*)$/i.test(k)) u.searchParams.delete(k);
         }

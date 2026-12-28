@@ -107,3 +107,31 @@ test('the import and finder accept a supported publication URL', async () => {
   const saved = await temp.db.article.findUniqueOrThrow({where:{id:imported.json().id}});
   assert.equal(saved.canonicalUrl,body.url);
 });
+
+test('authorized cross-post capture saves the full formatted copy with token-free source and never fetches the URL', async () => {
+  const before=fetched;
+  const payload={url:'https://author.example.com/full-article?private_token=secret#end',title:'Independent author article',author:'Fictional Author',authorized:true,
+    html:'<h2>Introduction</h2><p>'+words+'</p><pre><code>const x = 41 + 1;</code></pre><figure><img src="https://images.example.com/public.png"><figcaption>Diagram</figcaption></figure><p>END OF ARTICLE fixture.</p>'};
+  const request={method:'POST' as const,url:'/api/articles/capture',headers,payload};
+  for(const h of [{},{'x-forwarded-email':'other@example.test'}]){
+    const r=await app.inject({...request,headers:h});
+    assert.equal(r.statusCode,Object.keys(h).length?403:401);
+  }
+  assert.equal((await app.inject({...request,payload:{...payload,authorized:false}})).statusCode,400);
+  for(const bad of ['https://127.0.0.1/article','https://foo.local/article','https://freedium.example.com/article','https://user:pass@author.example.com/article','http://author.example.com/article']){
+    assert.equal((await app.inject({...request,payload:{...payload,url:bad}})).statusCode,422);
+  }
+  const r=await app.inject(request);
+  assert.equal(r.statusCode,200,r.body);
+  assert.equal((await app.inject({...request,payload:{...payload,url:'https://author.example.com/full-article?other=ignored'}})).json().id,r.json().id);
+  const saved=await temp.db.article.findUniqueOrThrow({where:{id:r.json().id},include:{content:true,source:true}});
+  assert.equal(saved.canonicalUrl,'https://author.example.com/full-article');
+  assert.equal(saved.source.title,'Saved public articles');
+  assert.equal(saved.content?.author,'Fictional Author');
+  assert.equal(saved.content?.fromFeed,false);
+  assert.match(saved.content?.cleanHtml??'',/const x = 41 \+ 1/);
+  assert.match(saved.content?.cleanHtml??'',/public.png/);
+  assert.match(saved.content?.plainText??'',/END OF ARTICLE fixture/);
+  assert.doesNotMatch(JSON.stringify(saved),/private_token|secret/);
+  assert.equal(fetched,before);
+});

@@ -4,11 +4,16 @@ export function captureVisibleArticle() {
   const source = new URL(location.href);
   const id = source.pathname.match(/(?:-|\/)([a-f0-9]{12})\/?$/i)?.[1]?.toLowerCase();
   const host = source.hostname;
-  if (source.protocol !== 'https:' || source.username || source.password || !id ||
-      !(host === 'medium.com' || host.endsWith('.medium.com') || host === 'levelup.gitconnected.com')) {
-    return { error: 'Open a supported Medium or Level Up Coding article first.' };
+  const medium = host === 'medium.com' || host.endsWith('.medium.com') || host === 'levelup.gitconnected.com';
+  const publicHttps = u => u.protocol === 'https:' && !u.username && !u.password && !u.port &&
+    u.hostname.includes('.') && !u.hostname.endsWith('.') && !/^[\d.]+$/.test(u.hostname) && !u.hostname.includes(':') &&
+    !/\.(?:local|internal|localhost|test|home|lan)$/.test(u.hostname);
+  if (!publicHttps(source) || source.pathname === '/' || (medium && !id) ||
+      /freedium|paywall|unpaywall|bypass|mirror|archive\.(?:is|ph|today)/i.test(host)) {
+    return { error: 'Open the actual author or publisher article, not a mirror or private URL.' };
   }
-  const canonical = 'https://medium.com/p/' + id;
+  source.search = ''; source.hash = '';
+  const canonical = medium ? 'https://medium.com/p/' + id : source.href;
   const visible = el => {
     if (el.hidden || el.getAttribute('aria-hidden') === 'true') return false;
     const s = getComputedStyle(el);
@@ -19,7 +24,7 @@ export function captureVisibleArticle() {
     if (!value) return '';
     try {
       const u = new URL(value, location.href);
-      if (u.protocol !== 'https:' || u.username || u.password) return '';
+      if (!publicHttps(u)) return '';
       for (const k of [...u.searchParams.keys()]) {
         if (/^(?:sk|gi|source|token|access_token|key|signature|session|auth|utm_.*)$/i.test(k)) u.searchParams.delete(k);
       }
@@ -27,10 +32,16 @@ export function captureVisibleArticle() {
     } catch { return ''; }
   };
   const roots = [...document.querySelectorAll('article')].filter(visible);
+  // Independent technical blogs and documentation often use a single semantic main
+  // instead of an article element. Never expand the Medium capture to whole-page fallback.
+  if (!medium && roots.length === 0) {
+    const mains = [...document.querySelectorAll('main,[role="main"]')].filter(el => visible(el) && el.querySelector('h1') && el.querySelectorAll('p').length >= 3);
+    if (mains.length === 1) roots.push(mains[0]);
+  }
   const article = roots.sort((a,b) => b.innerText.length - a.innerText.length)[0];
   if (!article) return { error: 'The article has not loaded, or the page is a sign-in/security challenge.' };
   let friendLink = null;
-  for (const a of article.querySelectorAll('a[href]')) {
+  for (const a of medium ? article.querySelectorAll('a[href]') : []) {
     if (!visible(a) || !/friend link|read.{0,50}free|non.member.{0,60}read|free .{0,20}(?:version|article)/i.test(a.parentElement?.innerText ?? '')) continue;
     try {
       const u = new URL(a.href), otherId = u.pathname.match(/(?:-|\/)([a-f0-9]{12})\/?$/i)?.[1]?.toLowerCase();

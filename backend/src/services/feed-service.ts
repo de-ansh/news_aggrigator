@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import Parser from 'rss-parser';
 import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
@@ -5,7 +6,7 @@ import sanitizeHtml from 'sanitize-html';
 import { prisma } from '../lib/prisma.js';
 import { isMediumHost, MEDIUM_PUBLICATION_HOSTS, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
 import type { PrismaClient } from '@prisma/client';
-import { renderCapturedArticle } from './captured-article.js';
+import { canonicalCapturedUrl, renderCapturedArticle } from './captured-article.js';
 
 const parser = new Parser({
   timeout: 10000,
@@ -393,6 +394,28 @@ export async function importMediumArticle(input: { url?: string; title?: string;
     return article;
   });
   return { id: saved.id };
+}
+
+// User-initiated visible browser capture from an independently opened author copy.
+ // Never fetch the supplied URL; never convert a search snippet into an article.
+export async function importCapturedPublicArticle(input: {url: string; title: string; html: string; author?: string}, db: PrismaClient = prisma) {
+  const canonical = canonicalCapturedUrl(input.url);
+  if (isMediumHost(new URL(canonical).hostname)) return importMediumArticle(input, db);
+  const title = input.title.trim();
+  if (!title) throw new MediumProblem('Captured article needs a title.');
+  const content = clean(renderCapturedArticle(input.html, canonical), canonical);
+  if (content.wordCount < MIN_WORDS) throw new MediumProblem('Not enough article text to save.');
+  const guid = 'public-capture:' + createHash('sha256').update(canonical).digest('hex');
+  const author = input.author?.trim().slice(0,200) || null;
+  const saved = await db.$transaction(async tx => {
+    const source = await tx.source.upsert({where:{feedUrl:'manual:public-capture'},update:{},create:{type:'manual',feedUrl:'manual:public-capture',title:'Saved public articles'}});
+    if (source.type !== 'manual') throw new MediumProblem('Saved article source is not configured correctly.');
+    const article = await tx.article.upsert({where:{guid},create:{guid,sourceId:source.id,title,canonicalUrl:canonical,publishedAt:new Date(),status:'extracted'},update:{title,canonicalUrl:canonical,status:'extracted'}});
+    const data = {...content,author,fromFeed:false};
+    await tx.articleContent.upsert({where:{articleId:article.id},create:{articleId:article.id,...data},update:data});
+    return article;
+  });
+  return {id:saved.id};
 }
 
 export async function retryMediumArticles(db: PrismaClient = prisma) {

@@ -113,8 +113,10 @@ Tavily's [documented keyless mode](https://docs.tavily.com/documentation/keyless
 more reliable access, set a free `TAVILY_API_KEY` in the backend environment (or private Compose .env), never in
 frontend variables or Git. No paid upgrade is required. A search limit or provider failure is shown separately from no match.
 
+Save found version & read uses the selected same-story Friend Link. If normal publisher access still fails, the app does not save a preview. For a public cross-post, open and verify it first.
+
 The optional local Chrome extension in [tools/medium-clipper](tools/medium-clipper/README.md) reads the visible
-article in the current tab on your explicit action and sends the formatted capture only to your local
+article in the current tab (including a confirmed author cross-post) on your explicit action and sends the formatted capture only to your local
 Clean Reader. It preserves paragraphs, headings, lists, code, secure images, captions, tables and links.
 Embedded frames become links, scripts and hidden nodes are excluded, and the server sanitizes the result again.
 It is designed for content you can already read and are allowed to save; it does not provide access to locked stories.

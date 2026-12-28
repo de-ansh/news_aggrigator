@@ -15,16 +15,19 @@ export default function MediumImport() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [free, setFree] = useState<FreeVersion | null>(null);
-  async function submit(event: FormEvent) {
-    event.preventDefault();
+  async function saveArticle(selectedUrl: string, usePaste: boolean) {
     setBusy(true); setMessage('');
     try {
-      const result = await importMedium({ url, ...(paste ? { title, text } : {}) });
+      const result = await importMedium({ url: selectedUrl, ...(usePaste ? { title, text } : {}) });
       setUrl(''); setTitle(''); setText(''); setOpen(false);
       router.push('/article/' + result.id);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Import failed');
+      setMessage((e instanceof Error ? e.message : 'Import failed') + (free?.friendLink && !usePaste ? ' Open the matching link in your browser and capture the readable article if access is available.' : ''));
     } finally { setBusy(false); }
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    await saveArticle(!paste && free?.friendLink ? free.friendLink : url, paste);
   }
   async function findFree() {
     setBusy(true); setMessage(''); setFree(null);
@@ -71,9 +74,10 @@ export default function MediumImport() {
           {free && <div className={styles.links}>
             {free.friendLink && <a href={free.friendLink} target="_blank" rel="noopener noreferrer">Open {free.status === 'indexed' ? 'matching indexed Friend Link' : 'publisher access link'} ↗</a>}
             {free.candidates?.filter(c => c.url !== free.friendLink).map(c => <a key={c.url} href={c.url} target="_blank" rel="noopener noreferrer">{c.title} · {c.source} ({c.kind === 'indexed_friend' ? 'indexed Friend Link' : 'possible public copy'}) ↗</a>)}
+            {free.candidates?.some(c => c.kind === 'title_match') && <p>Open a matching copy and confirm it's the author's full article before capturing it with the local clipper. A matching search result is not a saved article.</p>}
             <a href={free.searchUrl} target="_blank" rel="noopener noreferrer">Search manually ↗</a>
           </div>}
-          <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Working…' : 'Save & read'}</button>
+          <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Working…' : !paste && free?.friendLink ? 'Save found version & read' : 'Save & read'}</button>
         </form>
         <button type="button" className={styles.retry} disabled={busy} onClick={retry}>Retry failed Medium articles</button>
         {message && <p role="status" className={styles.status}>{message}</p>}

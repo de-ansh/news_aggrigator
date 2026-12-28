@@ -28,7 +28,7 @@ save.addEventListener('click', async () => {
   save.disabled = true; status.textContent = 'Saving to your local reader…';
   try {
     const {url,title,html,author} = capture;
-    const r = await fetch(base+'/api/articles/medium/import',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,title,html,author})});
+    const r = await fetch(base+'/api/articles/capture',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,title,html,author,authorized:true})});
     const data = await r.json().catch(()=>({}));
     if (!r.ok || !Number.isSafeInteger(data.id) || data.id<=0) throw Error(data.error || 'Local reader rejected the capture.');
     status.textContent = 'Saved. Opening the reader…';
