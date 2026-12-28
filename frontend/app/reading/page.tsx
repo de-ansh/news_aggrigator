@@ -44,7 +44,7 @@ export default function ReadingPage(){
     <div className={styles.progress} aria-hidden><div style={{width:`${Math.min(100,Math.max(0,x.fraction*100))}%`}}/></div></div></div>;
   return <main className={styles.page}>
     <nav className={styles.nav}><Link href="/">← Articles</Link><Link href="/library">Book library</Link><Link href="/listen">Listening queue {items.length?(`(${items.length})`):''}</Link></nav>
-    <h1 className={styles.title}>My reading</h1><p className={styles.subtitle}>Pick up where you left off. Your books, saved articles and listening list, together.</p>
+    <h1 className={styles.title}>My reading</h1><p><Link href="/semantic">Find by meaning →</Link></p><p className={styles.subtitle}>Pick up where you left off. Your books, saved articles and listening list, together.</p>
     {loading?<p>Loading…</p>:<>
       {partial&&<p className={styles.empty} role="status">Some items could not be loaded. Showing the available library.</p>}
       <section className={styles.section}><div className={styles.sectionHeading}><h2>Continue reading</h2></div>

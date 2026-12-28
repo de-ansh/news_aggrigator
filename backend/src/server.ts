@@ -18,6 +18,7 @@ import { mediumRoutes } from './services/medium-routes.js';
 import { vaultRoutes } from './vault.js';
 import { speechAudioRoutes } from './services/speech-audio.js';
 import { newsletterRoutes } from './services/newsletter-routes.js';
+import { semanticRoutes, localEmbedding } from './services/semantic-search.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -96,6 +97,7 @@ fastify.delete<{ Params: { id: string } }>('/api/sources/:id', { preHandler: req
 await fastify.register(mediumRoutes, { db: prisma });
 await fastify.register(newsletterRoutes, { db: prisma });
 await fastify.register(speechAudioRoutes, {});
+await fastify.register(semanticRoutes, { db: prisma, embed: localEmbedding(process.env) });
 
 // Articles
 fastify.get<{
