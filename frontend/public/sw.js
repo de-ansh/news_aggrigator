@@ -3,7 +3,8 @@
 const PAGES = 'reader-pages-v1';
 const STATIC = 'reader-static-v1';
 const BOOKS = 'reader-books-v1'; // written by lib/offline-books.ts
-const KEEP = [PAGES, STATIC, BOOKS];
+const SAVED = 'reader-saved-v1'; // saved articles, written by lib/saved-articles.ts; never trimmed
+const KEEP = [PAGES, STATIC, BOOKS, SAVED];
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -59,6 +60,10 @@ self.addEventListener('fetch', (event) => {
         return res;
       })
       // ignoreVary: Next.js varies pages on router headers, which differ between visits
-      .catch(async () => (await caches.match(req, { cacheName: PAGES, ignoreVary: true })) || Response.error()),
+      .catch(async () =>
+        (await caches.match(req, { cacheName: PAGES, ignoreVary: true })) ||
+        (await caches.match(req, { cacheName: SAVED, ignoreVary: true })) ||
+        Response.error(),
+      ),
   );
 });
