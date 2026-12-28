@@ -104,14 +104,23 @@ trusted, personal browser profile. Local development without `ADMIN_EMAIL` remai
 ### Find an authorized free version & save formatted browser content
 
 **Find free version** checks the normal publisher page for a visibly advertised, same-story author Friend Link.
-If the publisher blocks the request or no explicit link is found, it automatically queries the public Tavily search
-index when you press Find free version. Only the public title derived from the URL and story ID are sent; no access
+If the publisher blocks the request or no explicit link is found, it queries the configured public search indexes
+when you press Find free version. Only the public title derived from the URL and story ID are sent; no access
 token, private library data, or raw article text is transmitted. The result shows exact-story indexed Friend Links
 and closely matching possible public copies, clearly labeled as unverified. The app does not fetch arbitrary
 result URLs or import search snippets as articles. No keys are guessed, no mirror or unauthorized publisher API is used.
-Tavily's [documented keyless mode](https://docs.tavily.com/documentation/keyless) is free but rate-limited. For
-more reliable access, set a free `TAVILY_API_KEY` in the backend environment (or private Compose .env), never in
-frontend variables or Git. No paid upgrade is required. A search limit or provider failure is shown separately from no match.
+By default (`PUBLIC_SEARCH_PROVIDER=auto`), the backend tries [Exa's Search API](https://exa.ai/docs/reference/search)
+if `EXA_API_KEY` is configured, then Tavily if the first index has no exact-story Friend Link or is unavailable.
+Without a Tavily key it uses Tavily's [documented keyless mode](https://docs.tavily.com/documentation/keyless),
+which is free but rate-limited. For more reliable coverage, configure `TAVILY_API_KEY` and/or `EXA_API_KEY`
+in the backend environment (private Compose .env), never in frontend variables or Git. Configure free-tier
+usage limits at the provider before enabling a key; the app does not purchase credits or retry billing challenges.
+Set `PUBLIC_SEARCH_PROVIDER=tavily` or `exa` to use only one index, or `off` to disable external search while
+keeping the publisher and manual lookup. Unknown modes fail closed.
+Search requests are capped at six per minute per provider and two concurrent requests per backend, with
+a provider cooldown after failures (at least five minutes after rate limits, honoring Retry-After).
+Ordinary public metadata is cached in memory for at most 15 minutes (empty results for two minutes);
+access-bearing Friend Links are not cached or saved. A search limit or provider failure is distinguished from no match.
 
 Save found version & read uses the selected same-story Friend Link. If normal publisher access still fails, the app does not save a preview. For a public cross-post, open and verify it first.
 

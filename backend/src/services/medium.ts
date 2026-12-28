@@ -192,7 +192,7 @@ export function matchPublicResults(input: string, hits: PublicHit[]): FreeCandid
   const add = (url: string, hit: PublicHit, kind: FreeCandidate['kind'], source: string) => {
     if (!seen.has(url)) { seen.add(url); output.push({url, title: hit.title, kind, source}); }
   };
-  for (const hit of hits.slice(0, 8)) {
+  for (const hit of hits.slice(0, 16)) {
     let u: URL;
     try { u = new URL(hit.url); } catch { continue; }
     if (u.protocol !== 'https:' || u.username || u.password || u.port || isIP(u.hostname) || !u.hostname.includes('.') || u.hostname.endsWith('.') || /\.(?:local|internal|localhost|test|home|lan)$/.test(u.hostname)) continue;
@@ -252,7 +252,8 @@ export async function findMediumFreeVersion(
   // One explicit lookup, using public slug/title and story ID only. No cookies, access
   // token, user identity, article text, account data or arbitrary URL is sent.
   let result: PublicSearchResult;
-  try { result = await search((publicTitle ? '"' + publicTitle + '" ' : '') + initial.id + ' author friend link free version'); }
+  try { result = await search((publicTitle ? '"' + publicTitle + '" ' : '') + initial.id + ' author friend link free version',
+    hits => matchPublicResults(input, hits).some(c => c.kind === 'indexed_friend')); }
   catch { result = {status:'unavailable',hits:[]}; }
   const candidates = matchPublicResults(input, result.hits);
   const indexed = candidates.find(c => c.kind === 'indexed_friend');

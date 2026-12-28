@@ -25,6 +25,7 @@ export const mediumRoutes: FastifyPluginAsync<{ db: PrismaClient; read?: typeof 
   app.post<{ Body: { url: string } }>('/api/articles/medium/free-version', {
     schema: { body: { type: 'object', required: ['url'], additionalProperties: false, properties: { url: { type: 'string', maxLength: 4096 } } } },
   }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     try { return await (opts.findFree ?? findMediumFreeVersion)(request.body.url); }
     catch (err) { if (err instanceof MediumProblem) return reply.code(422).send({ error: err.message }); throw err; }
   });
