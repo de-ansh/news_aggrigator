@@ -278,13 +278,15 @@ export type NewMark = Pick<Mark, 'kind' | 'position' | 'excerpt'> & { note?: str
 async function marksCall<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}/api/${path}`, {
     ...init,
+    cache: 'no-store',
     headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
   });
   if (!res.ok) throw new Error(`Marks request failed: ${res.status}`);
   return res.json();
 }
 
-export const fetchMarks = (owner: string) => marksCall<Mark[]>(`${owner}/marks`);
+// A unique live URL cannot accidentally replay an older service-worker response after a mutation.
+export const fetchMarks = (owner: string, live = false) => marksCall<Mark[]>(`${owner}/marks${live ? `?reader-live=${crypto.randomUUID()}` : ''}`);
 export const addMark = (owner: string, mark: NewMark) => marksCall<Mark>(`${owner}/marks`, { method: 'POST', body: JSON.stringify(mark) });
 export const updateMark = (owner: string, markId: number, change: { note?: string; color?: string }) =>
   marksCall<Mark>(`${owner}/marks/${markId}`, { method: 'PATCH', body: JSON.stringify(change) });
