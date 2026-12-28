@@ -7,8 +7,10 @@ export type Settings = {
   theme: 'auto' | 'light' | 'sepia' | 'dark';
   /** justify also hyphenates: justified lines without it leave wide gaps between words. */
   align: 'left' | 'justify';
+  /** EPUBs: turn pages, or scroll through the book as one long page. */
+  layout: 'pages' | 'scroll';
 };
-export const DEFAULTS: Settings = { size: 100, font: 'serif', spacing: 'normal', width: 'normal', theme: 'auto', align: 'left' };
+export const DEFAULTS: Settings = { size: 100, font: 'serif', spacing: 'normal', width: 'normal', theme: 'auto', align: 'left', layout: 'pages' };
 export const SIZE_MIN = 80;
 export const SIZE_MAX = 160;
 
@@ -28,6 +30,7 @@ export function parseSettings(raw: string | null, legacy: { size?: string | null
     width: pick(v.width, ['narrow', 'normal', 'wide'] as const, DEFAULTS.width),
     theme: pick(v.theme, ['auto', 'light', 'sepia', 'dark'] as const, DEFAULTS.theme),
     align: pick(v.align, ['left', 'justify'] as const, DEFAULTS.align),
+    layout: pick(v.layout, ['pages', 'scroll'] as const, DEFAULTS.layout),
   };
 }
 
