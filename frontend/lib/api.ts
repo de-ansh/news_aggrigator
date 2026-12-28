@@ -44,7 +44,10 @@ export async function importMedium(input: { url: string; title?: string; text?: 
   return res.json();
 }
 
-export async function findMediumFreeVersion(url: string): Promise<{ friendLink: string | null; searchUrl: string; status: string }> {
+export type FreeVersion = { friendLink: string | null; searchUrl: string; status: string;
+  searchStatus: 'not_needed' | 'completed' | 'rate_limited' | 'unavailable';
+  candidates: {title: string; url: string; kind: 'indexed_friend' | 'title_match'; source: string}[] };
+export async function findMediumFreeVersion(url: string): Promise<FreeVersion> {
   const res = await fetch(`${API_BASE}/api/articles/medium/free-version`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }),
   });

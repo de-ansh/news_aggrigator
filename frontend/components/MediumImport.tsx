@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { importMedium, retryMedium, findMediumFreeVersion } from '@/lib/api';
+import { importMedium, retryMedium, findMediumFreeVersion, type FreeVersion } from '@/lib/api';
 import styles from './MediumImport.module.css';
 
 export default function MediumImport() {
@@ -14,7 +14,7 @@ export default function MediumImport() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [free, setFree] = useState<{friendLink: string | null; searchUrl: string; status: string} | null>(null);
+  const [free, setFree] = useState<FreeVersion | null>(null);
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true); setMessage('');
@@ -31,13 +31,13 @@ export default function MediumImport() {
     try {
       const result = await findMediumFreeVersion(url);
       setFree(result);
-      setMessage(result.status === 'unavailable'
-        ? 'The publisher did not provide a readable preview, so Clean Reader could not check for a free link. A free copy may still exist. Search the web or paste an author-shared Friend Link.'
-        : result.status === 'provided'
-          ? 'You entered a Friend Link. Open it in your browser to check access.'
-          : result.friendLink
-            ? 'The article advertises an author-provided Friend Link. Open it in your browser to check access.'
-            : 'No author-provided free link was advertised in the preview. Search for a public author copy.');
+      setMessage(result.status === 'provided' ? 'You entered a Friend Link. Open it to check access.'
+        : result.status === 'found' ? 'The article advertises an author-provided Friend Link. Open it to check access.'
+        : result.status === 'indexed' ? 'A matching Friend Link was found in the public search index. Access has not been verified.'
+        : result.status === 'candidates' ? 'Found possible public copies. Check the author and availability before saving.'
+        : result.searchStatus === 'rate_limited' ? 'The automatic search service has reached its free request limit. Try again later; a free copy may still exist.'
+        : result.searchStatus === 'unavailable' ? 'Automatic web search is temporarily unavailable. A free copy may still exist.'
+        : 'Automatic public search completed, but no matching free link was found.');
     } catch (e) { setMessage(e instanceof Error ? e.message : 'Free-version lookup failed'); }
     finally { setBusy(false); }
   }
@@ -67,9 +67,11 @@ export default function MediumImport() {
             <textarea id="medium-text" value={text} onChange={e => setText(e.target.value)} maxLength={500000} rows={8} required />
           </>}
           <button type="button" className={styles.retry} disabled={busy || !url.trim()} onClick={findFree}>Find free version</button>
+          <p>Searches the publisher and public web index (Tavily) using the article title and ID only.</p>
           {free && <div className={styles.links}>
-            {free.friendLink && <a href={free.friendLink} target="_blank" rel="noopener noreferrer">Open publisher-provided access link ↗</a>}
-            <a href={free.searchUrl} target="_blank" rel="noopener noreferrer">Search for a public author copy ↗</a>
+            {free.friendLink && <a href={free.friendLink} target="_blank" rel="noopener noreferrer">Open {free.status === 'indexed' ? 'matching indexed Friend Link' : 'publisher access link'} ↗</a>}
+            {free.candidates?.filter(c => c.url !== free.friendLink).map(c => <a key={c.url} href={c.url} target="_blank" rel="noopener noreferrer">{c.title} · {c.source} ({c.kind === 'indexed_friend' ? 'indexed Friend Link' : 'possible public copy'}) ↗</a>)}
+            <a href={free.searchUrl} target="_blank" rel="noopener noreferrer">Search manually ↗</a>
           </div>}
           <button type="submit" className={styles.primary} disabled={busy}>{busy ? 'Working…' : 'Save & read'}</button>
         </form>

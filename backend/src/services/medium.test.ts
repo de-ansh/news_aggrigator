@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mediumUrl, isPublicIPv4, parseMediumPage, readMediumPage, findAdvertisedFriendLink, freeVersionSearch, findMediumFreeVersion } from './medium.js';
+import { mediumUrl, isPublicIPv4, parseMediumPage, readMediumPage, findAdvertisedFriendLink, freeVersionSearch, findMediumFreeVersion, matchPublicResults } from './medium.js';
 
 const URL = 'https://medium.com/@example/a-story-012345abc678';
 const PUBLICATION_URL = 'https://levelup.gitconnected.com/ai-agent-system-design-how-to-build-an-agent-as-a-distributed-system-ec6463cc4ac0';
@@ -69,9 +69,12 @@ test('only visibly advertised same-story Friend Links are returned, not guesses,
   assert.doesNotMatch(freeVersionSearch(url+'?sk=private-key'),/private-key|sk=/);
 });
 
-test('a blocked publisher returns a user-initiated search without guessing or fetching another source', async () => {
+test('a blocked publisher runs public search and returns a manual fallback if no match', async () => {
   let calls = 0;
-  const result = await findMediumFreeVersion(URL, async () => {calls++; throw new Error('403');});
+  let searched = 0;
+  const result = await findMediumFreeVersion(URL, async () => {calls++; throw new Error('403');}, async () => {searched++; return {status:'completed',hits:[]};});
+  assert.equal(searched,1);
+  assert.equal(result.searchStatus,'completed');
   assert.equal(result.status,'unavailable');
   assert.equal(result.friendLink,null);
   assert.equal(calls,1);
@@ -97,4 +100,51 @@ test('Level Up Coding URLs and same-story publisher redirects are supported with
   let calls = 0;
   await assert.rejects(readMediumPage(PUBLICATION_URL, async () => {calls++; return {redirect:'https://levelup.gitconnected.com.evil.test/p/ec6463cc4ac0'};}));
   assert.equal(calls, 1);
+});
+
+test('automatically discovers an indexed same-story Friend Link and exact-title possible copy from public results', async () => {
+  let searched = 0;
+  const title = 'AI Agent System Design: How to Build an Agent as a Distributed System';
+  const r = await findMediumFreeVersion(PUBLICATION_URL + '?source=private-tracking#private-anchor',
+    async () => {throw new Error('403');}, async q => {
+      searched++;
+      assert.match(q,/ai agent system design.*ec6463cc4ac0/);
+      assert.doesNotMatch(q,/private|https:|source=|sk=/);
+      return {status:'completed',hits:[
+        {title,url:PUBLICATION_URL,snippet:'Non Members can read here for free: [Friend Link](https://medium.com/@author/ec6463cc4ac0?sk=public-example)'},
+        {title,url:'https://author.example.com/article?tracking=secret',snippet:'Public cross-post candidate'},
+        {title,url:'https://freedium.example.com/story',snippet:'Mirror'},
+        {title,url:'https://127.0.0.1/article',snippet:'Internal'},
+        {title,url:'https://medium.com/p/111111111111?sk=bad',snippet:'Unrelated'},
+        {title:'Something else',url:'https://author.example.com/other',snippet:'Different title'},
+      ]};
+    });
+  assert.equal(searched,1);
+  assert.equal(r.status,'indexed');
+  assert.equal(r.friendLink,'https://medium.com/@author/ec6463cc4ac0?sk=public-example');
+  assert.equal(r.candidates.length,2);
+  assert.equal(r.candidates[1].url,'https://author.example.com/article');
+  assert.equal(r.candidates[1].kind,'title_match');
+  assert.doesNotMatch(JSON.stringify(r),/private|tracking|freedium|127.0.0.1|sk=bad/);
+});
+
+test('never guesses a Friend Link or trusts excerpts from unknown sources as author evidence', async () => {
+  const title = 'AI Agent System Design: How to Build an Agent as a Distributed System';
+  const r = matchPublicResults(PUBLICATION_URL, [
+    {title,url:PUBLICATION_URL,snippet:'Non Members can read here for free (no URL)'},
+    {title,url:PUBLICATION_URL,snippet:'Read for free https://medium.com/p/111111111111?sk=wrong'},
+    {title,url:PUBLICATION_URL,snippet:'Read for free https://evil.example.com/p/ec6463cc4ac0?sk=bad'},
+    {title,url:'https://third-party.example.com/author-post',snippet:'Read for free https://medium.com/p/ec6463cc4ac0?sk=untrusted'},
+  ]);
+  assert.equal(r.length,1);
+  assert.equal(r[0].kind,'title_match');
+  assert.doesNotMatch(JSON.stringify(r),/sk=/);
+});
+
+test('provided Friend Links do not leave the browser flow or invoke a search; rate limit is distinct from no match', async () => {
+  const direct = await findMediumFreeVersion(PUBLICATION_URL+'?sk=private', async () => {assert.fail('publisher fetched');}, async () => {assert.fail('search called');});
+  assert.equal(direct.status,'provided'); assert.equal(direct.searchStatus,'not_needed');
+  assert.doesNotMatch(direct.searchUrl,/private/);
+  const r = await findMediumFreeVersion(PUBLICATION_URL, async () => {throw new Error('blocked');}, async () => ({status:'rate_limited',hits:[]}));
+  assert.equal(r.searchStatus,'rate_limited'); assert.equal(r.friendLink,null);
 });

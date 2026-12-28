@@ -89,8 +89,7 @@ The resolver requests the normal publisher page without cookies or a third-party
 code blocks and images, and saves a token-free original URL. An author-issued Friend Link is sent only to Medium;
 the access query is not stored. Medium may still require sign-in, or mark a story as restricted even with a Friend Link.
 In that case, open the original in your browser and use the optional plain-text import only for text you already have
-permission to read. No hidden page state or paywall bypass is used. Custom-domain publications are not supported by this
-first Medium-specific URL importer. Feed-provided previews remain explicitly labeled as the feed copy.
+permission to read. No hidden page state or paywall bypass is used. Level Up Coding is an explicitly supported custom-domain publication. Other custom domains must be independently added to the allowlist. Feed-provided previews remain explicitly labeled as the feed copy.
 
 **Retry failed Medium articles** requeues at most 100 known failed Medium-hosted stories with the existing scheduler.
 It does not change unrelated failures or rerun the entire archive.
@@ -104,9 +103,14 @@ trusted, personal browser profile. Local development without `ADMIN_EMAIL` remai
 ### Find an authorized free version & save formatted browser content
 
 **Find free version** checks the normal publisher page for a visibly advertised, same-story author Friend Link.
-If the publisher blocks the request or no explicit link is found, it offers a search for the author's public
-copy; search results are not verified free versions and the search starts only when you open the link.
-No keys are guessed, and no proxy, unauthorized API or third-party mirror is used.
+If the publisher blocks the request or no explicit link is found, it automatically queries the public Tavily search
+index when you press Find free version. Only the public title derived from the URL and story ID are sent; no access
+token, private library data, or raw article text is transmitted. The result shows exact-story indexed Friend Links
+and closely matching possible public copies, clearly labeled as unverified. The app does not fetch arbitrary
+result URLs or import search snippets as articles. No keys are guessed, no mirror or unauthorized publisher API is used.
+Tavily's [documented keyless mode](https://docs.tavily.com/documentation/keyless) is free but rate-limited. For
+more reliable access, set a free `TAVILY_API_KEY` in the backend environment (or private Compose .env), never in
+frontend variables or Git. No paid upgrade is required. A search limit or provider failure is shown separately from no match.
 
 The optional local Chrome extension in [tools/medium-clipper](tools/medium-clipper/README.md) reads the visible
 article in the current tab on your explicit action and sends the formatted capture only to your local
