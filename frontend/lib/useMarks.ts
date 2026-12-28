@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Mark, NewMark, addMark, deleteMark, fetchMarks, updateMarkNote } from './api';
+import { Mark, NewMark, addMark, deleteMark, fetchMarks, updateMark } from './api';
 
 /** A book's or an article's marks (owner "books/<id>" or "articles/<id>"), kept on the server so they follow the reader. */
 export function useMarks(owner: string) {
@@ -33,10 +33,10 @@ export function useMarks(owner: string) {
     [owner, fail],
   );
 
-  const setNote = useCallback(
-    async (id: number, note: string) => {
+  const change = useCallback(
+    async (id: number, edit: { note?: string; color?: string }) => {
       try {
-        const updated = await updateMarkNote(owner, id, note);
+        const updated = await updateMark(owner, id, edit);
         setMarks((ms) => ms.map((m) => (m.id === id ? updated : m)));
         return true;
       } catch {
@@ -59,5 +59,8 @@ export function useMarks(owner: string) {
     [owner, fail],
   );
 
-  return { marks, add, setNote, remove, problem };
+  const setNote = useCallback((id: number, note: string) => change(id, { note }), [change]);
+  const setColor = useCallback((id: number, color: string) => change(id, { color }), [change]);
+
+  return { marks, add, setNote, setColor, remove, problem };
 }

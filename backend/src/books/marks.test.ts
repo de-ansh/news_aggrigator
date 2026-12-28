@@ -98,3 +98,15 @@ test('rejects bad input', async () => {
   const extra = await call(A, 'POST', `/api/books/${id}/marks`, { ...highlight, extra: 1 });
   assert.equal(extra.json().extra, undefined);
 });
+
+test('a highlight has a colour: yellow unless chosen, changeable, and only one of the four', async () => {
+  const id = await bookOf(A);
+  const plain = (await call(A, 'POST', `/api/books/${id}/marks`, highlight)).json();
+  assert.equal(plain.color, 'yellow');
+  const green = (await call(A, 'POST', `/api/books/${id}/marks`, { ...highlight, color: 'green' })).json();
+  assert.equal(green.color, 'green');
+  const recoloured = await call(A, 'PATCH', `/api/books/${id}/marks/${green.id}`, { color: 'pink' });
+  assert.deepEqual([recoloured.json().color, recoloured.json().note], ['pink', 'Quote this']); // the note stays
+  assert.equal((await call(A, 'POST', `/api/books/${id}/marks`, { ...highlight, color: 'red' })).statusCode, 400);
+  assert.equal((await call(A, 'PATCH', `/api/books/${id}/marks/${green.id}`, {})).statusCode, 400);
+});

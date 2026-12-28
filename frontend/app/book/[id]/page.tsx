@@ -225,13 +225,13 @@ export default function BookPage() {
   else if (stored === undefined) body = <p className={styles.message}>Opening…</p>;
   else if (stored && book.mimeType === 'application/pdf')
     body = (
-      <PdfReader key={readerKey} bookId={id} fileId={book.driveFileId} token={null} data={stored} startPosition={startPosition}
+      <PdfReader key={readerKey} bookId={id} title={book.title} fileId={book.driveFileId} token={null} data={stored} startPosition={startPosition}
         onLocation={onLocation}
         onMissing={onMissing}
         onAuthError={onAuthError}
       />
     );
-  else if (stored && epubData) body = <EpubReader key={readerKey} bookId={id} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
+  else if (stored && epubData) body = <EpubReader key={readerKey} bookId={id} title={book.title} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
   else if (missing)
     body = (
       <div className={styles.message}>
@@ -253,14 +253,14 @@ export default function BookPage() {
   else if (!token) body = <p className={styles.message}>Connecting to Google Drive…</p>;
   else if (book.mimeType === 'application/pdf')
     body = (
-      <PdfReader key={readerKey} bookId={id} fileId={book.driveFileId} token={token} data={null} startPosition={startPosition}
+      <PdfReader key={readerKey} bookId={id} title={book.title} fileId={book.driveFileId} token={token} data={null} startPosition={startPosition}
         onLocation={onLocation}
         onMissing={onMissing}
         onAuthError={onAuthError}
       />
     );
   else if (!epubData) body = <p className={styles.message}>Downloading…</p>;
-  else body = <EpubReader key={readerKey} bookId={id} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
+  else body = <EpubReader key={readerKey} bookId={id} title={book.title} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
 
   return (
     <div className={styles.container}>

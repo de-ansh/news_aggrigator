@@ -12,6 +12,8 @@ import { offsetsIn, parseSpan, rangeIn, spanPosition } from '@/lib/text-search';
 import { Marks } from '@/components/Marks';
 import readerStyles from '@/components/Reader.module.css';
 import { LookUp } from '@/components/LookUp';
+import { HighlightButtons } from '@/components/HighlightButtons';
+import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
@@ -43,7 +45,7 @@ export default function ArticlePage() {
   const [resumed, setResumed] = useState(false);
   const [next, setNext] = useState<{ prev: number | null; next: number | null }>({ prev: null, next: null });
   const [nextTitle, setNextTitle] = useState<string | null>(null);
-  const { marks, add, setNote, remove, problem } = useMarks(`articles/${id}`);
+  const { marks, add, setNote, setColor, remove, problem } = useMarks(`articles/${id}`);
   const [picked, setPicked] = useState<{ start: number; end: number; text: string } | null>(null);
 
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
@@ -193,18 +195,21 @@ export default function ArticlePage() {
   useEffect(() => {
     const root = contentRef.current;
     if (!root || !article || typeof CSS === 'undefined' || !('highlights' in CSS)) return;
-    const ranges = marks.flatMap((m) => {
-      const span = parseSpan(m.position);
-      const r = span && rangeIn(root, span.start, span.end);
-      return r ? [r] : [];
-    });
-    CSS.highlights.set('reader-mark', new Highlight(...ranges));
-    return () => void CSS.highlights.delete('reader-mark');
+    // One highlight set per colour (::highlight(reader-mark-<colour>) in globals.css).
+    for (const c of Object.keys(COLOURS) as Colour[]) {
+      const ranges = marks.flatMap((m) => {
+        const span = colourOf(m) === c ? parseSpan(m.position) : null;
+        const r = span && rangeIn(root, span.start, span.end);
+        return r ? [r] : [];
+      });
+      CSS.highlights.set(`reader-mark-${c}`, new Highlight(...ranges));
+    }
+    return () => (Object.keys(COLOURS) as Colour[]).forEach((c) => CSS.highlights.delete(`reader-mark-${c}`));
   }, [marks, article]);
 
-  const highlightPicked = async (withNote: boolean) => {
+  const highlightPicked = async (color: Colour, withNote: boolean) => {
     if (!picked) return;
-    const created = await add({ kind: 'highlight', position: spanPosition(picked.start, picked.end), excerpt: picked.text });
+    const created = await add({ kind: 'highlight', position: spanPosition(picked.start, picked.end), excerpt: picked.text, color });
     document.getSelection()?.removeAllRanges();
     setPicked(null);
     if (created && withNote) setShowMarks({ editId: created.id });
@@ -357,8 +362,7 @@ export default function ArticlePage() {
 
       {picked && (
         <div className={readerStyles.selectionBar} role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>
-          <button onClick={() => highlightPicked(false)}>Highlight</button>
-          <button onClick={() => highlightPicked(true)}>Highlight + note</button>
+          <HighlightButtons onHighlight={highlightPicked} />
           {canLookUp(picked.text) && (
             <button
               onClick={() => {
@@ -384,7 +388,16 @@ export default function ArticlePage() {
       {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
       {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
       {showMarks && (
-        <Marks marks={marks} editId={showMarks.editId} onGo={(m) => goToMark(m.position)} onSetNote={setNote} onRemove={remove} onClose={() => setShowMarks(null)} />
+        <Marks
+          marks={marks}
+          editId={showMarks.editId}
+          onGo={(m) => goToMark(m.position)}
+          onSetNote={setNote}
+          onSetColor={setColor}
+          onRemove={remove}
+          onClose={() => setShowMarks(null)}
+          title={article.title}
+        />
       )}
       {problem && (
         <div className={readerStyles.toast} role="status">

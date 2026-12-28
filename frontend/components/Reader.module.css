@@ -605,3 +605,25 @@
   color: var(--text-muted);
   white-space: nowrap;
 }
+
+/* Highlight colours (components/HighlightButtons.tsx). */
+.colourDot {
+  width: 1.5rem;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 0, 0, 0.15);
+  cursor: pointer;
+  flex: none;
+}
+
+.colourDot[aria-checked='true'] {
+  border-color: var(--text);
+}
+
+.colourDots {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+}
