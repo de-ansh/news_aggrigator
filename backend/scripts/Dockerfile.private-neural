@@ -1,0 +1,20 @@
+# Optional ARM64 production runtime: signed Wolfi base, hashed wheels, no package installer at runtime.
+FROM cgr.dev/chainguard/wolfi-base@sha256:25de3aff4a3a36db9cf0e52d596d07240e7b50a2ea62c33b2f85af00ef34ef48 AS runtime-base
+RUN apk add --no-cache \
+    python-3.13=3.13.18_git20261228-r0 sqlite-libs=3.55.0-r0 \
+    libgcc=16.2.0-r5 libgomp=16.2.0-r5 libstdc++=16.2.0-r5 \
+    ncurses=6.6.20261226-r0 ncurses-terminfo-base=6.6.20261226-r0
+FROM runtime-base AS builder
+RUN apk add --no-cache py3.13-pip=26.3.1-r0
+COPY backend/scripts/neural-arm64-requirements.txt /tmp/requirements.txt
+RUN python3.13 -m venv --without-pip /opt/venv \
+    && python3.13 -m pip --python /opt/venv install --no-cache-dir --only-binary=:all: --require-hashes -r /tmp/requirements.txt \
+    && python3.13 -m pip --python /opt/venv check
+FROM runtime-base
+COPY --from=builder /opt/venv /opt/venv
+COPY backend/scripts/piper-synthesize.py backend/scripts/private-neural-server.py /app/
+RUN /opt/venv/bin/python -c 'import importlib.util as i; assert i.find_spec("pip") is None and i.find_spec("setuptools") is None; import piper_tts, onnxruntime, numpy' \
+    && apk info -v | sort
+WORKDIR /app
+USER 65532:65532
+ENTRYPOINT ["/opt/venv/bin/python","-I","/app/private-neural-server.py"]

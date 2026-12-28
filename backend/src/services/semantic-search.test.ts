@@ -17,6 +17,11 @@ test('default off; invalid digest fails closed; fixed localhost, digest gate, re
     calls.push({ url, init });
     return Response.json(url.endsWith('/tags') ? { models: [{ name: MODEL, digest }] } : { embeddings: [vec(3, 4)] });
   }) as typeof fetch;
+  assert.equal(localEmbedding({...config,SEMANTIC_MODEL_TRANSPORT:'http://internet.example'},fake),null);
+  const privateEmbed=localEmbedding({...config,SEMANTIC_MODEL_TRANSPORT:'private-compose'},fake)!;
+  await privateEmbed(['synthetic'],AbortSignal.timeout(1000));
+  assert.deepEqual(calls.map(c=>c.url),['http://reader-embedding:11434/api/tags','http://reader-embedding:11434/api/embed']);
+  calls.length=0;
   const embed = localEmbedding(config, fake)!;
   const result = await embed(['search_query: synthetic'], AbortSignal.timeout(1000));
   assert.equal(result[0][0], .6);

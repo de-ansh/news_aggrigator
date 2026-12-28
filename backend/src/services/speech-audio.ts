@@ -14,10 +14,15 @@ export type SpeechVoice = typeof SPEECH_VOICES[number] | typeof NEURAL_VOICE;
 export const NEURAL_MAX_TEXT=500, NEURAL_MAX_PARTS=8;
 
 function neuralRoot():string|null {
+  if (process.env.READER_NEURAL_TRANSPORT && process.env.READER_NEURAL_TRANSPORT !== 'subprocess') return null;
   const root=process.env.READER_NEURAL_ROOT??'/opt/clean-reader-neural';
   return process.env.READER_NEURAL_TTS==='1' && isAbsolute(root) &&
     existsSync(join(root,'env/bin/python')) && existsSync(join(root,'model/en_US-ljspeech-medium.onnx')) &&
     existsSync(join(root,'model/en_US-ljspeech-medium.onnx.json')) ? root : null;
+}
+
+function privateNeuralEnabled(): boolean {
+  return process.env.READER_NEURAL_TTS === '1' && process.env.READER_NEURAL_TRANSPORT === 'private-compose';
 }
 
 export class SpeechError extends Error {}
@@ -99,20 +104,37 @@ export function neuralAudio(parts:string[], root:string):Promise<{wave:Buffer;of
       clearTimeout(timer);
       if(failed||code!==0)return failure();
       try {
-        const framed=Buffer.concat(chunks),pcm:Buffer[]=[],offsets:number[]=[];
-        let cursor=0,bytes=0;
-        for(const _ of parts){
-          if(cursor+4>framed.length)throw new Error();
-          const length=framed.readUInt32LE(cursor);cursor+=4;
-          if(!length||length%2||cursor+length>framed.length)throw new Error();
-          offsets.push(bytes/(SAMPLE_RATE*2));bytes+=length;pcm.push(framed.subarray(cursor,cursor+length));cursor+=length;
-        }
-        if(cursor!==framed.length)throw new Error();
-        resolve({wave:makeWave(pcm),offsets});
+        resolve(decodeNeuralFrames(Buffer.concat(chunks), parts.length));
       }catch{failure();}
     });
     child.stdin.end(JSON.stringify(parts),'utf8');
   });
+}
+
+/** The production worker shares only a dedicated internal Docker network with this API. */
+function decodeNeuralFrames(framed:Buffer, count:number) {
+  const pcm:Buffer[]=[],offsets:number[]=[];
+  let cursor=0,bytes=0;
+  for(let i=0;i<count;i++) {
+    if(cursor+4>framed.length) throw new SpeechError('Invalid neural audio');
+    const length=framed.readUInt32LE(cursor);cursor+=4;
+    if(!length||length%2||cursor+length>framed.length) throw new SpeechError('Invalid neural audio');
+    offsets.push(bytes/(SAMPLE_RATE*2));bytes+=length;
+    if(bytes>MAX_WAVE_BYTES) throw new SpeechError('Invalid neural audio');
+    pcm.push(framed.subarray(cursor,cursor+length));cursor+=length;
+  }
+  if(cursor!==framed.length) throw new SpeechError('Invalid neural audio');
+  return {wave:makeWave(pcm),offsets};
+}
+export async function privateNeuralAudio(parts:string[], transport:typeof fetch=fetch) {
+  if(!parts.length||parts.length>NEURAL_MAX_PARTS||parts.some(p=>typeof p!=='string'||!p.trim()||p.includes('\u0000'))||parts.reduce((n,p)=>n+p.length,0)>NEURAL_MAX_TEXT) throw new SpeechError('Choose a shorter neural listening section.');
+  try {
+    const response=await transport('http://reader-neural:11435/render',{method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(parts),signal:AbortSignal.timeout(25_000)});
+    if(!response.ok||!response.body||response.headers.get('content-type')!=='application/octet-stream')throw new Error();
+    const reader=response.body.getReader();const chunks:Uint8Array[]=[];let bytes=0;
+    try {for(;;){const {value,done}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>MAX_WAVE_BYTES+NEURAL_MAX_PARTS*4)throw new Error();chunks.push(value);}}finally{await reader.cancel().catch(()=>{});}
+    return decodeNeuralFrames(Buffer.concat(chunks),parts.length);
+  }catch{throw new SpeechError('Neural voice could not prepare audio. Choose an English basic voice to retry.');}
 }
 
 export async function renderAudio(parts: string[], generate: Synthesize = synthesize,voice:SpeechVoice='en-us') {
@@ -122,9 +144,9 @@ export async function renderAudio(parts: string[], generate: Synthesize = synthe
       parts.reduce((n,p)=>n+p.length,0) > MAX_TEXT) throw new SpeechError('Choose a shorter listening section');
   if(voice===NEURAL_VOICE){
     const root=neuralRoot();
-    if(!root)throw new SpeechError('Neural voice is not enabled. Choose a basic English voice.');
+    if(!root&&!privateNeuralEnabled())throw new SpeechError('Neural voice is not enabled. Choose a basic English voice.');
     if(parts.length>NEURAL_MAX_PARTS || parts.reduce((n,p)=>n+p.length,0)>NEURAL_MAX_TEXT)throw new SpeechError('Choose a shorter neural listening section.');
-    return neuralAudio(parts,root);
+    return privateNeuralEnabled()?privateNeuralAudio(parts):neuralAudio(parts,root!);
   }
   const signal=AbortSignal.timeout(25_000);
   const pcm:Buffer[]=[];
@@ -145,7 +167,7 @@ export const speechAudioRoutes: FastifyPluginAsync<{render?:typeof renderAudio}>
   app.get('/api/reading/audio/voices',async(req,reply)=>{
     reply.header('Cache-Control','no-store');
     if(!req.isAdmin)return reply.code(403).send({error:'Owner only'});
-    return {neural:Boolean(neuralRoot())};
+    return {neural:privateNeuralEnabled()||Boolean(neuralRoot())};
   });
   app.post<{Body:{parts:string[],authorized:true,voice:SpeechVoice}}>('/api/reading/audio',{
     bodyLimit:60_000,
