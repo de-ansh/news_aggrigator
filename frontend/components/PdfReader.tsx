@@ -45,6 +45,13 @@ const DOUBLE_TAP_MS = 280;
 export default function PdfReader({ bookId, title, fileId, token, data, startPosition, onLocation, onMissing, onAuthError }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => Math.max(1, Number(startPosition) || 1));
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  // A jump remembers the page it left, so it can be gone back to (and going back offers the jumped-to page).
+  const jumpTo = (n: number) => {
+    if (n !== pageRef.current) setBack(pageRef.current);
+    setPage(n);
+  };
   const [spreadChoice, setSpreadChoice] = useState<'1' | '2' | null>(null);
   const [turning, setTurning] = useState(false); // the new page is still being drawn: the old one is dimmed
   const [chromeHidden, setChromeHidden] = useState(false);
@@ -59,6 +66,8 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
   const [found, setFound] = useState(''); // words from the last search picked, marked on the pages shown
   const [picked, setPicked] = useState<{ page: number; start: number; end: number; text: string } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  // The page before the last jump (contents, slider, search, a note), to go back to.
+  const [back, setBack] = useState<number | null>(null);
   const [listening, setListening] = useState(false);
   const [speechOk, setSpeechOk] = useState(false);
   useEffect(() => setSpeechOk(canReadAloud()), []);
@@ -242,7 +251,8 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
   );
   const openDest = useCallback(async (dest: Dest) => {
     const p = await pageOfDest(dest);
-    if (p) setPage(p);
+    if (p) jumpTo(p);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- jumpTo reads the page from a ref
   }, [pageOfDest]);
 
   // Each outline entry's page, so the contents can mark the section being read.
@@ -372,8 +382,6 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
     [pdf],
   );
   // Read aloud: page by page from this one, turning to each page as it starts.
-  const pageRef = useRef(page);
-  pageRef.current = page;
   const speechSource = useCallback((): AsyncIterator<SpeechChunk> => {
     const from = pageRef.current;
     return (async function* () {
@@ -480,7 +488,7 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
               max={pdf.numPages}
               label="Page"
               format={(v) => `Page ${v}${spread && v < pdf.numPages ? `–${v + 1}` : ''} of ${pdf.numPages}`}
-              onJump={setPage}
+              onJump={jumpTo}
             />
             <button onClick={chooseSpread} aria-label={spread ? 'Show one page at a time' : 'Show two pages side by side'}>
               {spread ? '1 page' : '2 pages'}
@@ -546,11 +554,20 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
         )}
         {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
         {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
+        {back !== null && back !== page && (
+          <div className={styles.backPill} role="group" aria-label="Back after a jump">
+            <button onClick={() => jumpTo(back)}>← Back to page {back}</button>
+            <button onClick={() => setBack(null)} aria-label="Hide back button">
+              ✕
+            </button>
+          </div>
+        )}
+
         {showMarks && (
           <Marks
             marks={sortedMarks}
             editId={showMarks.editId}
-            onGo={(m) => setPage(Math.min(pdf?.numPages ?? 1, Math.max(1, parsePdfMark(m.position)?.page ?? 1)))}
+            onGo={(m) => jumpTo(Math.min(pdf?.numPages ?? 1, Math.max(1, parsePdfMark(m.position)?.page ?? 1)))}
             onSetNote={setNote}
             onSetColor={setColor}
             onRemove={remove}
@@ -565,7 +582,7 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
             onPick={(hit, query) => {
               setFound(query);
               setSearching(false);
-              setPage(hit.target);
+              jumpTo(hit.target);
             }}
             onClose={() => {
               setFound('');

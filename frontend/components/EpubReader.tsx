@@ -50,6 +50,8 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
   const [here, setHere] = useState<{ start: string; end: string; href: string } | null>(null);
   const [selection, setSelection] = useState<{ cfiRange: string; text: string; contents: EpubContents } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  // Where the reader was before the last jump (contents, slider, search, a note), to go back to.
+  const [back, setBack] = useState<{ cfi: string; label: string } | null>(null);
   const [listening, setListening] = useState(false);
   const [speechOk, setSpeechOk] = useState(false);
   useEffect(() => setSpeechOk(canReadAloud()), []);
@@ -335,6 +337,8 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
 
   // A jump from the contents or the slider is the reader moving on, so it is saved like a page turn.
   function jump(target: string) {
+    const from = hereRef.current;
+    if (from) setBack({ cfi: from.start, label: chapterOf(from.href) ?? 'where you were' });
     navigated.current = true;
     jumpingTo.current = target;
     renditionRef.current
@@ -431,6 +435,15 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
         )}
         {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
         {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
+        {back && (
+          <div className={styles.backPill} role="group" aria-label="Back after a jump">
+            <button onClick={() => jump(back.cfi)}>← Back to {back.label}</button>
+            <button onClick={() => setBack(null)} aria-label="Hide back button">
+              ✕
+            </button>
+          </div>
+        )}
+
         {searching && (
           <BookSearch
             run={runSearch}
