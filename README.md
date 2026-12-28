@@ -155,3 +155,32 @@ The article queue is device-local, only stores IDs and short titles/source label
 Queue playback uses the private background-audio option and automatically prepares another bounded section at its end.
 An unavailable article is explicitly announced; feed previews are labeled as such, not represented as full articles.
 If the operating system blocks automatic playback, tap Play on the prepared section; this does not promise uninterrupted playback after force-closing the PWA.
+
+### Knowledge Vault
+
+Open **Knowledge Vault** from the reader sidebar to find your own saved
+highlights, annotation notes, book metadata and saved articles. Search the
+selected category, use existing book collections as topic filters, and revisit
+up to three existing highlights each UTC day. Export the currently visible
+page of results as a local Markdown file containing escaped text, reader links
+and saved locations (links open the reader, not the exact highlight). Searches
+and review results stay in memory only, are capped by source, use no external
+model, and never retrieve Drive book content or Drive credentials. No database
+migration or additional dependency is needed. General article tagging and
+full-library export are not included in this release.
+
+### Smart reading inbox
+
+Open **Smart inbox** from Articles. The private endpoint returns at most 250 recent extracted articles per selected
+source and unread/saved/all filter. It uses title-keyword topics and a transparent score (unread +12, saved +6,
+published in the last 24 hours +3, full text rather than feed preview +2). Same URLs ignoring known marketing
+parameters and conservatively similar substantial titles within seven days are grouped visually, not merged or deleted.
+Every alternate stays individually readable. The daily brief is up to five highly ranked unread groups from the last 24
+hours (no external AI or automatic messages). Older articles remain accessible in Articles. No new database schema,
+credentials or network providers.
+
+### Private newsletter imports
+
+From the article list choose **+ Newsletter** to save text, HTML, or a single-part UTF-8/ASCII `.eml` file you already have permission to read. The owner must explicitly confirm permission. Imported issues are saved in the manual **Imported newsletters** source and initially starred. No mailbox is connected, no mail is sent, and no publisher is contacted. Content is sanitized; images, active embedded content, hyperlinks and visible web URLs are removed to avoid tracking and private access links. An optional public original URL is stored without query or fragment. Email routing headers and attachments are not stored. Multipart messages, unsupported encodings, encoded subjects without a manually entered title, and oversized files are rejected; paste the readable content instead. Identical title/text imports reuse the existing article without replacing annotations. In the private single-owner deployment, the same owner authentication protects imported content and all reader routes.
+
+For public Substack issues, use the publication's public RSS feed in **Sources**; private email imports never enter the feed-fetch queue.

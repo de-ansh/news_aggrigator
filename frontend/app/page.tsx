@@ -5,6 +5,7 @@ import { Article, fetchArticles, fetchStarredArticles, fetchGroupedArticles, Gro
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
 import MediumImport from '@/components/MediumImport';
+import NewsletterImport from '@/components/NewsletterImport';
 import { useMe } from '@/lib/useMe';
 import Link from 'next/link';
 import { LIST_KEY } from '@/lib/reading';
@@ -168,6 +169,7 @@ export default function Home() {
               </button>
             </div>
             <Link href="/reading" className={styles.viewBtn}>My reading</Link>
+            <Link href="/inbox" className={styles.viewBtn}>Smart inbox</Link>
             <input
               type="text"
               placeholder="Search articles..."
@@ -175,7 +177,7 @@ export default function Home() {
               onChange={(e) => setSearchQuery(e.target.value)}
               className={styles.searchInput}
             />
-            {me?.isAdmin && <MediumImport />}
+            {me?.isAdmin && <><MediumImport /><NewsletterImport /></>}
           </div>
         </header>
 

@@ -1,0 +1,25 @@
+.page{max-width:880px;margin:0 auto;padding:clamp(1rem,4vw,3rem);min-width:0;color:var(--text)}
+.nav{display:flex;gap:1.25rem;flex-wrap:wrap;font-size:.9rem;margin-bottom:2rem}
+.kicker{font-size:.69rem;letter-spacing:.12em;font-weight:700;color:var(--text-muted)}
+.page h1{font:500 clamp(2rem,6vw,3.25rem)/1.2 Georgia,serif;margin:.2rem 0 .5rem}
+.subtitle{color:var(--text-muted);font-size:.96rem;line-height:1.5}
+.filters{display:flex;align-items:flex-end;gap:.8rem;flex-wrap:wrap;margin:1.6rem 0}
+.filters label{display:grid;gap:.3rem;font-size:.75rem;color:var(--text-muted);flex:1;min-width:8rem}
+.filters select{width:100%;min-width:0;max-width:100%;padding:.65rem .5rem;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--border);border-radius:5px}
+.segment{display:flex;flex-wrap:wrap;border:1px solid var(--border);border-radius:5px;overflow:hidden}
+.segment button{border:0;background:var(--bg);color:var(--text);font:inherit;font-size:.83rem;padding:.65rem .8rem}
+.segment button[aria-pressed=true]{background:var(--accent);color:var(--bg);font-weight:700}
+.brief{padding:1rem 1.3rem;background:var(--bg-alt);border:1px solid var(--border);border-radius:8px;margin:1rem 0 2rem}
+.brief h2,.summary h2{font-size:1.15rem;font-weight:600}
+.brief ol{padding-left:1.3rem;margin-top:.5rem}
+.brief li{padding:.45rem 0}
+.brief li a{display:block;overflow-wrap:anywhere;font-weight:600;color:var(--text)}
+.summary{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;margin-bottom:.4rem}
+.meta{display:flex;gap:.55rem;flex-wrap:wrap;font-size:.77rem;color:var(--text-muted);overflow-wrap:anywhere}
+.group{padding:1rem 0;border-bottom:1px solid var(--border)}
+.title{display:block;color:var(--text);font-weight:600;font-size:1.05rem;line-height:1.4;margin:.28rem 0;overflow-wrap:anywhere}
+.related{font-size:.82rem;margin:.65rem 0 0;color:var(--accent)}
+.related summary{cursor:pointer}
+.relatedEntry{border-left:2px solid var(--border);margin:.65rem 0;padding-left:.9rem}
+.empty{color:var(--text-muted);padding:1rem 0;font-size:.9rem}
+@media(max-width:480px){.filters label{flex-basis:calc(50% - .5rem);min-width:0}.segment{flex-basis:100%}.segment button{flex:1}.summary{flex-wrap:wrap}}

@@ -355,9 +355,9 @@ export default function ArticlePage() {
             <button onClick={() => setShowMarks({ editId: null })} title="Select text in the article to highlight it">
               Notes{marks.length ? ` (${marks.length})` : ''}
             </button>
-            <a href={article.canonical_url} target="_blank" rel="noopener noreferrer">
+            {article.canonical_url && <a href={article.canonical_url} target="_blank" rel="noopener noreferrer">
               <button type="button">View Original</button>
-            </a>
+            </a>}
             <OfflineArticleButton key={article.id} id={article.id} />
           </div>
         </header>
