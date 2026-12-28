@@ -5,6 +5,7 @@ import { createTempDb } from '../test/temp-db.js';
 import { installOwnerAuth } from '../owner-auth.js';
 import { mediumRoutes } from './medium-routes.js';
 import { readMediumPage, findMediumFreeVersion } from './medium.js';
+import { createPublicSearch } from './public-search.js';
 
 const temp = createTempDb();
 const app = Fastify();
@@ -12,6 +13,18 @@ const owner = 'owner@example.test';
 const headers = { 'x-forwarded-email': owner };
 const url = 'https://medium.com/@example/article-012345abc678';
 const words = Array.from({ length: 80 }, (_, i) => 'word' + i).join(' ');
+const searched: string[] = [];
+const search = createPublicSearch({ exaKey:'synthetic-exa', tavilyKey:'synthetic-tavily', transport: async (endpoint, init) => {
+  searched.push(String(endpoint));
+  const query = JSON.parse(String(init?.body)).query;
+  assert.match(query,/this is a fictional public article.*abcdef123456/);
+  assert.doesNotMatch(query,/private|sk=|https:/);
+  if (endpoint === 'https://api.exa.ai/search') return new Response('rate limit', {status:429});
+  return Response.json({results:[{title:'This is a fictional public article',
+    url:'https://medium.com/@writer/this-is-a-fictional-public-article-abcdef123456',
+    content:'Friend Link: https://medium.com/p/abcdef123456?sk=advertised',raw_content:'DO_NOT_IMPORT'}]});
+}});
+
 let fetched = 0;
 installOwnerAuth(app, owner);
 app.get('/healthz', async () => ({ ok: true }));
@@ -19,7 +32,9 @@ app.get('/api/stats', async () => ({ private: 123 }));
 await app.register(mediumRoutes, { db: temp.db, read: input => readMediumPage(input, async () => {
   fetched++;
   return { html: `<html><head><title>Example</title></head><body><article><h1>Example</h1><p>${words}</p><pre><code>const example=1;</code></pre></article></body></html>` };
-}), findFree: input => findMediumFreeVersion(input, async () => ({html: '<article><p>Non Members can read <a href="https://medium.com/p/012345abc678?sk=official">here for free</a></p></article>'})) });
+}), findFree: input => input.includes('abcdef123456')
+  ? findMediumFreeVersion(input, async () => { throw new Error('blocked publisher'); }, search)
+  : findMediumFreeVersion(input, async () => ({html: '<article><p>Non Members can read <a href="https://medium.com/p/012345abc678?sk=official">here for free</a></p></article>'})) });
 after(async () => { await app.close(); await temp.cleanup(); });
 
 test('anonymous and non-owner accounts cannot import or read stats; health has no private data', async () => {
@@ -134,4 +149,24 @@ test('authorized cross-post capture saves the full formatted copy with token-fre
   assert.match(saved.content?.plainText??'',/END OF ARTICLE fixture/);
   assert.doesNotMatch(JSON.stringify(saved),/private_token|secret/);
   assert.equal(fetched,before);
+});
+
+
+test('owner finder falls back at the real API endpoint with no-store, no private data, and no article import', async () => {
+  const payload = {url:'https://medium.com/@writer/this-is-a-fictional-public-article-abcdef123456?source=private-tracking#private-anchor'};
+  const request = {method:'POST' as const,url:'/api/articles/medium/free-version',payload};
+  for (const h of [{},{'x-forwarded-email':'other@example.test'}]) {
+    const denied = await app.inject({...request,headers:h});
+    assert.equal(denied.statusCode,Object.keys(h).length ? 403 : 401);
+  }
+  assert.equal(searched.length,0);
+  const count = await temp.db.article.count();
+  const r = await app.inject({...request,headers});
+  assert.equal(r.statusCode,200,r.body);
+  assert.equal(r.headers['cache-control'],'no-store');
+  assert.deepEqual(searched,['https://api.exa.ai/search','https://api.tavily.com/search']);
+  assert.equal(r.json().friendLink,'https://medium.com/p/abcdef123456?sk=advertised');
+  assert.equal(r.json().status,'indexed');
+  assert.doesNotMatch(r.body,/DO_NOT_IMPORT|private-tracking|private-anchor|rate limit/);
+  assert.equal(await temp.db.article.count(),count);
 });
