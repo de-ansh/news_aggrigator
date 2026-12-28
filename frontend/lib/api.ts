@@ -245,3 +245,20 @@ export const addMark = (owner: string, mark: NewMark) => marksCall<Mark>(`${owne
 export const updateMarkNote = (owner: string, markId: number, note: string) =>
   marksCall<Mark>(`${owner}/marks/${markId}`, { method: 'PATCH', body: JSON.stringify({ note }) });
 export const deleteMark = (owner: string, markId: number) => marksCall<{ success: boolean }>(`${owner}/marks/${markId}`, { method: 'DELETE' });
+
+export interface Stats {
+  articlesRead: number;
+  wordsRead: number;
+  /** When articles were read, over the last 120 days. */
+  recentReads: string[];
+  /** Last progress save of each book, over the last 120 days. */
+  bookDays: string[];
+  books: { reading: number; finished: { title: string; at: string }[] };
+  highlights: number;
+}
+
+export async function fetchStats(): Promise<Stats> {
+  const res = await fetch(`${API_BASE}/api/reading-stats`);
+  if (!res.ok) throw new Error('Failed to fetch stats');
+  return res.json();
+}
