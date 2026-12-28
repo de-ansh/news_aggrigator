@@ -50,6 +50,7 @@ export default function ArticlePage() {
 
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  const [back, setBack] = useState<number | null>(null); // scroll position before jumping to a highlight
   const [listening, setListening] = useState(false);
   const [speechOk, setSpeechOk] = useState(false);
   useEffect(() => setSpeechOk(canReadAloud()), []);
@@ -242,12 +243,14 @@ export default function ArticlePage() {
   }, []);
 
   useEffect(() => () => stopListening(), [id, stopListening]); // another article: stop reading this one
+  useEffect(() => setBack(null), [id]); // a scroll position belongs to its article
 
   const goToMark = (position: string) => {
     const span = parseSpan(position);
     const r = span && contentRef.current && rangeIn(contentRef.current, span.start, span.end);
     if (!r) return;
     setShowMarks(null);
+    setBack(window.scrollY);
     window.scrollBy({ top: r.getBoundingClientRect().top - window.innerHeight / 3, behavior: 'smooth' });
   };
 
@@ -387,6 +390,22 @@ export default function ArticlePage() {
       )}
       {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
       {listening && <ReadAloud source={speechSource} onClose={stopListening} />}
+      {back !== null && (
+        <div className={readerStyles.backPill} role="group" aria-label="Back after a jump">
+          <button
+            onClick={() => {
+              const to = back;
+              setBack(window.scrollY);
+              window.scrollTo({ top: to, behavior: 'smooth' });
+            }}
+          >
+            ← Back to where you were
+          </button>
+          <button onClick={() => setBack(null)} aria-label="Hide back button">
+            ✕
+          </button>
+        </div>
+      )}
       {showMarks && (
         <Marks
           marks={marks}
