@@ -144,6 +144,9 @@ export default function Sidebar({
             <Link href="/grouped" className={styles.quickLink}>
               By Source
             </Link>
+            <Link href="/stats" className={styles.quickLink}>
+              Your reading
+            </Link>
             {me?.isAdmin && (
               <Link href="/sources" className={styles.quickLink}>
                 Manage Sources
