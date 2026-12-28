@@ -1,108 +1,80 @@
 # Clean Reader
 
-A distraction-free article reading platform. No ads, no trackers, no recommendations.
+A distraction-free reader for two things: articles from RSS feeds, shown as clean text, and your own PDF and EPUB books, kept in your Google Drive. No ads, no trackers, no recommendations.
 
-**Stack:** Next.js (frontend) + Fastify (backend) + SQLite
+Live at https://news.signalworklabs.dev (Google sign-in).
 
-## Features
+## What it does
 
-- **RSS feed ingestion** - Add any RSS/Atom feed
-- **Clean content extraction** - Mozilla Readability removes all cruft
-- **Chronological ordering** - Time-based, no algorithms
-- **Minimal UI** - Single column, max 680px, system fonts
-- **Keyboard navigation** - j/k to navigate, Enter to open, s to star
-- **Search** - Full-text search across articles
-- **Dark mode** - Automatic based on system preference
+**Articles**
+- Feeds are fetched every 30 minutes and each article's page is turned into clean text with Mozilla Readability. When a site blocks that, the feed's own copy is shown, with a link to the original.
+- A chronological list, a list grouped by source, full-text search, stars and read state (per user).
+- Reading settings: text size, font, spacing, width and theme (light, sepia, dark, automatic). A progress bar and minutes left; it remembers where you stopped; next/previous article (`n` / `p`).
+- Sources are managed by the admin (`ADMIN_EMAIL`); everyone else reads them.
 
-## Quick Start
+**Books**
+- Pick PDFs and EPUBs from your Google Drive (Google Picker, `drive.file` access only). The books stay in your Drive; the server keeps only the shelf, your progress, bookmarks, highlights and notes, so they follow you across devices.
+- PDF: swipe or tap to turn, pinch to zoom, one or two pages, dark pages, select and copy text, highlights.
+- EPUB: the same reading settings as articles, minutes left in the chapter, highlights and notes.
+- Both: contents (beside the book on wide screens), a position slider, search inside the book, offline copies, and a Library with Continue reading, sort and filter.
+- Google Drive stays connected: you sign in to Drive once, and the server keeps that login (encrypted) to hand the browser short-lived tokens.
+
+**App**: installable (PWA); pages and books opened before work offline.
+
+## Stack
+
+pnpm monorepo, Node 22.
+- `backend/`: Fastify 5, Prisma 6, SQLite (`backend/data/reader.db`, not in git), node-cron for the feed and extraction jobs (in the server process), rss-parser, @mozilla/readability, jsdom, sanitize-html.
+- `frontend/`: Next.js 15 (app router, client components), pdf.js, epub.js.
+- Sign-in: oauth2-proxy (Google) in front of everything; the backend trusts its `X-Forwarded-Email`.
+
+## Run it locally
 
 ```bash
-# Use Node 22 and the root workspace lockfile (including security overrides).
 corepack enable
 pnpm install --frozen-lockfile
-
-# Start both frontend and backend
-pnpm run dev
-
-# Frontend: http://localhost:4001
-# Backend:  http://localhost:4000
+pnpm db:generate
+pnpm dev
+# Frontend: http://localhost:4001   Backend: http://localhost:4000
 ```
 
-## Usage
+Locally there is no sign-in: with `ADMIN_EMAIL` unset, everything belongs to the user `local`. The books need `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_GOOGLE_API_KEY` and `NEXT_PUBLIC_GOOGLE_APP_ID` (see `docker-compose.prod.yml` for what each is).
 
-### 1. Add RSS Sources
+Jobs by hand: `pnpm fetch` (feeds), `pnpm extract` (pending articles), `pnpm seed` (starter sources).
 
-Go to **Sources** page and add RSS feed URLs:
-
-Example feeds:
-- `https://hnrss.org/frontpage` (Hacker News)
-- `https://feeds.arstechnica.com/arstechnica/index` (Ars Technica)
-- `https://www.theverge.com/rss/index.xml` (The Verge)
-
-### 2. Fetch and Extract Articles
+## Tests
 
 ```bash
-# Fetch new articles from all feeds
-pnpm run fetch
-
-# Extract content from pending articles
-pnpm run extract
+cd backend && npm test && npm run typecheck   # node:test via tsx; each test file builds its own throwaway database
+cd frontend && npm test && npx tsc --noEmit -p .
 ```
 
-### 3. Read
+CI (`.github/workflows/ci.yml`) runs both on every pull request and on `main`.
 
-Open http://localhost:4001 and enjoy distraction-free reading.
+## Deploy
 
-## Keyboard Shortcuts
-
-| Key | Action |
-|-----|--------|
-| `j` / `↓` | Next article |
-| `k` / `↑` | Previous article |
-| `Enter` | Open article |
-| `Esc` | Back to list |
-| `s` | Toggle star |
-
-## Architecture
-
-```
-├── backend/
-│   ├── src/
-│   │   ├── server.js           # Fastify API server
-│   │   ├── db/schema.js        # SQLite database + queries
-│   │   └── jobs/
-│   │       ├── fetch-feeds.js      # RSS ingestion
-│   │       └── extract-content.js  # Article extraction
-│   └── data/reader.db          # SQLite database
-│
-├── frontend/
-│   ├── app/
-│   │   ├── page.tsx            # Article list
-│   │   ├── article/[id]/       # Article reader
-│   │   └── sources/            # Source management
-│   └── lib/api.ts              # API client
-```
-
-## API (Backend :4000)
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/articles` | GET | List articles (`?q=` for search) |
-| `/api/articles/:id` | GET | Get article with content |
-| `/api/articles/:id/read` | POST | Mark as read |
-| `/api/articles/:id/star` | POST | Toggle star |
-| `/api/articles/starred` | GET | List starred articles |
-| `/api/sources` | GET/POST/DELETE | Manage sources |
-
-## Scripts
+Production runs with Docker Compose on one server:
 
 ```bash
-pnpm run dev           # Run both frontend + backend
-pnpm run dev:backend   # Backend only
-pnpm run dev:frontend  # Frontend only
-pnpm run fetch         # Fetch RSS feeds
-pnpm run extract       # Extract article content
-pnpm run build         # Build frontend for production
+docker compose -p news-reader -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+- Settings files next to the compose files, kept out of git: `.env`, `auth.env` and, optionally, `drive.env`. The header of `docker-compose.prod.yml` lists every value.
+- Database changes are SQL files in `backend/prisma/manual/`, applied once each, in name order, by `backend/scripts/start.sh` when the backend starts. The database is copied to `data/reader.db.before-<file>` first.
+- The server deploys `main` by itself once CI has passed on it.
+
+## Layout
+
+```
+backend/src/server.ts          API, sign-in hook, per-user state
+backend/src/scheduler.ts       feed fetch (30 min) and extraction (5 min) jobs
+backend/src/services/          feed fetching and article extraction
+backend/src/books/             shelf, progress, bookmarks and highlights
+backend/src/drive/             server-kept Google Drive login
+frontend/app/                  pages: list, grouped, article, sources, library, book
+frontend/components/           PDF and EPUB readers, contents, search, settings
+frontend/lib/                  API client and the readers' logic (with tests)
+frontend/public/sw.js          offline support
 ```
 
 ## License
