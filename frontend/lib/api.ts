@@ -33,6 +33,23 @@ export interface Source {
   created_at: string;
 }
 
+export async function importMedium(input: { url: string; title?: string; text?: string }): Promise<{ id: number }> {
+  const res = await fetch(`${API_BASE}/api/articles/medium/import`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(typeof body.error === 'string' ? body.error : 'Medium import failed');
+  }
+  return res.json();
+}
+
+export async function retryMedium(): Promise<{ queued: number }> {
+  const res = await fetch(`${API_BASE}/api/articles/medium/retry`, { method: 'POST' });
+  if (!res.ok) throw new Error('Medium retry failed');
+  return res.json();
+}
+
 export async function fetchArticles(query?: string, limit = 50, offset = 0): Promise<Article[]> {
   const params = new URLSearchParams();
   if (query) params.set('q', query);

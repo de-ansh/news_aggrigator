@@ -17,5 +17,5 @@ WORKDIR /app/backend
 ENV NODE_ENV=production PORT=4000
 EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD node -e "fetch('http://localhost:4000/api/stats').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "fetch('http://localhost:4000/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 CMD ["sh", "scripts/start.sh"]
