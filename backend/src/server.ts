@@ -9,6 +9,7 @@ import { pastedTextRoutes } from './articles/pasted.js';
 import { muteFilter, muteRoutes } from './articles/mutes.js';
 import { sourceToolRoutes } from './sources/routes.js';
 import { sectionRoutes } from './sources/sections.js';
+import { excerpts } from './articles/excerpt.js';
 import { saveLinkRoutes } from './articles/save-link.js';
 import { statsRoutes } from './stats.js';
 import { inboxRoutes } from './articles/inbox.js';
@@ -132,8 +133,10 @@ fastify.get<{
     take: parseInt(limit),
     skip: parseInt(offset),
   });
+  const said = await excerpts(prisma, articles.map((a) => a.id));
 
   return articles.map((a) => ({
+    excerpt: said.get(a.id) ?? null,
     id: a.id,
     source_id: a.sourceId,
     guid: a.guid,
@@ -163,8 +166,10 @@ fastify.get<{Querystring:{q?:string}}>('/api/articles/starred', async (request) 
   // Prisma can't order by a field of a to-many relation, so sort newest-starred first here.
   const starredAt = (a: (typeof articles)[number]) => a.states[0]?.starredAt?.getTime() ?? 0;
   articles.sort((x, y) => starredAt(y) - starredAt(x));
+  const said = await excerpts(prisma, articles.map((a) => a.id));
 
   return articles.map((a) => ({
+    excerpt: said.get(a.id) ?? null,
     id: a.id,
     source_id: a.sourceId,
     guid: a.guid,
