@@ -1,3 +1,4 @@
+import type { ArticleMedia } from './article-media';
 import type { PickedBook } from './google';
 import { ProgressBody, queueProgress, sendPending, acknowledgeProgress, clearBookPending } from './pending-progress';
 
@@ -21,6 +22,8 @@ export interface Article {
   source_title: string;
   clean_html?: string;
   plain_text?: string;
+  has_media?: boolean; // known public episode links
+  media_links?: ArticleMedia[]; // detail only, inert outbound links
   from_feed?: boolean; // the site couldn't be read: this is the feed's copy, maybe shortened
   notes?: string;
 }

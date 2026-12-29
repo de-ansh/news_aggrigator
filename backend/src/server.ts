@@ -1,3 +1,4 @@
+import { articleMedia } from './services/article-media.js';
 import { feedWhere } from './articles/feed-filter.js';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
@@ -126,7 +127,7 @@ fastify.get<{
     where: q ? where : { AND: [where, await muteFilter(prisma, request.userEmail)] },
     include: {
       source: { select: { title: true } },
-      content: { select: { leadImage: true, author: true, wordCount: true } },
+      content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
       states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
     },
     orderBy: [{ publishedAt: 'desc' },{id:'desc'}],
@@ -149,6 +150,7 @@ fastify.get<{
     lead_image: a.content?.leadImage ?? null,
     author: a.content?.author ?? null,
     word_count: a.content?.wordCount ?? null,
+    has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
     is_read: a.states[0]?.isRead ? 1 : 0,
     is_starred: a.states[0]?.isStarred ? 1 : 0,
   }));
@@ -159,7 +161,7 @@ fastify.get<{Querystring:{q?:string}}>('/api/articles/starred', async (request) 
     where:feedWhere(request.userEmail,'saved',request.query.q),
     include: {
       source: { select: { title: true } },
-      content: { select: { leadImage: true, author: true, wordCount: true } },
+      content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
       states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true, starredAt: true } },
     },
   });
@@ -182,6 +184,7 @@ fastify.get<{Querystring:{q?:string}}>('/api/articles/starred', async (request) 
     lead_image: a.content?.leadImage ?? null,
     author: a.content?.author ?? null,
     word_count: a.content?.wordCount ?? null,
+    has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
     is_read: a.states[0]?.isRead ? 1 : 0,
     is_starred: a.states[0]?.isStarred ? 1 : 0,
   }));
@@ -201,6 +204,7 @@ fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, rep
     return reply.status(404).send({ error: 'Article not found' });
   }
 
+  const mediaLinks = articleMedia(article);
   return {
     id: article.id,
     source_id: article.sourceId,
@@ -217,6 +221,8 @@ fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, rep
     author: article.content?.author ?? null,
     word_count: article.content?.wordCount ?? null,
     from_feed: article.content?.fromFeed ?? false,
+    media_links: mediaLinks,
+    has_media: mediaLinks.length > 0,
     is_read: article.states[0]?.isRead ? 1 : 0,
     is_starred: article.states[0]?.isStarred ? 1 : 0,
     notes: article.states[0]?.notes ?? null,
@@ -279,7 +285,7 @@ fastify.get('/api/articles/grouped', async (request) => {
       articles: {
         where: { status: 'extracted' },
         include: {
-          content: { select: { leadImage: true, author: true, wordCount: true } },
+          content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
           states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
         },
         orderBy: { publishedAt: 'desc' },
@@ -309,6 +315,7 @@ fastify.get('/api/articles/grouped', async (request) => {
         lead_image: a.content?.leadImage ?? null,
         author: a.content?.author ?? null,
         word_count: a.content?.wordCount ?? null,
+        has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
         is_read: a.states[0]?.isRead ? 1 : 0,
         is_starred: a.states[0]?.isStarred ? 1 : 0,
       })),
@@ -335,7 +342,7 @@ fastify.get<{
     prisma.article.findMany({
       where: { sourceId, status: 'extracted' },
       include: {
-        content: { select: { leadImage: true, author: true, wordCount: true } },
+        content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
         states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
       },
       orderBy: { publishedAt: 'desc' },
@@ -356,6 +363,7 @@ fastify.get<{
       lead_image: a.content?.leadImage ?? null,
       author: a.content?.author ?? null,
       word_count: a.content?.wordCount ?? null,
+      has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
       is_read: a.states[0]?.isRead ? 1 : 0,
       is_starred: a.states[0]?.isStarred ? 1 : 0,
     })),

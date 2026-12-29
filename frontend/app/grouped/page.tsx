@@ -166,6 +166,7 @@ export default function GroupedPage() {
                         >
                           <div className={styles.articleMeta}>
                             <span>{formatDate(article.published_at)}</span>
+                            {article.has_media && <span className={styles.episodeBadge}>Episode available</span>}
                             {article.word_count && (
                               <span>{getReadingTime(article.word_count)}</span>
                             )}
