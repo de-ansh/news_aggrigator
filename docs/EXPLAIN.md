@@ -4,13 +4,13 @@ The article page's **Explain** button shows the article's main point and key ter
 
 - **Main point:** the embedding model already used by Find by meaning (`nomic-embed-text:v1.5`) ranks up to 24 sentences, sampled evenly through the article, and the 3 closest to the article's overall meaning are shown in article order.
 - **Key terms:** acronyms and multi-word names that appear at least twice; tapping one opens Look up.
-- **In plain words / Simpler:** a small writing model, [Qwen2.5 1.5B Instruct](https://ollama.com/library/qwen2.5:1.5b) (Apache-2.0; 986 MB weights), rewrites the main point or the selected passage (20–1500 characters, must be text from that article). Output goes through `tidy()` (drops "it's like" comparisons and repeated sentences). The panel says it was written by a small model.
+- **In plain words / Simpler:** a small writing model, [Qwen2.5 1.5B Instruct](https://ollama.com/library/qwen2.5:1.5b) (Apache-2.0; 986 MB weights), explains the full text when it fits a 3,000-byte evidence budget, otherwise representative chronological excerpts including the opening, conclusion, central claims and concrete details. It asks for 4–6 informative bullets covering the actual mechanism, evidence and limitations, and preserves technical terminology. Selected passages (20–1500 characters) use matching stored text, including digits. Unsupported literal numerical claims are rejected; this check cannot verify every generated fact. Bullet breaks are preserved. The panel says it was written by a small model.
 
-Explanations are stored per article in `article_explanations` (shared by all readers; deleting the table loses nothing else). Passage answers are cached in memory only.
+Explanations are stored per article in `article_explanations`. A versioned SHA-256 fingerprint of the title and extracted text invalidates outdated summaries lazily on next open, including older cached explanations. No articles or previous rows are deleted by the migration. Passage answers are cached in memory only.
 
 ## Measured (Mac, same hardened container and CPU caps, 2026-12-29)
 
-New article ~40 s (embedding ~0.85 s per sentence at 0.65 CPU dominates; the writer takes ~10 s), selected passage ~4 s, saved article instantly. Expect the server to be slower; measure there before relying on these.
+Previous 3-sentence implementation: new article ~40 s (embedding ~0.85 s per sentence at 0.65 CPU dominates; the writer takes ~10 s), selected passage ~4 s, saved article instantly. The new broader input/output budget has not been timed on the VPS; expect slower fresh answers, and measure on the server before relying on them.
 
 ## Turning it on
 

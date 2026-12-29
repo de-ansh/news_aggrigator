@@ -52,7 +52,7 @@ export function Explain({ articleId, passage, onClose, onLookUp }: { articleId: 
           {problem && <p className={styles.lookUpMuted}>{problem}</p>}
           {result && 'simpler' in result && (
             <>
-              <p>{result.simpler}</p>
+              <p className={styles.explainPlain}>{result.simpler}</p>
               <p className={styles.lookUpMuted}>Written by a small private model: check the article for anything important.</p>
             </>
           )}
@@ -60,13 +60,13 @@ export function Explain({ articleId, passage, onClose, onLookUp }: { articleId: 
             <>
               {result.plain && (
                 <section>
-                  <h3>In plain words</h3>
-                  <p>{result.plain}</p>
+                  <h3>Detailed explanation</h3>
+                  <p className={styles.explainPlain}>{result.plain}</p>
                   <p className={styles.lookUpMuted}>Written by a small private model: check the article for anything important.</p>
                 </section>
               )}
               <section>
-                <h3>The main point, from the article</h3>
+                <h3>Key excerpts from the article</h3>
                 {result.mainPoint.map((s) => (
                   <blockquote key={s}>{s}</blockquote>
                 ))}

@@ -809,3 +809,8 @@
 .backgroundAudio audio { width:100%; min-width:0; }
 .backgroundAudio button { font:inherit; padding:.5rem .75rem; background:var(--bg-alt); color:var(--text); border:1px solid var(--border); border-radius:4px; }
 .backgroundAudio span {flex:1;}
+
+.explainPlain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

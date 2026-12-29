@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import { createTempDb } from './test/temp-db.js';
 import { installOwnerAuth } from './owner-auth.js';
-import { explainRoutes, keyTerms, sentences, localWriter, tidy, type Write } from './explain.js';
+import { explainRoutes, keyTerms, sentences, localWriter, tidy, explanationEvidence, canonicalPassage, type Write } from './explain.js';
 
 // Fictional text only. "pool" sentences are the article's subject; the "lunch" ones are an aside.
 const TEXT = [
@@ -168,4 +168,107 @@ test('a selection with footnote numbers or list bullets still counts as the arti
   assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text: 'The database ran out of descriptors.\nHealth checks failed.' })).statusCode, 200);
   assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text: 'The database ran out of patience and went home.' })).statusCode, 400);
   assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text: '1234 5678 9012 3456 7890' })).statusCode, 400, 'no letters, no match');
+});
+
+
+test('the writer receives the whole short article, not only three central sentences', async () => {
+  const { id } = await article(TEXT);
+  let prompt = '';
+  const capture: Write = async (_system, user) => { prompt = user; return '- The ceiling rose from 512 to 4096.\n- Rollback took 38 minutes.'; };
+  const response = await post(await app({ write: capture }), `/api/articles/${id}/explain`);
+  assert.equal(response.statusCode, 200);
+  assert.ok(prompt.includes('4096') && prompt.includes('38 minutes') && prompt.includes('file descriptors'));
+  assert.ok(prompt.includes(TEXT));
+  assert.ok(prompt.includes('how it works') && prompt.includes('4–6 informative bullets'));
+  assert.deepEqual(response.json().plain, '- The ceiling rose from 512 to 4096.\n- Rollback took 38 minutes.');
+  assert.equal(response.headers['cache-control'], 'no-store');
+});
+
+test('long evidence is bounded, exact, chronological, and reaches the conclusion', () => {
+  const long = Array.from({ length: 100 }, (_, i) => `Section ${i}: ${'The technical system explains a realistic operational issue and how the team fixed it. '.repeat(3).replace(/[.] /g, ', ')} The result was measured at ${i + 10} requests.`).join(' ');
+  const picked = sentences(long);
+  const evidence = explanationEvidence(long, picked, [picked[5], picked[10], picked[15]]);
+  assert.ok(Buffer.byteLength(evidence) <= 3000);
+  const quotes = evidence.split('\n');
+  assert.ok(quotes.length >= 5);
+  const normalized = long.replace(/\s+/g, ' ').trim();
+  assert.ok(quotes.every(q => normalized.includes(q)));
+  assert.ok(quotes.includes(picked[0]) && quotes.includes(picked.at(-1)!));
+  const positions = quotes.map(q => normalized.indexOf(q));
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
+});
+
+test('an old cached explanation is regenerated, as is a changed article', async () => {
+  const { id } = await article(TEXT);
+  await temp.db.articleExplanation.create({ data: { articleId: id, mainPoint: JSON.stringify(['old']), keyTerms: '[]', plain: 'Old vague summary' } });
+  let prompts = 0;
+  const capture: Write = async (_system, user) => { prompts++; return user.includes('73 minutes') ? 'Recovery took 73 minutes.' : 'Recovery took 38 minutes.'; };
+  const a = await app({ write: capture });
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).json().plain, 'Recovery took 38 minutes.');
+  assert.equal(prompts, 1);
+  const updated = await temp.db.articleExplanation.findUniqueOrThrow({ where: { articleId: id } });
+  assert.match(updated.inputHash!, /^[a-f0-9]{64}$/);
+  await post(a, `/api/articles/${id}/explain`);
+  assert.equal(prompts, 1);
+  await temp.db.articleContent.update({ where: { articleId: id }, data: { plainText: TEXT.replace('38 minutes', '73 minutes') } });
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).json().plain, 'Recovery took 73 minutes.');
+  assert.equal(prompts, 2);
+});
+
+test('unsupported numbers are not displayed or cached as a successful explanation', async () => {
+  const { id } = await article(TEXT);
+  const bad: Write = async () => 'The outage took 999 minutes.';
+  const a = await app({ write: bad });
+  const response = await post(a, `/api/articles/${id}/explain`);
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.json().plain, null);
+  assert.equal(response.json().mainPoint.length, 3);
+  assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text: 'The connection pool ceiling was raised from 512 to 4096 on every node.' })).statusCode, 503);
+});
+
+test('passage input cannot swap quantities; punctuation variants use the stored source', async () => {
+  const text = 'The pool grew to 4096 [1] connections on each node that day.';
+  const { id } = await article(text);
+  let input = '';
+  const capture: Write = async (_system, user) => { input = user; return 'The pool grew to 4,096 connections.'; };
+  const a = await app({ write: capture });
+  const altered = await post(a, `/api/articles/${id}/explain-passage`, { text: 'The pool grew to 9999 1 connections on each node that day.' });
+  assert.equal(altered.statusCode, 400);
+  const ok = await post(a, `/api/articles/${id}/explain-passage`, { text: 'The pool grew to 4096 1 connections on each node that day.' });
+  assert.equal(ok.statusCode, 200);
+  assert.ok(input.includes('4096 [1] connections'));
+  assert.equal(canonicalPassage('−20% was the measured change in traffic.', '20 was the measured change in traffic.'), '−20% was the measured change in traffic');
+});
+
+test('writer formatting retains bullet breaks and rejects invalid transport selection', () => {
+  assert.equal(tidy('- A technical fact.\n- A second fact.\n- A third fact.'), '- A technical fact.\n- A second fact.\n- A third fact.');
+  assert.equal(localWriter({ READER_WRITER_ENABLED: '1', READER_WRITER_DIGEST: 'a'.repeat(64), READER_WRITER_TRANSPORT: 'other' }), null);
+});
+
+test('the private writer keeps its pinned origin and bounded request/response', async () => {
+  const env = { READER_WRITER_ENABLED: '1', READER_WRITER_DIGEST: 'a'.repeat(64) };
+  const signal = AbortSignal.timeout(1000);
+  let request: Record<string, unknown> | undefined;
+  const transport = (async (url: string, options: RequestInit) => {
+    assert.equal(new URL(url).host, 'reader-writer:11434');
+    assert.equal(options.redirect, 'error');
+    if (url.endsWith('/api/tags')) return new Response(JSON.stringify({ models: [{ name: 'qwen2.5:1.5b', digest: 'a'.repeat(64) }] }));
+    request = JSON.parse(String(options.body));
+    return new Response(JSON.stringify({ message: { content: '- One detail.\n- Another detail.' } }));
+  }) as unknown as typeof fetch;
+  assert.equal(await localWriter(env, transport)!('system', 'source', signal), '- One detail.\n- Another detail.');
+  assert.equal(request?.stream, false);
+  assert.equal((request?.options as { num_predict: number }).num_predict, 420);
+  const oversized = (async () => new Response('a'.repeat(200001))) as unknown as typeof fetch;
+  await assert.rejects(localWriter(env, oversized)!('system', 'source', signal), /Invalid model response/);
+});
+
+test('non-owner requests cannot send article text to a model', async () => {
+  const { id } = await article(TEXT);
+  let called = false;
+  const a = await app({ write: async () => { called = true; return 'not authorized'; } });
+  const url = `/api/articles/${id}/explain`;
+  assert.equal((await a.inject({ method: 'POST', url })).statusCode, 401);
+  assert.equal((await a.inject({ method: 'POST', url, headers: { 'x-forwarded-email': 'other@example.test' } })).statusCode, 403);
+  assert.equal(called, false);
 });
