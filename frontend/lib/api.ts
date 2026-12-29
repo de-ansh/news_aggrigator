@@ -404,6 +404,19 @@ export async function lookUp(text: string): Promise<LookUpResult> {
   return res.json();
 }
 
+export type ExplainStatus = { enabled: boolean; simpler: boolean };
+export type Explanation = { mainPoint: string[]; keyTerms: string[]; plain: string | null };
+
+async function explainCall<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Couldn\u2019t explain this. Try again.');
+  return res.json();
+}
+export const explainStatus = () => explainCall<ExplainStatus>('/api/explain/status');
+export const explainArticle = (id: number) => explainCall<Explanation>(`/api/articles/${id}/explain`, { method: 'POST' });
+export const explainPassage = (id: number, text: string) =>
+  explainCall<{ simpler: string }>(`/api/articles/${id}/explain-passage`, { method: 'POST', body: JSON.stringify({ text }) });
+
 export interface Collection {
   id: number;
   name: string;

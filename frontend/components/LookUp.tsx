@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useDialog } from './useDialog';
 import { LookUpResult, lookUp } from '@/lib/api';
 import styles from './Reader.module.css';
 
@@ -21,6 +22,9 @@ export function LookUp({ text, onClose }: { text: string; onClose: () => void })
     };
   }, [text]);
 
+  const panel = useRef<HTMLElement>(null);
+  useDialog(panel);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -34,14 +38,17 @@ export function LookUp({ text, onClose }: { text: string; onClose: () => void })
   const nothing = result && !result.meanings.length && !result.wiki;
   return (
     <div className={styles.contentsBackdrop} onClick={onClose}>
-      <aside className={`${styles.contents} ${styles.lookUp}`} aria-label="Look up" onClick={(e) => e.stopPropagation()}>
+      <aside ref={panel} role="dialog" aria-modal="true" aria-labelledby="look-up-title" className={`${styles.contents} ${styles.lookUp}`} onClick={(e) => e.stopPropagation()}>
         <div className={styles.contentsHeader}>
-          <h2>{text}</h2>
+          <h2 id="look-up-title">{text}</h2>
           <button onClick={onClose} aria-label="Close look up">
             ✕
           </button>
         </div>
-        <div className={styles.lookUpBody} aria-live="polite">
+        <p className={styles.srOnly} role="status">
+          {failed ? 'Couldn’t look that up.' : result ? (nothing ? 'Nothing found.' : 'Meaning found.') : 'Looking up…'}
+        </p>
+        <div className={styles.lookUpBody}>
           {!result && !failed && <p className={styles.lookUpMuted}>Looking up…</p>}
           {failed && <p className={styles.lookUpMuted}>Couldn&rsquo;t look that up. Check your connection and try again.</p>}
           {nothing && <p className={styles.lookUpMuted}>No definition or Wikipedia article found.</p>}
