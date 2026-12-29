@@ -3,6 +3,11 @@ import { JSDOM } from 'jsdom';
 import sanitizeHtml from 'sanitize-html';
 import { MediumProblem } from './medium.js';
 
+/** A public web address: http(s), no login, port or IP, and not a local network name. */
+export function publicWebUrl(u: URL): boolean {
+  return (u.protocol === 'https:' || u.protocol === 'http:') && publicHttps(new URL(u.href.replace(/^http:/, 'https:')));
+}
+
 function publicHttps(u: URL): boolean {
   return u.protocol === 'https:' && !u.username && !u.password && !u.port && !isIP(u.hostname) && u.hostname.includes('.') && !u.hostname.endsWith('.') && !/\.(?:local|internal|localhost|test|home|lan)$/.test(u.hostname);
 }

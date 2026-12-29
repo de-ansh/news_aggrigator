@@ -6,6 +6,7 @@ import { startScheduler } from './scheduler.js';
 import { bookRoutes } from './books/routes.js';
 import { articleMarkRoutes } from './articles/marks.js';
 import { pastedTextRoutes } from './articles/pasted.js';
+import { sourceToolRoutes } from './sources/routes.js';
 import { saveLinkRoutes } from './articles/save-link.js';
 import { statsRoutes } from './stats.js';
 import { inboxRoutes } from './articles/inbox.js';
@@ -44,6 +45,7 @@ fastify.get('/api/me', async (request) => ({ email: request.userEmail, isAdmin: 
 await fastify.register(bookRoutes, { db: prisma });
 await fastify.register(articleMarkRoutes, { db: prisma });
 await fastify.register(pastedTextRoutes, { db: prisma });
+await fastify.register(sourceToolRoutes, { db: prisma });
 await fastify.register(saveLinkRoutes, { db: prisma });
 await fastify.register(statsRoutes, { db: prisma });
 await fastify.register(inboxRoutes, { db: prisma });

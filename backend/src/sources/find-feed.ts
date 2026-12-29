@@ -1,0 +1,106 @@
+import Parser from 'rss-parser';
+import { JSDOM } from 'jsdom';
+import { publicWebUrl } from '../services/captured-article.js';
+
+export class FeedProblem extends Error {}
+type Get = (url: string) => Promise<Response>;
+
+const HEADERS = { 'User-Agent': 'CleanReader/1.0 (RSS Feed Reader)', Accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/html;q=0.8' };
+const defaultGet: Get = (url) => fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(10_000) });
+const MAX_BYTES = 5_000_000;
+// Where blogs usually keep their feed, tried under the address's own path and the site's root when the page names none.
+const USUAL_NAMES = ['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml', '/index.xml', '/feed.rss'];
+const parser = new Parser();
+
+/** The page's text, or null when it can't be had (404, network error, too big). */
+async function page(get: Get, url: string): Promise<string | null> {
+  try {
+    const res = await get(url);
+    if (!res.ok) return null;
+    const body = await res.text();
+    return body.length > MAX_BYTES ? null : body;
+  } catch {
+    return null;
+  }
+}
+
+/** The feed's title when the text is an RSS or Atom feed, else null. */
+async function feedTitle(body: string): Promise<string | null> {
+  if (!/<(rss|feed|rdf:RDF)[\s>]/.test(body.slice(0, 2000))) return null;
+  try {
+    const feed = await parser.parseString(body);
+    return feed.title?.trim() || '';
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The feed for a site: the address itself if it is one, else the feed the page links to, else the usual paths.
+ * shortcut: checks the name, not what it resolves or redirects to; fine while only the owner adds sources.
+ */
+export async function findFeed(address: string, get: Get = defaultGet): Promise<{ feed_url: string; title: string }> {
+  let start: URL;
+  try {
+    start = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(address.trim()) ? address.trim() : 'https://' + address.trim());
+  } catch {
+    throw new FeedProblem('That isn’t a web address.');
+  }
+  if (!publicWebUrl(start)) throw new FeedProblem('Enter a public website or feed address.');
+  start.hash = '';
+  const body = await page(get, start.href);
+  const candidates: string[] = [];
+  if (body !== null) {
+    const title = await feedTitle(body);
+    if (title !== null) return { feed_url: start.href, title: title || start.hostname };
+    const doc = new JSDOM(body).window.document;
+    for (const link of doc.querySelectorAll('link[rel~="alternate"][href]')) {
+      if (!/(rss|atom)\+xml|application\/xml|text\/xml/i.test(link.getAttribute('type') ?? '')) continue;
+      try {
+        candidates.push(new URL(link.getAttribute('href')!, start).href);
+      } catch {}
+    }
+  }
+  const under = start.pathname.replace(/\/+$/, '');
+  for (const base of under ? [under, ''] : ['']) for (const name of USUAL_NAMES) candidates.push(new URL(base + name, start.origin).href);
+  for (const url of [...new Set(candidates)]) {
+    if (!publicWebUrl(new URL(url))) continue;
+    const text = await page(get, url);
+    const title = text === null ? null : await feedTitle(text);
+    if (title !== null) return { feed_url: url, title: title || start.hostname };
+  }
+  throw new FeedProblem(`Couldn’t find a feed on ${start.hostname}. If the site has one, paste the feed’s own address.`);
+}
+
+const xmlEscape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** Your subscriptions as OPML, the file other feed readers import. */
+export function opmlFor(sources: { title: string; feedUrl: string }[]): string {
+  const lines = sources.map((s) => `    <outline type="rss" text="${xmlEscape(s.title)}" title="${xmlEscape(s.title)}" xmlUrl="${xmlEscape(s.feedUrl)}"/>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>Clean Reader subscriptions</title></head>\n  <body>\n${lines.join('\n')}\n  </body>\n</opml>\n`;
+}
+
+/** The web feeds in an OPML file (any folder depth), once each. */
+export function sourcesInOpml(xml: string): { title: string; feed_url: string }[] {
+  let doc: Document;
+  try {
+    doc = new JSDOM(xml, { contentType: 'text/xml' }).window.document;
+  } catch {
+    throw new FeedProblem('That isn’t an OPML file.');
+  }
+  if (doc.documentElement?.nodeName !== 'opml') throw new FeedProblem('That isn’t an OPML file.');
+  const seen = new Set<string>();
+  const found: { title: string; feed_url: string }[] = [];
+  for (const o of doc.querySelectorAll('outline[xmlUrl]')) {
+    let url: URL;
+    try {
+      url = new URL(o.getAttribute('xmlUrl')!.trim());
+    } catch {
+      continue;
+    }
+    if (!publicWebUrl(url) || seen.has(url.href)) continue;
+    seen.add(url.href);
+    found.push({ title: (o.getAttribute('text') || o.getAttribute('title') || url.hostname).trim().slice(0, 200), feed_url: url.href });
+  }
+  return found;
+}
