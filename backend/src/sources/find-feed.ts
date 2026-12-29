@@ -1,6 +1,7 @@
 import Parser from 'rss-parser';
 import { JSDOM } from 'jsdom';
 import { publicWebUrl } from '../services/captured-article.js';
+import { SCALE_ENGINEER_BLOG } from '../services/scale-engineer.js';
 
 export class FeedProblem extends Error {}
 type Get = (url: string) => Promise<Response>;
@@ -39,7 +40,7 @@ async function feedTitle(body: string): Promise<string | null> {
  * The feed for a site: the address itself if it is one, else the feed the page links to, else the usual paths.
  * shortcut: checks the name, not what it resolves or redirects to; fine while only the owner adds sources.
  */
-export async function findFeed(address: string, get: Get = defaultGet): Promise<{ feed_url: string; title: string }> {
+export async function findFeed(address: string, get: Get = defaultGet): Promise<{ feed_url: string; title: string; type?: 'scale-engineer' }> {
   let start: URL;
   try {
     start = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(address.trim()) ? address.trim() : 'https://' + address.trim());
@@ -48,6 +49,9 @@ export async function findFeed(address: string, get: Get = defaultGet): Promise<
   }
   if (!publicWebUrl(start)) throw new FeedProblem('Enter a public website or feed address.');
   start.hash = '';
+  // Recognise the one supported non-RSS publisher index without probing guessed URLs.
+  if (start.origin === 'https://scaleengineer.com' && ['', '/blog'].includes(start.pathname.replace(/\/$/, '')) && !start.search)
+    return { feed_url: SCALE_ENGINEER_BLOG, title: 'Scale Engineer', type: 'scale-engineer' };
   const body = await page(get, start.href);
   const candidates: string[] = [];
   if (body !== null) {

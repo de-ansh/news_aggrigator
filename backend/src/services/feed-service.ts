@@ -11,6 +11,7 @@ import { canonicalCapturedUrl, renderCapturedArticle } from './captured-article.
 import { articleMedia, decodeMedia, encodeMedia, enclosureLinks, fileKind, mediaFromDocument, mediaFromHtml, mediaUrl, mergeMedia, type MediaLink } from './article-media.js';
 import { backfillStackPodcastEpisodes, isStackOverflowBlog, mergeStackPodcastMedia, stackPodcastCatalog, withStackPodcast } from './stackoverflow-podcasts.js';
 import { linksInMarkdown } from './markdown-list.js';
+import { scaleEngineerEntries } from './scale-engineer.js';
 
 export const feedParser = new Parser({
   customFields: { item: [
@@ -175,6 +176,7 @@ export function rssEntry(item: Record<string, unknown>, feedUrl: string): FeedEn
 }
 
 async function feedEntries(source: { id: number; feedUrl: string; type: string }): Promise<FeedEntry[]> {
+  if (source.type === 'scale-engineer') return scaleEngineerEntries(source.feedUrl);
   if (source.type === 'article-list') return articleListEntries(source);
   if (source.type === 'markdown-list') return markdownListEntries(source);
   const feed = await feedParser.parseURL(source.feedUrl);

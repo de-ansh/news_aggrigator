@@ -1,3 +1,4 @@
+import { SCALE_ENGINEER_BLOG } from './services/scale-engineer.js';
 import { articleMedia } from './services/article-media.js';
 import { automaticFeedWhere, feedWhere } from './articles/feed-filter.js';
 import { classifyUnclassifiedArticles } from './articles/language.js';
@@ -87,6 +88,9 @@ fastify.post<{
   if (!feed_url || !title || type === 'manual' || feed_url.startsWith('manual:')) {
     return reply.status(400).send({ error: 'feed_url and title are required' });
   }
+
+  if (type === 'scale-engineer' && feed_url !== SCALE_ENGINEER_BLOG)
+    return reply.code(400).send({ error: 'Unsupported Scale Engineer index URL' });
 
   await prisma.source.upsert({
     where: { feedUrl: feed_url },

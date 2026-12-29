@@ -46,3 +46,9 @@ test('OPML: subscriptions out, and back in (nested folders, no duplicates, only 
   assert.deepEqual(sourcesInOpml(other), [{ title: 'D', feed_url: 'https://d.example/atom', section: 'Sub' }, { title: 'E', feed_url: 'https://e.example/rss', section: 'Tech' }]);
   assert.throws(() => sourcesInOpml('not xml at all'), /OPML/);
 });
+
+test('official Scale Engineer index is selectable without guessing or fetching unrelated feeds',async()=>{
+  const none=site({});
+  for(const address of ['scaleengineer.com/blog','https://scaleengineer.com/blog/','https://scaleengineer.com'])assert.deepEqual(await findFeed(address,none.get),{feed_url:'https://scaleengineer.com/blog',title:'Scale Engineer',type:'scale-engineer'});
+  assert.equal(none.asked.length,0);
+});
