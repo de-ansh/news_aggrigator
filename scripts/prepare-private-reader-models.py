@@ -6,7 +6,7 @@ REG = 'https://registry.ollama.ai/v2/library/'
 # folder, repository, tag, manifest SHA-256, entries (config + layers), largest blob
 OLLAMA = {
     'embedding': ('nomic-embed-text', 'v1.5', '0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f', 4, 350000000),
-    'writer': ('qwen2.5', '1.5b', '65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b', 5, 1000000000),
+    'writer': ('qwen2.5', '1.5b', '65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b', 5, 1500000000),
 }
 PIPER = 'https://huggingface.co/rhasspy/piper-voices/resolve/6992629d6fdfcf57cbf19cae34e747a532a390f6/en/en_US/ljspeech/medium/'
 FILES = {

@@ -572,6 +572,16 @@
   color: var(--text-muted);
 }
 
+/* Read by screen readers only: the panels' one-line status. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 /* Explain panel (components/Explain.tsx): article quotes and key-term chips. */
 .lookUpBody blockquote {
   margin: 0.5rem 0;

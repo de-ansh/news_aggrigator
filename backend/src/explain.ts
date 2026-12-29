@@ -26,6 +26,8 @@ const PASSAGE_CACHE = 200;
 const SYSTEM = 'You rewrite technical text so a curious non-specialist can follow it. Keep every cause and effect in the same order as the text. Keep the important numbers. Replace jargon with everyday words, or explain it in a few words. Never add or guess facts that are not in the text. Write for an adult reader: no analogies, no comparisons, no "it\'s like".';
 
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
+// Letters only: a browser selection and the stored text differ in footnote numbers, bullets and spacing.
+const letters = (s: string) => s.toLowerCase().replace(/[^\p{L}]+/gu, '');
 
 /** The article's sentences worth ranking: not fragments, not runaway lines without full stops. */
 export function sentences(text: string): string[] {
@@ -96,6 +98,7 @@ export function localWriter(env: NodeJS.ProcessEnv, transport: typeof fetch = fe
 }
 
 type Saved = { mainPoint: string[]; keyTerms: string[]; plain: string | null };
+type Refusal = { code: 404 | 503; error: string };
 
 export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null; savedWriteMs?: number }> = async (fastify, { db, embed, write, savedWriteMs = 20_000 }) => {
   const passages = new Map<string, string>();
@@ -107,26 +110,25 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     return { enabled: Boolean(embed), simpler: Boolean(write) };
   });
 
-  fastify.post<{ Params: { id: string } }>('/api/articles/:id/explain', async (request, reply) => {
-    if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
-    if (!embed) return reply.code(503).send({ error: 'Explain is off on this server' });
-    const id = Number(request.params.id);
-    const article = Number.isSafeInteger(id) ? await db.article.findUnique({ where: { id }, select: { title: true, content: { select: { plainText: true } }, explanation: true } }) : null;
+  // One job per article at a time: a double tap or a second tab waits for the first instead of redoing it.
+  const running = new Map<number, Promise<Saved | Refusal>>();
+  async function explainOne(id: number): Promise<Saved | Refusal> {
+    const article = await db.article.findUnique({ where: { id }, select: { title: true, content: { select: { plainText: true } }, explanation: true } });
     const text = article?.content?.plainText?.trim();
-    if (!article || !text) return reply.code(404).send({ error: 'Nothing to explain' });
+    if (!article || !text) return { code: 404, error: 'Nothing to explain' };
 
     let saved: Saved;
     if (article.explanation) {
       saved = { mainPoint: JSON.parse(article.explanation.mainPoint), keyTerms: JSON.parse(article.explanation.keyTerms), plain: article.explanation.plain };
     } else {
       const list = sentences(text);
-      if (!list.length) return reply.code(404).send({ error: 'Nothing to explain' });
+      if (!list.length) return { code: 404, error: 'Nothing to explain' };
       const signal = AbortSignal.timeout(DEADLINE_MS);
       const vectors: number[][] = [];
       try {
-        for (let i = 0; i < list.length; i += BATCH) vectors.push(...(await embed(list.slice(i, i + BATCH).map((s) => 'search_document: ' + s), signal)));
+        for (let i = 0; i < list.length; i += BATCH) vectors.push(...(await embed!(list.slice(i, i + BATCH).map((s) => 'search_document: ' + s), signal)));
       } catch {
-        return reply.code(503).send({ error: 'The private model is unavailable. Try again later.' });
+        return { code: 503, error: 'The private model is unavailable. Try again later.' };
       }
       saved = { mainPoint: central(vectors, MAIN_POINT).map((i) => list[i]), keyTerms: keyTerms(text), plain: null };
     }
@@ -135,9 +137,25 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
       // A saved main point is already there to show: don't hold it back long for a slow writer.
       saved.plain = await plainWords(article.title, saved.mainPoint, article.explanation ? savedWriteMs : DEADLINE_MS).catch(() => null);
     }
-    const data = { mainPoint: JSON.stringify(saved.mainPoint), keyTerms: JSON.stringify(saved.keyTerms), plain: saved.plain };
-    await db.articleExplanation.upsert({ where: { articleId: id }, create: { articleId: id, ...data }, update: data });
+    if (!article.explanation || article.explanation.plain !== saved.plain) {
+      const data = { mainPoint: JSON.stringify(saved.mainPoint), keyTerms: JSON.stringify(saved.keyTerms), plain: saved.plain };
+      await db.articleExplanation.upsert({ where: { articleId: id }, create: { articleId: id, ...data }, update: data });
+    }
     return saved;
+  }
+
+  fastify.post<{ Params: { id: string } }>('/api/articles/:id/explain', async (request, reply) => {
+    if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
+    if (!embed) return reply.code(503).send({ error: 'Explain is off on this server' });
+    const id = Number(request.params.id);
+    if (!Number.isSafeInteger(id)) return reply.code(404).send({ error: 'Nothing to explain' });
+    let job = running.get(id);
+    if (!job) {
+      job = explainOne(id).finally(() => running.delete(id));
+      running.set(id, job);
+    }
+    const result = await job;
+    return 'code' in result ? reply.code(result.code).send({ error: result.error }) : result;
   });
 
   fastify.post<{ Params: { id: string }; Body: { text: string } }>('/api/articles/:id/explain-passage', {
@@ -150,7 +168,8 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     const id = Number(request.params.id);
     const content = Number.isSafeInteger(id) ? await db.articleContent.findUnique({ where: { articleId: id }, select: { plainText: true } }) : null;
     // Only text from this article: the endpoint is not a general chatbot.
-    if (!content?.plainText || !flat(content.plainText).includes(passage)) return reply.code(400).send({ error: 'Select text from this article' });
+    const wanted = letters(passage);
+    if (!content?.plainText || wanted.length < 10 || !letters(content.plainText).includes(wanted)) return reply.code(400).send({ error: 'Select text from this article' });
     const hit = passages.get(passage);
     if (hit) return { simpler: hit };
     try {

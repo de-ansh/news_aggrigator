@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useDialog } from './useDialog';
 import { Explanation, explainArticle, explainPassage } from '@/lib/api';
 import styles from './Reader.module.css';
 
@@ -21,6 +22,9 @@ export function Explain({ articleId, passage, onClose, onLookUp }: { articleId: 
     };
   }, [articleId, passage]);
 
+  const panel = useRef<HTMLElement>(null);
+  useDialog(panel);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -33,14 +37,17 @@ export function Explain({ articleId, passage, onClose, onLookUp }: { articleId: 
 
   return (
     <div className={styles.contentsBackdrop} onClick={onClose}>
-      <aside className={`${styles.contents} ${styles.lookUp}`} aria-label="Explain" onClick={(e) => e.stopPropagation()}>
+      <aside ref={panel} role="dialog" aria-modal="true" aria-labelledby="explain-title" className={`${styles.contents} ${styles.lookUp}`} onClick={(e) => e.stopPropagation()}>
         <div className={styles.contentsHeader}>
-          <h2>{passage ? 'In simpler words' : 'Explain'}</h2>
+          <h2 id="explain-title">{passage ? 'In simpler words' : 'Explain'}</h2>
           <button onClick={onClose} aria-label="Close explain">
             ✕
           </button>
         </div>
-        <div className={styles.lookUpBody} aria-live="polite">
+        <p className={styles.srOnly} role="status">
+          {problem ?? (result ? 'Explanation ready.' : 'Explaining…')}
+        </p>
+        <div className={styles.lookUpBody}>
           {!result && !problem && <p className={styles.lookUpMuted}>Thinking it over… the private models on your server can take a minute or two.</p>}
           {problem && <p className={styles.lookUpMuted}>{problem}</p>}
           {result && 'simpler' in result && (

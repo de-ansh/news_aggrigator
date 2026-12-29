@@ -144,3 +144,28 @@ test('a stalled writer does not hold back a saved main point', async () => {
   assert.equal(r.json().plain, null);
   assert.ok(Date.now() - started < 2000);
 });
+
+test('two taps at once do the work once; a saved view does not write again', async () => {
+  const { id } = await article(TEXT);
+  let embeds = 0, writes = 0;
+  const slowEmbed = async (inputs: string[]) => { embeds++; await new Promise((r) => setTimeout(r, 50)); return embed(inputs); };
+  const counted = temp.db.$extends({ query: { articleExplanation: { async upsert({ args, query }) { writes++; return query(args); } } } }) as unknown as typeof temp.db;
+  const a = Fastify();
+  installOwnerAuth(a, owner);
+  await a.register(explainRoutes, { db: counted, embed: slowEmbed, write });
+  const [one, two] = await Promise.all([post(a, `/api/articles/${id}/explain`), post(a, `/api/articles/${id}/explain`)]);
+  assert.deepEqual(one.json(), two.json());
+  assert.equal(embeds, 1);
+  assert.equal(writes, 1);
+  await post(a, `/api/articles/${id}/explain`);
+  assert.equal(writes, 1, 'nothing changed, nothing written');
+});
+
+test('a selection with footnote numbers or list bullets still counts as the article text', async () => {
+  const a = await app();
+  const { id } = await article('Intro sentence for the fictional piece. The pool grew to 4096 [1] connections on each node that day. Next part.\n• The database ran out of descriptors.\n• Health checks failed.');
+  assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text: 'The pool grew to 4096 1 connections on each node that day.' })).statusCode, 200);
+  assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text: 'The database ran out of descriptors.\nHealth checks failed.' })).statusCode, 200);
+  assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text: 'The database ran out of patience and went home.' })).statusCode, 400);
+  assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text: '1234 5678 9012 3456 7890' })).statusCode, 400, 'no letters, no match');
+});
