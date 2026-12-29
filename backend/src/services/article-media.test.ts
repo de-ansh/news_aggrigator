@@ -68,3 +68,10 @@ test('Atom alternate link keeps existing guid, enclosure-only Atom remains metad
   assert.equal(entries[1]?.ready,true);
   assert.equal(entries[2],null);
 });
+
+test('ART19 player becomes an inert exact provider page; lookalikes and arbitrary frames stay out',()=>{
+  const id='f1234567-1234-4321-9876-123456789abc';
+  const html=`<article><figure><iframe src="https://art19.com/shows/a-fictional-show/episodes/${id}/embed?theme=light&amp;primary_color=%23fff"></iframe></figure>
+    <iframe src="https://art19.com.evil.example/shows/a-fictional-show/episodes/${id}/embed"></iframe><iframe src="https://art19.com/unrelated"></iframe></article>`;
+  assert.deepEqual(mediaFromHtml(html,base),[{kind:'episode',label:'ART19 episode',url:`https://art19.com/shows/a-fictional-show/episodes/${id}`}]);
+});
