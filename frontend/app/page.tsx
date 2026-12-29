@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Article, fetchArticles, fetchStarredArticles, fetchGroupedArticles, GroupedSource, formatDate, getReadingTime, markAllRead, toggleArticleStar } from '@/lib/api';
+import { Article, fetchArticles, fetchSections, fetchStarredArticles, fetchGroupedArticles, GroupedSource, formatDate, getReadingTime, markAllRead, toggleArticleStar } from '@/lib/api';
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
 import MediumImport from '@/components/MediumImport';
@@ -10,6 +10,7 @@ import NewsletterImport from '@/components/NewsletterImport';
 import { useMe } from '@/lib/useMe';
 import Link from 'next/link';
 import { LIST_KEY } from '@/lib/reading';
+import { bySection } from '@/lib/sections';
 
 const PAGE_SIZE = 50;
 
@@ -26,6 +27,9 @@ export default function Home() {
   const [filter, setFilter] = useState<'all' | 'unread' | 'starred'>('all');
   const [viewMode, setViewMode] = useState<'default' | 'bySource'>('default');
   const [searchQuery, setSearchQuery] = useState('');
+  const [section, setSection] = useState('');
+  const [sections, setSections] = useState<string[]>([]);
+  useEffect(() => { fetchSections().then((list) => setSections(list.map((s) => s.name))).catch(() => {}); }, []);
   const loaderRef = useRef<HTMLDivElement>(null);
 
   const loadedAt = useRef(new Date().toISOString()); // when the list was loaded: 'Mark all as read' stops there
@@ -47,12 +51,12 @@ export default function Home() {
         setArticles(data);
         setHasMore(false);
       } else if (filter === 'unread') {
-        const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, 0);
+        const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, 0, section);
         const unreadArticles = data.filter(a => !a.is_read);
         setArticles(unreadArticles);
         setHasMore(false);
       } else {
-        const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, 0);
+        const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, 0, section);
         setArticles(data);
         setHasMore(data.length === PAGE_SIZE);
       }
@@ -62,14 +66,14 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  }, [filter, searchQuery, viewMode]);
+  }, [filter, searchQuery, viewMode, section]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore || filter === 'starred' || filter === 'unread') return;
     
     setLoadingMore(true);
     try {
-      const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, articles.length);
+      const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, articles.length, section);
       if (data.length === 0) {
         setHasMore(false);
       } else {
@@ -81,7 +85,7 @@ export default function Home() {
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, hasMore, filter, searchQuery, articles.length]);
+  }, [loadingMore, hasMore, filter, searchQuery, articles.length, section]);
 
   useEffect(() => {
     loadArticles();
@@ -152,6 +156,9 @@ export default function Home() {
         activeFilter={filter}
         onFilterChange={setFilter}
         viewMode={viewMode}
+        sections={sections}
+        activeSection={section}
+        onSectionChange={setSection}
       />
       
       <div className={styles.container}>
@@ -187,7 +194,7 @@ export default function Home() {
         <main className={styles.main}>
           {loading ? (
             <div className={styles.loading}>Loading…</div>
-          ) : articles.length === 0 ? (
+          ) : (viewMode === 'bySource' ? groupedArticles.length === 0 : articles.length === 0) ? (
             <div className={styles.empty}>
               <p>No articles yet</p>
               <p>Add RSS feeds in Sources, then run fetch and extract.</p>
@@ -197,7 +204,9 @@ export default function Home() {
             </div>
           ) : viewMode === 'bySource' ? (
             <div className={styles.articleList}>
-              {groupedArticles.map((source) => (
+              {bySection(groupedArticles.filter((g) => !section || g.section === section)).map(({ name, items }) => <section key={name} aria-label={name}>
+                <h2 className={styles.sectionTitle}>{name}</h2>
+              {items.map((source) => (
                 <div key={source.id} className={styles.sourceGroup}>
                   <h2 className={styles.sourceGroupTitle}>{source.title}</h2>
                   <div className={styles.sourceArticles}>
@@ -220,15 +229,17 @@ export default function Home() {
                   </div>
                 </div>
               ))}
+              </section>)}
             </div>
           ) : (
             <>
+            {section && filter !== 'starred' && <h2 className={styles.sectionTitle}>{section}</h2>}
             {filter !== 'starred' && !searchQuery && articles.some((a) => !a.is_read) && (
               <div className={styles.listBar}>
                 <button
                   onClick={async () => {
                     if (!confirm('Mark every article in this list as read?')) return;
-                    await markAllRead(loadedAt.current).catch((e) => alert(e.message));
+                    await markAllRead(loadedAt.current, section || undefined).catch((e) => alert(e.message));
                     loadArticles();
                   }}
                 >

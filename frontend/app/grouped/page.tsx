@@ -12,6 +12,7 @@ import {
 } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
 import { LIST_KEY } from '@/lib/reading';
+import { bySection } from '@/lib/sections';
 import styles from './page.module.css';
 
 const PAGE_SIZE = 20;
@@ -131,7 +132,9 @@ export default function GroupedPage() {
           </div>
         ) : (
           <div className={styles.groupList}>
-            {groups.map((group) => {
+            {bySection(groups).map(({ name, items }) => <section key={name} aria-label={name}>
+            <h2 className={styles.sectionTitle}>{name}</h2>
+            {items.map((group) => {
               const state = sourceStates.get(group.id);
               const articles = state?.articles ?? group.articles;
               const hasMore = state?.hasMore ?? (group.articleCount > group.articles.length);
@@ -197,6 +200,7 @@ export default function GroupedPage() {
                 </div>
               );
             })}
+            </section>)}
           </div>
         )}
       </main>

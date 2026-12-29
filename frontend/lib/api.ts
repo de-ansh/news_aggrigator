@@ -29,6 +29,7 @@ export interface Source {
   type: string;
   feed_url: string;
   title: string;
+  section: string;
   last_fetched_at: string | null;
   created_at: string;
 }
@@ -100,9 +101,10 @@ export async function prepareBackgroundAudio(parts: string[], signal: AbortSigna
   return {blob,offsets};
 }
 
-export async function fetchArticles(query?: string, limit = 50, offset = 0): Promise<Article[]> {
+export async function fetchArticles(query?: string, limit = 50, offset = 0, section?: string): Promise<Article[]> {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
+  if (section) params.set('section', section);
   params.set('limit', String(limit));
   params.set('offset', String(offset));
   
@@ -152,8 +154,8 @@ export async function fetchSources(): Promise<Source[]> {
   const res = await fetch(`${API_BASE}/api/sources`);
   if (!res.ok) throw new Error('Failed to fetch sources');
   // The server sends its own (camelCase) field names; this page always read snake_case and showed blanks.
-  const rows: { id: number; type: string; feedUrl: string; title: string; lastFetchedAt: string | null; createdAt: string }[] = await res.json();
-  return rows.map((r) => ({ id: r.id, type: r.type, feed_url: r.feedUrl, title: r.title, last_fetched_at: r.lastFetchedAt, created_at: r.createdAt }));
+  const rows: { id: number; type: string; feedUrl: string; title: string; section: string; lastFetchedAt: string | null; createdAt: string }[] = await res.json();
+  return rows.map((r) => ({ id: r.id, type: r.type, feed_url: r.feedUrl, title: r.title, section: r.section, last_fetched_at: r.lastFetchedAt, created_at: r.createdAt }));
 }
 
 export async function addSource(title: string, feedUrl: string): Promise<void> {
@@ -176,7 +178,10 @@ export const fetchMutes = () => call<Mute[]>('/api/mutes');
 export const addMute = (kind: Mute['kind'], value: string) => call<Mute>('/api/mutes', { method: 'POST', body: JSON.stringify({ kind, value }) });
 export const removeMute = (id: number) => call<{ removed: number }>(`/api/mutes/${id}`, { method: 'DELETE' });
 /** Mark every article in the list as read, up to when it was loaded (`before`). */
-export const markAllRead = (before: string) => call<{ marked: number }>('/api/articles/read-all', { method: 'POST', body: JSON.stringify({ before }) });
+export const markAllRead = (before: string, section?: string) => call<{ marked: number }>('/api/articles/read-all', { method: 'POST', body: JSON.stringify({ before, section }) });
+export type Section = { name: string; sources: number };
+export const fetchSections = () => call<Section[]>('/api/sections');
+export const setSourceSection = (id: number, section: string) => call<{ section: string }>(`/api/sources/${id}/section`, { method: 'PATCH', body: JSON.stringify({ section }) });
 
 async function sourceTool<T>(path: string, body: object): Promise<T> {
   const res = await fetch(`${API_BASE}/api/sources/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -276,6 +281,7 @@ export function sendPendingProgress(): Promise<void> {
 export interface GroupedSource {
   id: number;
   title: string;
+  section: string;
   feedUrl: string;
   articleCount: number;
   articles: Article[];

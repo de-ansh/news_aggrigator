@@ -260,3 +260,12 @@
 .listBar { display: flex; justify-content: flex-end; margin-bottom: 0.75rem; }
 .listBar button { padding: 0.45rem 0.8rem; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; font-size: 0.85rem; cursor: pointer; }
 .listBar button:hover { border-color: var(--accent); color: var(--accent); }
+
+.sectionTitle {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin: 1.5rem 0 0;
+}

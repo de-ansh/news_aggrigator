@@ -43,14 +43,14 @@ export const muteRoutes: FastifyPluginAsync<{ db: PrismaClient }> = async (app, 
   );
 
   // Everything in the list when it was loaded (`before`), so articles that arrived since stay unread. Muted ones are left alone.
-  app.post<{ Body: { before: string } }>(
+  app.post<{ Body: { before: string; section?: string } }>(
     '/api/articles/read-all',
-    { schema: { body: { type: 'object', required: ['before'], additionalProperties: false, properties: { before: { type: 'string', format: 'date-time' } } } } },
+    { schema: { body: { type: 'object', required: ['before'], additionalProperties: false, properties: { before: { type: 'string', format: 'date-time' }, section: { type: 'string', maxLength: 40 } } } } },
     async (request) => {
       const userEmail = request.userEmail;
       const ids = (
         await db.article.findMany({
-          where: { AND: [{ status: 'extracted', createdAt: { lte: new Date(request.body.before) } }, await muteFilter(db, userEmail), { NOT: { states: { some: { userEmail, isRead: true } } } }] },
+          where: { AND: [{ status: 'extracted', createdAt: { lte: new Date(request.body.before) }, ...(request.body.section ? { source: { section: request.body.section } } : {}) }, await muteFilter(db, userEmail), { NOT: { states: { some: { userEmail, isRead: true } } } }] },
           select: { id: true },
         })
       ).map((a) => a.id);
