@@ -1,4 +1,4 @@
-import { feedWhere } from './articles/feed-filter.js';
+import { feedWhere, fullArticle } from './articles/feed-filter.js';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import { prisma, disconnectPrisma } from './lib/prisma.js';
@@ -277,7 +277,7 @@ fastify.get('/api/articles/grouped', async (request) => {
   const sources = await prisma.source.findMany({
     include: {
       articles: {
-        where: { status: 'extracted' },
+        where: fullArticle,
         include: {
           content: { select: { leadImage: true, author: true, wordCount: true } },
           states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
@@ -286,7 +286,7 @@ fastify.get('/api/articles/grouped', async (request) => {
         take: 10,
       },
       _count: {
-        select: { articles: { where: { status: 'extracted' } } },
+        select: { articles: { where: fullArticle } },
       },
     },
     // Sections first, alphabetically; sources with none ('') come first and the page shows them last.
@@ -333,7 +333,7 @@ fastify.get<{
 
   const [articles, total] = await Promise.all([
     prisma.article.findMany({
-      where: { sourceId, status: 'extracted' },
+      where: { ...fullArticle, sourceId },
       include: {
         content: { select: { leadImage: true, author: true, wordCount: true } },
         states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
@@ -342,7 +342,7 @@ fastify.get<{
       take: parseInt(limit),
       skip: parseInt(offset),
     }),
-    prisma.article.count({ where: { sourceId, status: 'extracted' } }),
+    prisma.article.count({ where: { ...fullArticle, sourceId } }),
   ]);
 
   return {

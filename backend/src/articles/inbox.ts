@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { fullArticle } from './feed-filter.js';
 
 export const WINDOW = 250;
 export const DAY = 86_400_000;
@@ -72,7 +73,7 @@ export async function inboxRoutes(app: FastifyInstance, { db }: { db: PrismaClie
     if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
     reply.header('Cache-Control', 'no-store');
     const { state = 'unread', source } = request.query;
-    const where: Prisma.ArticleWhereInput = { status: 'extracted', ...(source ? { sourceId: source } : {}) };
+    const where: Prisma.ArticleWhereInput = { ...(state === 'saved' ? { status: 'extracted' } : fullArticle), ...(source ? { sourceId: source } : {}) };
     if (state === 'unread') where.states = { none: { userEmail: request.userEmail, isRead: true } };
     else if (state === 'saved') where.states = { some: { userEmail: request.userEmail, isStarred: true } };
     const [rows, sources] = await Promise.all([

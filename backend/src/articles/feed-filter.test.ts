@@ -33,3 +33,20 @@ test('filtering precedes pagination and ignores all other account states', async
   assert.equal((await db.article.findMany({where:{AND:[feedWhere(other,'all'),await muteFilter(db,other)]}})).some(x=>x.id===a.id),true);
  }finally{await cleanup();}
 });
+
+test('the feed leaves out short feed snippets but keeps long feed copies, short pages and saved snippets', async()=>{
+ const {db,cleanup}=createTempDb();
+ try {
+  const owner='reader@example.test';
+  const source=await db.source.create({data:{title:'Fictional source',feedUrl:'https://example.test/rss'}});
+  const make=(title:string,fromFeed:boolean,wordCount:number)=>db.article.create({data:{sourceId:source.id,title,canonicalUrl:'https://example.test/'+title,status:'extracted',content:{create:{plainText:'x',fromFeed,wordCount}}}});
+  const snippet=await make('snippet',true,40);
+  const longCopy=await make('long-copy',true,900);
+  const shortPage=await make('short-page',false,60);
+  const ids=async(w:any)=>(await db.article.findMany({where:w,orderBy:{id:'asc'}})).map(x=>x.id);
+  assert.deepEqual(await ids(feedWhere(owner,'all')),[longCopy.id,shortPage.id]);
+  assert.deepEqual(await ids(feedWhere(owner,'unread')),[longCopy.id,shortPage.id]);
+  await db.userArticleState.create({data:{articleId:snippet.id,userEmail:owner,isStarred:true}});
+  assert.deepEqual(await ids(feedWhere(owner,'saved')),[snippet.id]);
+ }finally{await cleanup();}
+});
