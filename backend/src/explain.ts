@@ -1,0 +1,147 @@
+import type { FastifyPluginAsync } from 'fastify';
+import type { PrismaClient } from '@prisma/client';
+
+/**
+ * Explain: help to understand an article, using only the server's private models.
+ * The embedding model (nomic, already used by Find by meaning) picks the sentences closest to the
+ * article's overall meaning; the small writing model (Qwen2.5 1.5B) says them again in plain words.
+ * Nothing leaves the server, and nothing is sent to the writer until its approved digest is confirmed.
+ */
+export type Embed = (inputs: string[], signal: AbortSignal) => Promise<number[][]>;
+export type Write = (system: string, user: string, signal: AbortSignal) => Promise<string>;
+
+export const WRITER_MODEL = 'qwen2.5:1.5b';
+const WRITER_ORIGIN = 'http://reader-writer:11434';
+const MAX_SENTENCES = 60; // shortcut: only the first 60 sentences are ranked; raise if long reads lose their point
+const BATCH = 8;
+const MAIN_POINT = 3;
+const MAX_TERMS = 8;
+const PASSAGE = { min: 20, max: 1500 };
+const DEADLINE_MS = 120_000;
+// shortcut: in-memory, lost on restart, 200 entries; passages are cheap to explain again.
+const PASSAGE_CACHE = 200;
+
+const SYSTEM = 'You rewrite technical text so a curious non-specialist can follow it. Keep every cause and effect in the same order as the text. Keep the important numbers. Replace jargon with everyday words, or explain it in a few words. Never add or guess facts that are not in the text.';
+
+const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/** The article's sentences worth ranking: not fragments, not runaway lines without full stops. */
+export function sentences(text: string): string[] {
+  return flat(text).split(/(?<=[.!?])\s+/).filter((s) => s.length >= 25 && s.length <= 400).slice(0, MAX_SENTENCES);
+}
+
+const LEADING = /^(?:The|A|An|This|That|These|Those|Our|We|In|On|At|For|And|But|When|If|With)\s+/;
+
+/** Terms a reader may want to look up: acronyms and multi-word names, most frequent first. */
+export function keyTerms(text: string): string[] {
+  const seen = new Map<string, { count: number; first: number }>();
+  const add = (term: string, at: number) => {
+    const hit = seen.get(term);
+    if (hit) hit.count++;
+    else seen.set(term, { count: 1, first: at });
+  };
+  for (const m of text.matchAll(/\b[A-Z][A-Z0-9]{1,5}s?\b/g)) add(m[0].replace(/s$/, ''), m.index);
+  for (const m of text.matchAll(/\b[A-Z][a-z]+(?: [A-Z][a-z]+)+\b/g)) {
+    const name = m[0].replace(LEADING, '');
+    if (name.includes(' ')) add(name, m.index);
+  }
+  return [...seen].sort(([, a], [, b]) => b.count - a.count || a.first - b.first).slice(0, MAX_TERMS).map(([t]) => t);
+}
+
+/** Indexes of the n vectors closest to their average, in their original order. */
+function central(vectors: number[][], n: number): number[] {
+  const mean = vectors[0].map((_, i) => vectors.reduce((sum, v) => sum + v[i], 0) / vectors.length);
+  const score = vectors.map((v, i) => [v.reduce((sum, x, j) => sum + x * mean[j], 0), i]);
+  return score.sort((a, b) => b[0] - a[0]).slice(0, n).map(([, i]) => i).sort((a, b) => a - b);
+}
+
+/** The private writing model. Configuration is server-side only; off unless enabled with a full digest. */
+export function localWriter(env: NodeJS.ProcessEnv, transport: typeof fetch = fetch): Write | null {
+  const digest = env.READER_WRITER_DIGEST ?? '';
+  if (env.READER_WRITER_ENABLED !== '1' || !/^[a-f0-9]{64}$/.test(digest)) return null;
+  async function request(path: '/api/tags' | '/api/chat', signal: AbortSignal, body?: unknown): Promise<unknown> {
+    const res = await transport(WRITER_ORIGIN + path, { method: body ? 'POST' : 'GET',
+      ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}), redirect: 'error', signal });
+    if (!res.ok) throw new Error('Local model unavailable');
+    const text = await res.text();
+    if (text.length > 200_000) throw new Error('Invalid model response');
+    return JSON.parse(text);
+  }
+  return async (system, user, signal) => {
+    const tags = (await request('/api/tags', signal)) as { models?: { name?: string; digest?: string }[] };
+    if (!Array.isArray(tags.models) || !tags.models.some((m) => m.name === WRITER_MODEL && m.digest === digest)) throw new Error('Approved model unavailable');
+    const reply = (await request('/api/chat', signal, { model: WRITER_MODEL, stream: false, keep_alive: '5m',
+      options: { temperature: 0.2, num_predict: 260 }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })) as { message?: { content?: unknown } };
+    const out = typeof reply.message?.content === 'string' ? reply.message.content.trim() : '';
+    if (!out) throw new Error('Invalid model response');
+    return out;
+  };
+}
+
+type Saved = { mainPoint: string[]; keyTerms: string[]; plain: string | null };
+
+export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null }> = async (fastify, { db, embed, write }) => {
+  const passages = new Map<string, string>();
+  const plainWords = (title: string, points: string[]) =>
+    write!(SYSTEM, `This is the main point of an article titled "${title}". Say it again in simpler words, in 3 to 4 short sentences. Text:\n\n${points.join(' ')}`, AbortSignal.timeout(DEADLINE_MS));
+
+  fastify.get('/api/explain/status', async (request, reply) => {
+    if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
+    return { enabled: Boolean(embed), simpler: Boolean(write) };
+  });
+
+  fastify.post<{ Params: { id: string } }>('/api/articles/:id/explain', async (request, reply) => {
+    if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
+    if (!embed) return reply.code(503).send({ error: 'Explain is off on this server' });
+    const id = Number(request.params.id);
+    const article = Number.isSafeInteger(id) ? await db.article.findUnique({ where: { id }, select: { title: true, content: { select: { plainText: true } }, explanation: true } }) : null;
+    const text = article?.content?.plainText?.trim();
+    if (!article || !text) return reply.code(404).send({ error: 'Nothing to explain' });
+
+    let saved: Saved;
+    if (article.explanation) {
+      saved = { mainPoint: JSON.parse(article.explanation.mainPoint), keyTerms: JSON.parse(article.explanation.keyTerms), plain: article.explanation.plain };
+    } else {
+      const list = sentences(text);
+      if (!list.length) return reply.code(404).send({ error: 'Nothing to explain' });
+      const signal = AbortSignal.timeout(DEADLINE_MS);
+      const vectors: number[][] = [];
+      try {
+        for (let i = 0; i < list.length; i += BATCH) vectors.push(...(await embed(list.slice(i, i + BATCH).map((s) => 'search_document: ' + s), signal)));
+      } catch {
+        return reply.code(503).send({ error: 'The private model is unavailable. Try again later.' });
+      }
+      saved = { mainPoint: central(vectors, MAIN_POINT).map((i) => list[i]), keyTerms: keyTerms(text), plain: null };
+    }
+    if (saved.plain === null && write) {
+      // A writer failure still leaves the main point; plain words are tried again next time.
+      saved.plain = await plainWords(article.title, saved.mainPoint).catch(() => null);
+    }
+    const data = { mainPoint: JSON.stringify(saved.mainPoint), keyTerms: JSON.stringify(saved.keyTerms), plain: saved.plain };
+    await db.articleExplanation.upsert({ where: { articleId: id }, create: { articleId: id, ...data }, update: data });
+    return saved;
+  });
+
+  fastify.post<{ Params: { id: string }; Body: { text: string } }>('/api/articles/:id/explain-passage', {
+    schema: { body: { type: 'object', required: ['text'], additionalProperties: false, properties: { text: { type: 'string', maxLength: 4000 } } } },
+  }, async (request, reply) => {
+    if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
+    if (!write) return reply.code(503).send({ error: 'Simpler words are off on this server' });
+    const passage = flat(request.body.text);
+    if (passage.length < PASSAGE.min || passage.length > PASSAGE.max) return reply.code(400).send({ error: `Select ${PASSAGE.min} to ${PASSAGE.max} characters` });
+    const id = Number(request.params.id);
+    const content = Number.isSafeInteger(id) ? await db.articleContent.findUnique({ where: { articleId: id }, select: { plainText: true } }) : null;
+    // Only text from this article: the endpoint is not a general chatbot.
+    if (!content?.plainText || !flat(content.plainText).includes(passage)) return reply.code(400).send({ error: 'Select text from this article' });
+    const hit = passages.get(passage);
+    if (hit) return { simpler: hit };
+    try {
+      const simpler = await write(SYSTEM, `Rewrite this in simpler words, in 3 to 5 short sentences. Text:\n\n${passage}`, AbortSignal.timeout(DEADLINE_MS));
+      if (passages.size >= PASSAGE_CACHE) passages.delete(passages.keys().next().value!);
+      passages.set(passage, simpler);
+      return { simpler };
+    } catch {
+      return reply.code(503).send({ error: 'The private model is unavailable. Try again later.' });
+    }
+  });
+};
