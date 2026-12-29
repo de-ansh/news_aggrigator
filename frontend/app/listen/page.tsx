@@ -33,7 +33,6 @@ export default function ListenPage(){
   const close=useCallback(()=>{setPlaying(false);setNow('');},[]);
   const start=()=>{snapshot.current=[...items];setPlaying(true);};
   return <main className={styles.page}>
-    <nav className={styles.nav}><Link href="/reading">← My reading</Link><Link href="/">Articles</Link><Link href="/library">Books</Link></nav>
     <h1 className={styles.title}>Listening queue</h1>
     <p className={styles.subtitle}>Line up your articles and listen in order. Keep this page open while the audio plays. Background continuation depends on your device.</p>
     {items.length?<><button className={styles.primary} onClick={start} disabled={playing}>Prepare queue · {items.length} article{items.length===1?'':'s'}</button>

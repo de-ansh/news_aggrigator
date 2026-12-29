@@ -36,7 +36,6 @@ export default function SemanticPage() {
     finally { setBusy(false); }
   }
   return <main className={styles.page}>
-    <nav><Link href="/reading">← My reading</Link><Link href="/">Articles</Link></nav>
     <p className={styles.eyebrow}>PRIVATE SEARCH</p>
     <h1>Find by meaning.</h1>
     <p className={styles.lede}>Rediscover ideas in recent saved articles, notes and highlights. Your local model searches for related passages, not exact words.</p>

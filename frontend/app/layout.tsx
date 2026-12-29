@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import EpisodePlayerProvider from '@/components/EpisodePlayer';
 import OfflineSupport from '@/components/OfflineSupport';
+import WorkspaceNavigation from '@/components/WorkspaceNavigation';
 import { THEME_SCRIPT } from '@/lib/theme';
 import './globals.css';
 import './layout.css';
@@ -28,6 +29,7 @@ export default function RootLayout({
       </head>
       <body>
         <OfflineSupport><EpisodePlayerProvider><div className="layoutContainer">
+          <WorkspaceNavigation/>
           {children}
         </div></EpisodePlayerProvider></OfflineSupport>
       </body>

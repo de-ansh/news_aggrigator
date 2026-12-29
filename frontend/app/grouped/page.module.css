@@ -3,12 +3,10 @@
 }
 
 .header {
-  position: sticky;
-  top: 0;
+  position: static;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
   padding: 1rem;
-  z-index: 100;
 }
 
 .headerContent {
@@ -201,3 +199,5 @@
 }
 
 .episodeBadge { color: var(--accent); font-weight: 600; }
+
+.manageLink { display:inline-flex;align-items:center;min-height:44px;color:var(--accent);font-size:.86rem; }

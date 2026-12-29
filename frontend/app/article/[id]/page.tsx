@@ -16,6 +16,8 @@ import { Marks } from '@/components/Marks';
 import readerStyles from '@/components/Reader.module.css';
 import { LookUp } from '@/components/LookUp';
 import { Explain } from '@/components/Explain';
+import { ArticleOutline, type ArticleOutlineEntry } from '@/components/ArticleOutline';
+import { WorkspaceNavigationDialog } from '@/components/WorkspaceNavigation';
 import { ImageZoom, NotePopup } from '@/components/Overlays';
 import { isNoteLink, linkFacts, noteElement, noteText } from '@/lib/footnotes';
 import { HighlightButtons } from '@/components/HighlightButtons';
@@ -61,6 +63,18 @@ export default function ArticlePage() {
   const [picked, setPicked] = useState<{ start: number; end: number; text: string } | null>(null);
 
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
+  const [showOutline, setShowOutline] = useState(false);
+  const [showNavigation,setShowNavigation]=useState(false);
+  const [outline, setOutline] = useState<ArticleOutlineEntry[]>([]);
+  const outlineElements=useRef<HTMLElement[]>([]);
+  const moreRef=useRef<HTMLDetailsElement>(null);
+  const closeMore=()=>{const panel=moreRef.current;if(panel?.open){panel.open=false;panel.querySelector('summary')?.focus({preventScroll:true});}};
+  useEffect(()=>{
+    const outside=(e:PointerEvent)=>{const panel=moreRef.current;if(panel?.open&&!panel.contains(e.target as Node))panel.open=false;};
+    const escape=(e:KeyboardEvent)=>{const panel=moreRef.current;if(e.key==='Escape'&&panel?.open){e.preventDefault();e.stopPropagation();panel.open=false;panel.querySelector('summary')?.focus({preventScroll:true});}};
+    document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
+    return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
+  },[]);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
   const [explaining, setExplaining] = useState<{ passage?: string; mode?: ExplainPassageMode } | null>(null);
   const [explainOn, setExplainOn] = useState<ExplainStatus>({ enabled: false, simpler: false });
@@ -110,7 +124,12 @@ export default function ArticlePage() {
   const episodeOnly = hasEpisode && (article?.word_count ?? 0) < 20;
   const html = article ? article.clean_html || (hasEpisode ? '' : '<p>Content not available</p>') : null;
   useLayoutEffect(() => {
-    if (contentRef.current && html !== null) contentRef.current.innerHTML = html;
+    const root=contentRef.current;
+    if(!root||html===null)return;
+    root.innerHTML=html;
+    const headings=[...root.querySelectorAll<HTMLElement>('h2,h3,h4')].filter(el=>Boolean(el.textContent?.trim())).slice(0,60);
+    outlineElements.current=headings;
+    setOutline(headings.map((el,index)=>({index,label:el.textContent!.replace(/\s+/g,' ').trim().slice(0,200),depth:Number(el.tagName.slice(1))-2})));
   }, [html, loading]); // loading: the <article> element exists only once loading is over
   const markedRead = useRef(false);
   const suppressReadUntil = useRef(0); // jumping to evidence is not the same as reading the article
@@ -216,7 +235,7 @@ export default function ArticlePage() {
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.closest('[role="textbox"]'))) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (showMarks || explaining || lookingUp) return; // an open panel has the keyboard (Escape closes it, not the article)
+      if (showMarks || showOutline || showNavigation || explaining || lookingUp) return; // an open panel has the keyboard (Escape closes it, not the article)
       if (e.key === 'Escape') {
         e.preventDefault();
         router.push('/');
@@ -231,7 +250,7 @@ export default function ArticlePage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [article, router, handleStar, next, showMarks, explaining, lookingUp]);
+  }, [article, router, handleStar, next, showMarks, showOutline, showNavigation, explaining, lookingUp]);
 
   // Selected text in the article: where it is in the article's text, for a highlight.
   useEffect(() => {
@@ -320,6 +339,10 @@ export default function ArticlePage() {
     // Panels belong to their article too: don't carry one (or its passage) into the next.
     setExplaining(null);
     setLookingUp(null);
+    setShowOutline(false);
+    setShowNavigation(false);
+    setShowMarks(null);
+    if(moreRef.current)moreRef.current.open=false;
   }, [id]);
 
   const goToMark = (position: string) => {
@@ -354,6 +377,15 @@ export default function ArticlePage() {
     return true;
   };
 
+  const goToHeading=(index:number)=>{
+    const target=outlineElements.current[index];
+    if(!target?.isConnected)return;
+    setBack(window.scrollY);suppressReadUntil.current=Date.now()+2000;setShowOutline(false);
+    requestAnimationFrame(()=>{
+      if(target.isConnected)target.scrollIntoView({block:'start',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    });
+  };
+
   const explainSelection = (mode: ExplainPassageMode) => {
     if (!picked) return;
     setExplaining({ passage: picked.text, mode });
@@ -383,58 +415,56 @@ export default function ArticlePage() {
 
   return (
     <div className={styles.container}>
-      {!episodeOnly && <div className={styles.progress} aria-hidden>
-        <div style={{ width: `${fraction * 100}%` }} />
-      </div>}
-      <main className={styles.main} style={{ maxWidth: WIDTH_PX[settings.width] }}>
-        <header className={styles.readerHeader}>
-          <div className={styles.topRow}>
-            <button className={styles.backBtn} onClick={() => router.push('/')} aria-label="Back to the article list">
-              <span aria-hidden>←</span>
-              <img src="/icon.svg" alt="" width={22} height={22} />
-              Clean Reader
-            </button>
-            <ReadingSettings settings={settings} change={change} />
+      <div className={styles.readerChrome}>
+        <div className={styles.chromeInner}>
+          <button className={styles.backBtn} onClick={() => router.push('/')} aria-label="Back to the article list">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m14 6-6 6 6 6M8 12h12" strokeLinecap="round" strokeLinejoin="round"/></svg><span>Articles</span>
+          </button>
+          <div className={styles.chromeContext}>
+            <span className={styles.chromeTitle}>{article.title}</span>
+            {!episodeOnly&&left!==null&&<span className={styles.chromeProgress}>{Math.round(fraction*100)}% read · {left>0?`${left} min left`:'At the end'}</span>}
           </div>
-          <h1 className={styles.title}>{article.title}</h1>
-          <div className={styles.meta}>
-            <span className={styles.sourceChip}>{article.source_title}</span>
-            {article.author && <span>by {article.author}</span>}
-            <span>{formatDate(article.published_at)}</span>
-            {article.word_count && <span>{article.word_count} words · {Math.ceil(article.word_count / 230)} min</span>}
-          </div>
-          <div className={styles.actions}>
-            <button onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)} title="Save this article to your reading list">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>{saveProblem&&<span role="alert">{saveProblem}</span>}
-            {episodeOnly && <button disabled={Boolean(article.is_read)} onClick={async()=>{try{await markArticleRead(article.id);setArticle(current=>current?.id===article.id?{...current,is_read:1}:current);}catch{setSaveProblem('Could not mark the episode finished. Try again.');}}}>{article.is_read?'Finished':'Mark finished'}</button>}
-            {Boolean(article.word_count) && (
-              <button disabled={naturalVoice===null} onClick={()=>setListeningMode(naturalVoice?'natural':speechOk?'device':'basic')} aria-pressed={listening} title={naturalVoice?'Listen with the private natural neural voice':speechOk?'Read aloud with an installed device voice':'Listen with the private basic voice'}>
-                {naturalVoice===null?'Checking voice…':naturalVoice?'Listen · Natural':speechOk?'Listen · Device':'Listen · Basic'}
-              </button>
-            )}
-            <button onClick={() => setShowMarks({ editId: null })} title="Select text in the article to highlight it">
-              Notes{marks.length ? ` (${marks.length})` : ''}
-            </button>
-            {explainOn.enabled && Boolean(article.word_count) && (
-              <button onClick={() => setExplaining({})} title="Quick takeaway, technical details and source evidence from your private models">
-                Explain
-              </button>
-            )}
-            {article.canonical_url && (
-              <a className={styles.original} href={article.canonical_url} target="_blank" rel="noopener noreferrer">
-                Original ↗
-              </a>
-            )}
-            {/* shortcut: <details> doesn't close on an outside tap; make it a real menu if that annoys */}
-            <details className={styles.more}>
-              <summary aria-label="More actions">⋯</summary>
+          <div className={styles.chromeTools}>
+            {Boolean(article.word_count)&&<button type="button" className={styles.listenAction} disabled={naturalVoice===null} aria-pressed={listening} title={listening?'Stop listening':naturalVoice===null?'Checking available voices':naturalVoice?'Listen with the private natural neural voice':speechOk?'Read aloud with an installed device voice':'Listen with the private basic voice'} onClick={()=>listening?stopListening():setListeningMode(naturalVoice?'natural':speechOk?'device':'basic')}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">{listening?<rect x="6" y="6" width="12" height="12" rx="1.5"/>:<path d="m9 5 11 7-11 7Z"/>}</svg><span>{listening?'Stop':'Listen'}</span>
+            </button>}
+            {explainOn.enabled&&Boolean(article.word_count)&&<button type="button" className={styles.explainAction} onClick={()=>setExplaining({})} title="Quick takeaway, technical details and source evidence from your private models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3h5"/></svg><span>Explain</span></button>}
+            <div className={styles.settingsWrap}><ReadingSettings settings={settings} change={change}/></div>
+            <details ref={moreRef} className={styles.more}>
+              <summary aria-label="More actions" title="More reading actions">⋯</summary>
               <div className={styles.moreMenu}>
-                <QueueButton item={{ id: article.id, title: article.title, source: article.source_title }} />
-                <KeepAwakeButton />
-                {naturalVoice&&speechOk&&Boolean(article.word_count)&&<button type="button" onClick={()=>setListeningMode('device')}>Use device voice</button>}
-                <OfflineArticleButton key={article.id} id={article.id} />
+                <button className={styles.navigateAction} type="button" onClick={()=>{closeMore();setShowNavigation(true);}}>Navigate workspace <span aria-hidden="true">→</span></button><p className={styles.menuLabel}>Reading tools</p>
+                <button type="button" onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)}>{article.is_starred?'Remove from saved':'Save for later'}</button>
+                <button type="button" onClick={()=>{closeMore();setShowMarks({editId:null});}}>Notes{marks.length?` (${marks.length})`:''}</button>
+                {outline.length>=2&&<button type="button" onClick={()=>{closeMore();setShowOutline(true);}}>Contents ({outline.length})</button>}
+                {article.canonical_url&&<a href={article.canonical_url} target="_blank" rel="noopener noreferrer" onClick={closeMore}>Open original →</a>}
+                <QueueButton item={{id:article.id,title:article.title,source:article.source_title}}/>
+                <KeepAwakeButton/>
+                {naturalVoice&&speechOk&&Boolean(article.word_count)&&<button type="button" onClick={()=>{closeMore();setListeningMode('device');}}>Use device voice</button>}
+                <OfflineArticleButton key={article.id} id={article.id}/>
               </div>
             </details>
           </div>
+        </div>
+        {!episodeOnly&&<div className={styles.progress} role="progressbar" aria-label="Reading progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction*100)}><div style={{width:`${fraction*100}%`}}/></div>}
+      </div>
+      <main className={styles.main} style={{maxWidth:WIDTH_PX[settings.width]}}>
+        <header className={styles.readerHeader}>
+          <div className={styles.sourceLine}><span className={styles.sourceChip}>{article.source_title}</span>{hasEpisode&&<span className={styles.episodeLabel}>Episode available</span>}</div>
+          <h1 className={styles.title}>{article.title}</h1>
+          <div className={styles.meta}>
+            {article.author&&<span>By {article.author}</span>}
+            <span>{article.published_at?formatDate(article.published_at):'Undated'}</span>
+            {!!article.word_count&&<span>{Math.ceil(article.word_count/230)} min read · {article.word_count.toLocaleString()} words</span>}
+          </div>
+          <div className={styles.headerActions}>
+            <button type="button" onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)} title="Save this article to your reading list"><svg aria-hidden="true" viewBox="0 0 24 24" fill={article.is_starred?'currentColor':'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M6 4h12v16l-6-4-6 4Z"/></svg>{article.is_starred?'Saved':'Save for later'}</button>
+            <button type="button" onClick={()=>setShowMarks({editId:null})} title="Select text in the article to highlight it">Notes{marks.length?` (${marks.length})`:''}</button>
+            {outline.length>=2&&<button type="button" onClick={()=>setShowOutline(true)}>Contents <span className={styles.actionCount}>{outline.length}</span></button>}
+            {article.canonical_url&&<a href={article.canonical_url} target="_blank" rel="noopener noreferrer">Original <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 4h6v6m0-6L10 14M20 13v7H4V4h7"/></svg></a>}
+            {episodeOnly&&<button disabled={Boolean(article.is_read)} onClick={async()=>{try{await markArticleRead(article.id);setArticle(current=>current?.id===article.id?{...current,is_read:1}:current);}catch{setSaveProblem('Could not mark the episode finished. Try again.');}}}>{article.is_read?'Finished':'Mark finished'}</button>}
+          </div>
+          {saveProblem&&<p className={styles.actionError} role="alert">{saveProblem}</p>}
         </header>
 
         <EpisodeLinks links={article.media_links} title={article.title} />
@@ -515,6 +545,8 @@ export default function ArticlePage() {
           </button>
         </div>
       )}
+      {showNavigation&&<WorkspaceNavigationDialog onClose={()=>setShowNavigation(false)}/>}
+      {showOutline&&<ArticleOutline entries={outline} onPick={goToHeading} onClose={()=>setShowOutline(false)}/>}
       {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
       {explaining && (
         <Explain
@@ -541,7 +573,7 @@ export default function ArticlePage() {
       {listeningMode==='device' && <ReadAloud source={speechSource} onClose={stopListening} title={article?.title} />}
       {(listeningMode==='natural'||listeningMode==='basic')&&<BackgroundAudio key={listeningMode} source={speechSource} onClose={stopListening} title={article.title} rate={1}
         initialVoice={listeningMode==='natural'?'neural-ljspeech':'en-us'} continuous={listeningMode==='natural'} prepareOnOpen={listeningMode==='natural'} />}
-      {back !== null && !picked && !explaining && (
+      {back !== null && !picked && !explaining && !showOutline && !showNavigation && (
         <div className={readerStyles.backPill} role="group" aria-label="Back after a jump">
           <button
             onClick={() => {
@@ -574,7 +606,6 @@ export default function ArticlePage() {
           {problem}
         </div>
       )}
-      {left !== null && left > 0 && <div className={styles.left}>{left} min left</div>}
       {resumed && fraction < 0.97 && (
         <button className={styles.resumed} onClick={() => (window.scrollTo({ top: 0, behavior: 'smooth' }), setResumed(false))}>
           Continued where you left off · Start over

@@ -32,7 +32,7 @@ export default function VaultPage(){
     {x.excerpt&&<blockquote>{x.excerpt}</blockquote>}{x.note&&<p className={styles.note}>{x.note}</p>}
     {x.position&&<small className={styles.meta}>Location: {x.position}</small>}
   </article>;
-  return <main className={styles.page}><nav><Link href="/reading">← My reading</Link><Link href="/library">Library</Link></nav>
+  return <main className={styles.page}>
     <h1>Knowledge Vault</h1><p className={styles.intro}>Find the ideas you kept, and revisit what mattered. Your notes stay private.</p>
     {review.length>0&&<section className={styles.review}><h2>Revisit today</h2><div className={styles.grid}>{review.map(card)}</div></section>}
     <section><div className={styles.toolbar}><form onSubmit={e=>{e.preventDefault();setQ(input.trim());setPage(1)}}><label htmlFor="vault-search">Search your vault</label><div><input id="vault-search" value={input} maxLength={120} onChange={e=>setInput(e.target.value)} placeholder="A topic, quote or note…"/><button type="submit">Search</button></div></form>

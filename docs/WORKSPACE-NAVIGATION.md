@@ -1,0 +1,9 @@
+# Workspace navigation and article reader
+
+The home feed keeps its navigation sidebar and mobile shortcuts. Every other workspace page uses the same route-aware header, including a keyboard-accessible **Navigate** disclosure with Browse, Your reading, and Manage destinations. The current page is marked in the menu. Public marketing/privacy/terms pages and the Google Drive authorization callback do not render private workspace navigation. Manage sources and Add article remain admin-only in the UI; existing backend authorization is unchanged.
+
+The article reader has a compact sticky toolbar, with Listen/Stop, Explain, reading settings, and More. More includes a navigation panel without a second header or leaving the reading flow. The article heading presents source, reading time, save, notes, and original link; Contents appears when at least two original headings exist. Contents navigates to the displayed source headings without rewriting the article DOM, saves no new data, and does not mark the article read simply because a reader jumped to a heading. The book reader exposes the same workspace menu beside Library, retaining offline and completion actions at small widths. No new external calls or service dependencies were added beyond existing private `/api/me` reads when a navigation menu is opened.
+
+## Fictional UI tests
+
+Start an isolated frontend with `NEXT_PUBLIC_API_URL='' pnpm --filter frontend exec next dev -H 127.0.0.1 -p 43221` and run `python tools/verify-workspace-nav.py` with Python Playwright and Chromium installed (optional `READER_NAV_SMOKE_CHROMIUM` selects a local executable). `tools/verify-explain-ui.py` checks the article reader, contents, source jump, reading settings and private Explain panel. These tests intercept the app's API with fictional data and block all external requests; neither the live application nor an actual reading account is changed.
