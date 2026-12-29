@@ -123,7 +123,7 @@ export default function Home(){
       <header className={styles.header}>
         <h1>Articles</h1>
         <nav aria-label="Reading shortcuts" className={styles.shortcuts}>
-          <Link href="/reading">My reading</Link><Link href="/library">Library</Link><Link href="/listen">Listen</Link>
+          <Link href="/edition">Daily edition</Link><Link href="/reading">My reading</Link><Link href="/library">Library</Link><Link href="/listen">Listen</Link>
         </nav>
       </header>
       <main className={styles.main}>
