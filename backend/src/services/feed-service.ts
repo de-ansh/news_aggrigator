@@ -7,6 +7,7 @@ import { prisma } from '../lib/prisma.js';
 import { isMediumHost, MEDIUM_PUBLICATION_HOSTS, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
 import type { PrismaClient } from '@prisma/client';
 import { canonicalCapturedUrl, renderCapturedArticle } from './captured-article.js';
+import { linksInMarkdown } from './markdown-list.js';
 
 const parser = new Parser({
   timeout: 10000,
@@ -84,7 +85,7 @@ function fixRelativeUrls(html: string, baseUrl: string): string {
 }
 
 // ready: the entry's own text is the article (an article list); it is saved as read, not queued to fetch its page.
-type FeedEntry = { guid: string; title: string; url: string; publishedAt: string; feedHtml?: string | null; ready?: boolean };
+type FeedEntry = { guid: string; title: string; url: string; publishedAt: string | null; feedHtml?: string | null; ready?: boolean };
 
 // tdd.cat (The Daily Diff) feed items are whole daily editions; split each edition page into its stories.
 // Not the page's JSON-LD: that lists only the first 10 stories.
@@ -128,8 +129,21 @@ async function articleListEntries(source: { feedUrl: string }): Promise<FeedEntr
   return entries;
 }
 
+/** A markdown list of links (github.com/danluu/post-mortems); the feed address's #anchor picks one heading. */
+async function markdownListEntries(source: { feedUrl: string }): Promise<FeedEntry[]> {
+  const url = new URL(source.feedUrl);
+  const heading = decodeURIComponent(url.hash.slice(1));
+  url.hash = '';
+  const res = await fetch(url.href, { headers: { 'User-Agent': 'CleanReader/1.0 (RSS Feed Reader)' }, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`Markdown list: HTTP ${res.status}`);
+  const links = linksInMarkdown(await res.text(), heading);
+  if (!links.length) throw new Error(`Markdown list: no links${heading ? ` under #${heading}` : ''}`);
+  return links.map((l) => ({ guid: l.url, title: l.title, url: l.url, publishedAt: l.publishedAt, feedHtml: `<p>${escapeHtml(l.description)}</p>` }));
+}
+
 async function feedEntries(source: { id: number; feedUrl: string; type: string }): Promise<FeedEntry[]> {
   if (source.type === 'article-list') return articleListEntries(source);
+  if (source.type === 'markdown-list') return markdownListEntries(source);
   const feed = await parser.parseURL(source.feedUrl);
   const entries: FeedEntry[] = [];
   for (const item of feed.items) {
@@ -152,12 +166,12 @@ async function feedEntries(source: { id: number; feedUrl: string; type: string }
   const since = newest?.publishedAt ? newest.publishedAt.getTime() - 3 * 24 * 60 * 60 * 1000 : 0;
   const stories: FeedEntry[] = [];
   for (const edition of entries) {
-    if (new Date(edition.publishedAt).getTime() < since) continue;
+    if (new Date(edition.publishedAt!).getTime() < since) continue;
     if (new URL(edition.url).hostname !== 'tdd.cat') throw new Error(`Edition link outside tdd.cat: ${edition.url}`);
     // The signal also bounds reading the body, so one stalled page can't hold up the shared refresh.
     const res = await fetch(edition.url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(15000) });
     if (!res.ok) throw new Error(`Edition ${edition.url}: HTTP ${res.status}`);
-    stories.push(...parseTddEdition(await res.text(), edition.publishedAt));
+    stories.push(...parseTddEdition(await res.text(), edition.publishedAt!));
   }
   return stories;
 }
@@ -185,7 +199,7 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
               guid,
               title,
               canonicalUrl: url,
-              publishedAt: new Date(publishedAt),
+              publishedAt: publishedAt ? new Date(publishedAt) : null,
               status: own ? 'extracted' : 'pending',
               feedHtml,
               ...(own && { content: { create: { ...own, author: null, fromFeed: true } } }),
