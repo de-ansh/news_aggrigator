@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import { createTempDb } from './test/temp-db.js';
 import { installOwnerAuth } from './owner-auth.js';
-import { explainRoutes, keyTerms, sentences, localWriter } from './explain.js';
+import { explainRoutes, keyTerms, sentences, localWriter, tidy } from './explain.js';
 
 // Fictional text only. "pool" sentences are the article's subject; the "lunch" ones are an aside.
 const TEXT = [
@@ -39,12 +39,17 @@ after(async () => { await temp.cleanup(); });
 test('sentences skips fragments and very long runs', () => {
   assert.deepEqual(sentences('Short. ' + TEXT).length, 6);
   assert.equal(sentences('x'.repeat(900) + '. A normal sentence about something here.').length, 1);
+  const long = Array.from({ length: 100 }, (_, i) => `Fictional sentence number ${i} says something.`).join(' ');
+  const picked = sentences(long);
+  assert.equal(picked.length, 24);
+  assert.ok(picked[0].includes('number 0 ') && picked[23].includes('number 99 '), 'spread across the whole article');
 });
 
 test('key terms are acronyms and repeated names, most frequent first', () => {
   const terms = keyTerms('We use TLS and DNS. The Load Balancer talks TLS. Load Balancer health matters. Hello there.');
   assert.deepEqual(terms.slice(0, 3), ['TLS', 'Load Balancer', 'DNS']);
   assert.ok(!terms.includes('Hello') && !terms.includes('We'));
+  assert.ok(!keyTerms('Make It Your Own. Between June and May we shipped TLS.').some((t) => t.includes(' ')), 'one-off headings are not terms');
 });
 
 test('status says which parts are on', async () => {
@@ -115,6 +120,14 @@ test('the writer refuses an unapproved model before sending any text', async () 
   const w = localWriter({ READER_WRITER_ENABLED: '1', READER_WRITER_DIGEST: 'a'.repeat(64) }, transport)!;
   await assert.rejects(w('system', 'user', AbortSignal.timeout(1000)), /Approved model unavailable/);
   assert.deepEqual(sent.map((u) => new URL(u).pathname), ['/api/tags']);
+  assert.equal(new URL(sent[0]).host, 'reader-writer:11434');
+  await assert.rejects(localWriter({ READER_WRITER_ENABLED: '1', READER_WRITER_DIGEST: 'a'.repeat(64), READER_WRITER_TRANSPORT: 'loopback' }, transport)!('s', 'u', AbortSignal.timeout(1000)));
+  assert.equal(new URL(sent[1]).host, '127.0.0.1:11435');
   assert.equal(localWriter({ READER_WRITER_ENABLED: '1', READER_WRITER_DIGEST: 'nope' }), null);
   assert.equal(localWriter({}), null);
+});
+
+test('tidy drops comparisons and repeated sentences from the small model', () => {
+  assert.equal(tidy("The DNS got simpler. It's like moving house. This makes it reliable. It is like a club. This makes it reliable."), 'The DNS got simpler. This makes it reliable.');
+  assert.equal(tidy("It's like a toy."), "It's like a toy.", 'never empties the answer');
 });

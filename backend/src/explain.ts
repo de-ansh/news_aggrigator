@@ -12,7 +12,9 @@ export type Write = (system: string, user: string, signal: AbortSignal) => Promi
 
 export const WRITER_MODEL = 'qwen2.5:1.5b';
 const WRITER_ORIGIN = 'http://reader-writer:11434';
-const MAX_SENTENCES = 60; // shortcut: only the first 60 sentences are ranked; raise if long reads lose their point
+const LOOPBACK_ORIGIN = 'http://127.0.0.1:11435'; // local development only (READER_WRITER_TRANSPORT=loopback)
+// The embedding model gets ~0.85 s per sentence on its CPU share, so long articles are sampled evenly.
+const MAX_SENTENCES = 24;
 const BATCH = 8;
 const MAIN_POINT = 3;
 const MAX_TERMS = 8;
@@ -21,13 +23,25 @@ const DEADLINE_MS = 120_000;
 // shortcut: in-memory, lost on restart, 200 entries; passages are cheap to explain again.
 const PASSAGE_CACHE = 200;
 
-const SYSTEM = 'You rewrite technical text so a curious non-specialist can follow it. Keep every cause and effect in the same order as the text. Keep the important numbers. Replace jargon with everyday words, or explain it in a few words. Never add or guess facts that are not in the text.';
+const SYSTEM = 'You rewrite technical text so a curious non-specialist can follow it. Keep every cause and effect in the same order as the text. Keep the important numbers. Replace jargon with everyday words, or explain it in a few words. Never add or guess facts that are not in the text. Write for an adult reader: no analogies, no comparisons, no "it\'s like".';
 
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** The article's sentences worth ranking: not fragments, not runaway lines without full stops. */
 export function sentences(text: string): string[] {
-  return flat(text).split(/(?<=[.!?])\s+/).filter((s) => s.length >= 25 && s.length <= 400).slice(0, MAX_SENTENCES);
+  const all = flat(text).split(/(?<=[.!?])\s+/).filter((s) => s.length >= 25 && s.length <= 400);
+  if (all.length <= MAX_SENTENCES) return all;
+  return Array.from({ length: MAX_SENTENCES }, (_, i) => all[Math.round((i * (all.length - 1)) / (MAX_SENTENCES - 1))]);
+}
+
+/** The small model likes "It's like…" comparisons and repeating itself: drop those sentences, never all of them. */
+export function tidy(text: string): string {
+  const kept: string[] = [];
+  for (const s of flat(text).split(/(?<=[.!?])\s+/)) {
+    if (/\b(?:it'?s|it is|that'?s|this is) (?:just )?like\b/i.test(s) || kept.includes(s)) continue;
+    kept.push(s);
+  }
+  return kept.length ? kept.join(' ') : flat(text);
 }
 
 const LEADING = /^(?:The|A|An|This|That|These|Those|Our|We|In|On|At|For|And|But|When|If|With)\s+/;
@@ -45,6 +59,8 @@ export function keyTerms(text: string): string[] {
     const name = m[0].replace(LEADING, '');
     if (name.includes(' ')) add(name, m.index);
   }
+  // A multi-word name seen once is usually a heading or a sentence start, not a term.
+  for (const [term, { count }] of seen) if (term.includes(' ') && count < 2) seen.delete(term);
   return [...seen].sort(([, a], [, b]) => b.count - a.count || a.first - b.first).slice(0, MAX_TERMS).map(([t]) => t);
 }
 
@@ -59,8 +75,9 @@ function central(vectors: number[][], n: number): number[] {
 export function localWriter(env: NodeJS.ProcessEnv, transport: typeof fetch = fetch): Write | null {
   const digest = env.READER_WRITER_DIGEST ?? '';
   if (env.READER_WRITER_ENABLED !== '1' || !/^[a-f0-9]{64}$/.test(digest)) return null;
+  const origin = env.READER_WRITER_TRANSPORT === 'loopback' ? LOOPBACK_ORIGIN : WRITER_ORIGIN;
   async function request(path: '/api/tags' | '/api/chat', signal: AbortSignal, body?: unknown): Promise<unknown> {
-    const res = await transport(WRITER_ORIGIN + path, { method: body ? 'POST' : 'GET',
+    const res = await transport(origin + path, { method: body ? 'POST' : 'GET',
       ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}), redirect: 'error', signal });
     if (!res.ok) throw new Error('Local model unavailable');
     const text = await res.text();
@@ -71,10 +88,10 @@ export function localWriter(env: NodeJS.ProcessEnv, transport: typeof fetch = fe
     const tags = (await request('/api/tags', signal)) as { models?: { name?: string; digest?: string }[] };
     if (!Array.isArray(tags.models) || !tags.models.some((m) => m.name === WRITER_MODEL && m.digest === digest)) throw new Error('Approved model unavailable');
     const reply = (await request('/api/chat', signal, { model: WRITER_MODEL, stream: false, keep_alive: '5m',
-      options: { temperature: 0.2, num_predict: 260 }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })) as { message?: { content?: unknown } };
+      options: { temperature: 0.2, repeat_penalty: 1.15, num_predict: 260 }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })) as { message?: { content?: unknown } };
     const out = typeof reply.message?.content === 'string' ? reply.message.content.trim() : '';
     if (!out) throw new Error('Invalid model response');
-    return out;
+    return tidy(out);
   };
 }
 

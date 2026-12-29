@@ -3,7 +3,7 @@
 import OfflineArticleButton from '@/components/OfflineArticleButton';
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Article, fetchArticle, markArticleRead, toggleArticleStar, formatDate, neuralVoiceAvailable } from '@/lib/api';
+import { Article, ExplainStatus, explainStatus, fetchArticle, markArticleRead, toggleArticleStar, formatDate, neuralVoiceAvailable } from '@/lib/api';
 import { EpisodeLinks } from '@/components/EpisodeLinks';
 import { visibleMedia } from '@/lib/article-media';
 import { PasteText } from './PasteText';
@@ -15,6 +15,7 @@ import { offsetsIn, parseSpan, rangeIn, spanPosition } from '@/lib/text-search';
 import { Marks } from '@/components/Marks';
 import readerStyles from '@/components/Reader.module.css';
 import { LookUp } from '@/components/LookUp';
+import { Explain } from '@/components/Explain';
 import { ImageZoom, NotePopup } from '@/components/Overlays';
 import { isNoteLink, linkFacts, noteElement, noteText } from '@/lib/footnotes';
 import { HighlightButtons } from '@/components/HighlightButtons';
@@ -61,6 +62,11 @@ export default function ArticlePage() {
 
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  const [explaining, setExplaining] = useState<{ passage?: string } | null>(null);
+  const [explainOn, setExplainOn] = useState<ExplainStatus>({ enabled: false, simpler: false });
+  useEffect(() => {
+    explainStatus().then(setExplainOn).catch(() => {});
+  }, []);
   const [footnote, setFootnote] = useState<{ text: string; target: Element } | null>(null);
   const [zoom, setZoom] = useState<{ src: string; alt: string } | null>(null);
 
@@ -364,6 +370,11 @@ export default function ArticlePage() {
             <button onClick={() => setShowMarks({ editId: null })} title="Select text in the article to highlight it">
               Notes{marks.length ? ` (${marks.length})` : ''}
             </button>
+            {explainOn.enabled && Boolean(article.word_count) && (
+              <button onClick={() => setExplaining({})} title="The main point and key terms, from your server's private models">
+                Explain
+              </button>
+            )}
             {article.canonical_url && (
               <a className={styles.original} href={article.canonical_url} target="_blank" rel="noopener noreferrer">
                 Original ↗
@@ -443,6 +454,17 @@ export default function ArticlePage() {
               Look up
             </button>
           )}
+          {explainOn.simpler && picked.text.trim().length >= 20 && (
+            <button
+              onClick={() => {
+                setExplaining({ passage: picked.text });
+                document.getSelection()?.removeAllRanges();
+                setPicked(null);
+              }}
+            >
+              Simpler
+            </button>
+          )}
           <button
             onClick={() => {
               document.getSelection()?.removeAllRanges();
@@ -455,6 +477,17 @@ export default function ArticlePage() {
         </div>
       )}
       {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
+      {explaining && (
+        <Explain
+          articleId={article.id}
+          passage={explaining.passage}
+          onClose={() => setExplaining(null)}
+          onLookUp={(term) => {
+            setExplaining(null);
+            setLookingUp(term);
+          }}
+        />
+      )}
       {footnote && (
         <NotePopup
           text={footnote.text}

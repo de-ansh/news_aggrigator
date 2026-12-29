@@ -1,5 +1,7 @@
 # Explain: AI help to understand an article
 
+> **Changed 2026-12-29:** the user asked for the server's installed models plus a small local language model instead of Claude. What was built is in `docs/EXPLAIN.md`: main point from the embedding model, plain words from Qwen2.5 1.5B, nothing leaves the server. The Claude-specific rules below (feed-only, daily cap, API key) no longer apply.
+
 **Why:** the user wants articles (technical blogs, postmortems) easier to understand while reading.
 
 ## What the reader gets
