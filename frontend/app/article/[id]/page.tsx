@@ -373,7 +373,7 @@ export default function ArticlePage() {
           </div>
         </header>
 
-        <EpisodeLinks links={article.media_links} />
+        <EpisodeLinks links={article.media_links} title={article.title} />
         {hasEpisode && (article.word_count ?? 0) < SUMMARY_WORDS ? (
           <p className={styles.feedNote}>This entry includes an episode. Only the available written notes are shown; open the episode above to listen at the publisher.</p>
         ) : article.from_feed && (article.word_count ?? 0) < SUMMARY_WORDS ? (

@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {prepareBackgroundAudio,neuralVoiceAvailable} from '@/lib/api';
+import {claimAudioFocus,onAudioFocus,ownsAudioFocus,mayClearAudioSession,releaseAudioFocus} from '@/lib/reader-audio-focus';
 import {SpeechBatcher,SectionLookahead,sectionIndex} from '@/lib/background-audio';
 import type {SpeechChunk} from '@/lib/read-aloud';
 import styles from './Reader.module.css';
@@ -41,12 +42,16 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
     return ()=>{
       alive.current=false;operation.current?.abort();queue.current?.close();queue.current=null;document.removeEventListener('visibilitychange',sync);
       if(urlRef.current)URL.revokeObjectURL(urlRef.current);
+      releaseAudioFocus('speech');
     };
   },[sync]);
+  useEffect(()=>onAudioFocus('speech',()=>{
+    alive.current=false;operation.current?.abort();queue.current?.close();audio.current?.pause();onClose();
+  }),[onClose]);
   useEffect(()=>{if(audio.current)audio.current.playbackRate=speed;},[speed,url]);
   useEffect(()=>{if(url)return ()=>URL.revokeObjectURL(url);},[url]);
   useEffect(()=>{
-    if(!url||!('mediaSession' in navigator))return;
+    if(!url||!('mediaSession' in navigator)||!ownsAudioFocus('speech'))return;
     const session=navigator.mediaSession;
     try{session.metadata=new MediaMetadata({title:'Clean Reader',artist:'Private listening'});}catch{}
     const handlers:Partial<Record<MediaSessionAction,MediaSessionActionHandler>>={
@@ -58,11 +63,12 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
       seekto:({seekTime})=>{if(audio.current&&seekTime!==undefined)audio.current.currentTime=seekTime;},
     };
     for(const [action,handler] of Object.entries(handlers))try{session.setActionHandler(action as MediaSessionAction,handler);}catch{}
-    return ()=>{for(const action of Object.keys(handlers))try{session.setActionHandler(action as MediaSessionAction,null);}catch{};session.metadata=null;session.playbackState='none';};
+    return ()=>{if(!mayClearAudioSession('speech'))return;for(const action of Object.keys(handlers))try{session.setActionHandler(action as MediaSessionAction,null);}catch{};session.metadata=null;session.playbackState='none';};
   },[url,title,onClose]);
-  const playback=(state:MediaSessionPlaybackState)=>{if('mediaSession'in navigator)navigator.mediaSession.playbackState=state;};
+  const playback=(state:MediaSessionPlaybackState)=>{if('mediaSession'in navigator&&ownsAudioFocus('speech'))navigator.mediaSession.playbackState=state;};
   const prepare=async(auto=false)=>{
     if(operation.current)return;
+    claimAudioFocus('speech');
     const controller=new AbortController();operation.current=controller;
     setError('');setStatus('preparing');
     try{
@@ -87,7 +93,7 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
   const updatePosition=()=>{
     sync();
     const a=audio.current;
-    if(a&&'mediaSession'in navigator&&Number.isFinite(a.duration)&&a.duration>0){
+    if(a&&'mediaSession'in navigator&&ownsAudioFocus('speech')&&Number.isFinite(a.duration)&&a.duration>0){
       try{navigator.mediaSession.setPositionState({duration:a.duration,playbackRate:a.playbackRate,position:Math.min(a.duration,a.currentTime)});}catch{}
     }
   };
@@ -100,7 +106,7 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
     <label>Speed <select aria-label="Background speed" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[0.8,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}</select></label>
     <label><input type="checkbox" checked={autoContinue} onChange={e=>{autoContinueRef.current=e.target.checked;setAutoContinue(e.target.checked);}}/> Continue automatically</label>
     {url&&<audio ref={audio} src={url} controls preload="metadata" aria-label={`Background audio for ${title}`}
-      onPlay={()=>{setStatus('playing');playback('playing');sync();}}
+      onPlay={()=>{claimAudioFocus('speech');setStatus('playing');playback('playing');sync();}}
       onPause={()=>{if(switching.current||!audio.current?.paused)return;setStatus(s=>s==='ended'||s==='finished'||s==='preparing'||s==='error'?s:'paused');playback('paused');}}
       onEnded={()=>{sync();setStatus('ended');playback('paused');if(autoContinue)void prepare(true);}}
       onTimeUpdate={updatePosition}

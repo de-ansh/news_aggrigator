@@ -17,3 +17,8 @@
 .description>span { font-size: .75rem; color: var(--text-muted); }
 .open { color: var(--accent); flex: 0 0 auto; font-size: .82rem; font-weight: 600; }
 @media (max-width: 420px) { .link { flex-wrap: wrap; gap: .3rem; } .open { margin-left: auto; } }
+
+.item { display: flex; gap: .45rem; align-items: stretch; min-width: 0; }
+.item .link { flex: 1; }
+.play { flex: 0 0 auto; min-height: 48px; border: 1px solid var(--accent); border-radius: 5px; background: var(--accent); color: var(--bg); font: inherit; font-weight: 600; font-size: .85rem; padding: .35rem .7rem; }
+.play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

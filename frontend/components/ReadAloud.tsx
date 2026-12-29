@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type SpeechChunk, rankLocalVoices, selectLocalVoice, readingVoiceLocales, VOICE_SAMPLE, splitForSpeech, waitForSpeech } from '@/lib/read-aloud';
 import styles from './Reader.module.css';
+import { claimAudioFocus, onAudioFocus, releaseAudioFocus } from '@/lib/reader-audio-focus';
 import { BackgroundAudio } from './BackgroundAudio';
 
 const RATE_KEY = 'reader-speech-rate';
@@ -109,6 +110,7 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
     settleUtterance.current?.();run.current++;speechSynthesis.cancel();setPreviewing(false);
     const local=currentVoice();
     if(!local){setPlaying(false);setMessage(localVoiceHelp);return;}
+    claimAudioFocus('speech');
     // Prime the chosen on-device voice in the tap itself for iOS, never an
     // unspecified default engine. Content still starts only after this check.
     const prime=new SpeechSynthesisUtterance('');
@@ -138,6 +140,7 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
     run.current++;
     settleUtterance.current?.();
     speechSynthesis.cancel();
+    releaseAudioFocus('speech');
     onClose();
   }, [onClose]);
 
@@ -147,9 +150,12 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
       run.current++;
       settleUtterance.current?.();
       speechSynthesis.cancel();
+      releaseAudioFocus('speech');
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- starts once, when opened
   }, []);
+
+  useEffect(() => onAudioFocus('speech',close), [close]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -171,6 +177,7 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
     pause();setMessage('');
     const local=currentVoice();
     if(!local){setMessage(localVoiceHelp);return;}
+    claimAudioFocus('speech');
     const myRun=++run.current;
     setPreviewing(true);
     const u=new SpeechSynthesisUtterance(VOICE_SAMPLE);

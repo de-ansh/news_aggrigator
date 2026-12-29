@@ -19,3 +19,17 @@ export function visibleMedia(value: unknown): (ArticleMedia & { host: string })[
     }catch{return [];}
   });
 }
+
+/** Only a validated HTTPS audio enclosure can be streamed. Other episode pages remain outbound links. */
+export function playableEpisode(value: unknown, currentOrigin: string): ArticleMedia | null {
+  const item = visibleMedia([value])[0];
+  if (!item || item.kind !== 'audio') return null;
+  const u = new URL(item.url);
+  if (u.protocol !== 'https:' || u.origin === currentOrigin) return null;
+  return { url: item.url, kind: item.kind, label: item.label };
+}
+export function episodeTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '--:--';
+  const n = Math.floor(seconds), hours = Math.floor(n / 3600);
+  return (hours ? hours + ':' + String(Math.floor(n / 60) % 60).padStart(2,'0') : String(Math.floor(n / 60))) + ':' + String(n % 60).padStart(2,'0');
+}
