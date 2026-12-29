@@ -12,6 +12,7 @@ model Source {
   type          String    @default("rss")
   feedUrl       String    @unique @map("feed_url")
   title         String
+  section       String    @default("") // a heading the reader groups sources under; '' = none
   lastFetchedAt DateTime? @map("last_fetched_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   articles      Article[]

@@ -171,3 +171,8 @@
 .opml label { color: var(--accent); cursor: pointer; }
 .opml input[type='file'] { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .opml label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sectionTitle { font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin: 1.25rem 0 0.5rem; }
+.sectionTitle span { font-weight: 400; letter-spacing: 0; }
+.sectionInput { margin-left: auto; margin-right: 0.5rem; width: 11rem; padding: 0.3rem 0.5rem; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; font-size: 0.8rem; }
+.sectionInput + .muteBtn { margin-left: 0; }
+@media (max-width: 600px) { .sectionInput { width: 7.5rem; } }

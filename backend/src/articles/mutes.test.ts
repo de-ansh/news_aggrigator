@@ -66,3 +66,11 @@ test('mark all as read: everything listed up to then, not articles that arrived 
   assert.deepEqual(read.map((s) => s.article.title).sort(), ['Crypto prices crash', 'Kubernetes in practice', 'Why CRYPTO wallets fail']);
   assert.equal(read.find((s) => s.article.title === 'Kubernetes in practice')?.isStarred, true); // saved stays saved
 });
+
+test('mark all as read in a section leaves the other sections unread', async () => {
+  await db.source.update({ where: { id: b }, data: { section: 'Databases' } });
+  const r = await app.inject({ method: 'POST', url: '/api/articles/read-all', headers, payload: { before: new Date().toISOString(), section: 'Databases' } });
+  assert.deepEqual(r.json(), { marked: 2 });
+  const read = await db.userArticleState.findMany({ where: { userEmail: owner, isRead: true }, include: { article: true } });
+  assert.deepEqual(read.map((s) => s.article.sourceId), [b, b]);
+});

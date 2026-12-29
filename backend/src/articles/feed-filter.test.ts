@@ -8,7 +8,7 @@ test('filtering precedes pagination and ignores all other account states', async
  const {db,cleanup}=createTempDb();
  try {
   const owner='reader@example.test',other='other@example.test';
-  const source=await db.source.create({data:{title:'Fictional source',feedUrl:'https://example.test/rss'}});
+  const source=await db.source.create({data:{title:'Fictional source',feedUrl:'https://example.test/rss',section:'AI'}});
   const recent=Array.from({length:55},(_,i)=>({sourceId:source.id,title:'Read '+i,canonicalUrl:'https://example.test/read/'+i,publishedAt:new Date(2000000+i),status:'extracted'}));
   await db.article.createMany({data:recent});
   const reads=await db.article.findMany();
@@ -24,7 +24,10 @@ test('filtering precedes pagination and ignores all other account states', async
   assert.equal((await db.article.findMany({where:feedWhere(owner,'saved','older')})).length,0);
   assert.deepEqual((await db.article.findMany({where:feedWhere(other,'saved')})).map(x=>x.id),[a.id]);
   await db.mute.create({data:{userEmail:owner,kind:'word',value:'older'}});
-  const filtered=await db.article.findMany({where:{AND:[feedWhere(owner,'unread'),await muteFilter(db,owner)]}});
+  const otherSource=await db.source.create({data:{title:'Another fictional source',feedUrl:'https://example.test/other',section:'Cloud'}});
+  const otherArticle=await db.article.create({data:{sourceId:otherSource.id,title:'Cloud-only unread',canonicalUrl:'https://example.test/cloud',status:'extracted'}});
+  const filtered=await db.article.findMany({where:{AND:[{...feedWhere(owner,'unread'),source:{section:'AI'}},await muteFilter(db,owner)]}});
+  assert.deepEqual((await db.article.findMany({where:{AND:[{...feedWhere(owner,'unread'),source:{section:'Cloud'}},await muteFilter(db,owner)]}})).map(x=>x.id),[otherArticle.id]);
   assert.deepEqual(filtered.map(x=>x.id),[b.id]);
   assert.deepEqual((await db.article.findMany({where:feedWhere(owner,'unread','older')})).map(x=>x.id),[a.id]);
   assert.equal((await db.article.findMany({where:{AND:[feedWhere(other,'all'),await muteFilter(db,other)]}})).some(x=>x.id===a.id),true);

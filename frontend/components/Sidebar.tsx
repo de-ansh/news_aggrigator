@@ -21,6 +21,9 @@ interface SidebarProps {
   activeFilter?: 'all' | 'unread' | 'starred';
   onFilterChange?: (filter: 'all' | 'unread' | 'starred') => void;
   viewMode?: 'default' | 'bySource';
+  sections?: string[];
+  activeSection?: string;
+  onSectionChange?: (section: string) => void;
   onDrawerChange?: (open:boolean)=>void;
 }
 
@@ -29,6 +32,9 @@ export default function Sidebar({
   activeSource, 
   activeFilter = 'all',
   onFilterChange,
+  sections = [],
+  activeSection = '',
+  onSectionChange,
   onDrawerChange
 }: SidebarProps) {
   const me = useMe();
@@ -144,6 +150,24 @@ export default function Sidebar({
               </button>
             </div>
           </nav>
+
+          {sections.length > 0 && (
+            <nav className={styles.filters} aria-label="Sections">
+              <h3>Sections</h3>
+              <div className={styles.filterButtons}>
+                {['', ...sections].map((name) => (
+                  <button
+                    key={name || 'everything'}
+                    className={`${styles.filterBtn} ${activeSection === name ? styles.active : ''}`}
+                    aria-pressed={activeSection === name}
+                    onClick={() => { onSectionChange?.(name); if (isMobile) setIsOpen(false); }}
+                  >
+                    {name || 'Everything'}
+                  </button>
+                ))}
+              </div>
+            </nav>
+          )}
 
           {/* Sources Section */}
           {sources.length > 0 && (

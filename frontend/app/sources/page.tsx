@@ -2,7 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Source, fetchSources, addSource, deleteSource, findFeed, importOpml, OPML_EXPORT_URL, fetchMutes, addMute, removeMute, type Mute } from '@/lib/api';
+import { Source, fetchSources, addSource, deleteSource, findFeed, importOpml, OPML_EXPORT_URL, fetchMutes, addMute, removeMute, setSourceSection, type Mute } from '@/lib/api';
+import { SECTIONS, bySection } from '@/lib/sections';
 import { useMe } from '@/lib/useMe';
 import styles from './page.module.css';
 
@@ -168,7 +169,10 @@ export default function SourcesPage() {
           </div>
         ) : (
           <div className={styles.sourceList}>
-            {sources.map((source) => (
+            <datalist id="section-names">{[...new Set([...SECTIONS, ...sources.map((s) => s.section).filter(Boolean)])].map((n) => <option key={n} value={n} />)}</datalist>
+            {bySection(sources).map(({ name, items }) => <section key={name} aria-label={name}>
+            <h2 className={styles.sectionTitle}>{name} <span>({items.length})</span></h2>
+            {items.map((source) => (
               <div key={source.id} className={styles.sourceItem}>
                 <div>
                   <strong>{source.title}</strong>
@@ -179,6 +183,23 @@ export default function SourcesPage() {
                     </div>
                   )}
                 </div>
+                <input
+                  className={styles.sectionInput}
+                  list="section-names"
+                  aria-label={`Section for ${source.title}`}
+                  placeholder="Section"
+                  defaultValue={source.section}
+                  onBlur={async (e) => {
+                    const section = e.currentTarget.value.trim();
+                    if (section === source.section) return;
+                    try {
+                      await setSourceSection(source.id, section);
+                      setSources((all) => all.map((s) => (s.id === source.id ? { ...s, section } : s)));
+                    } catch (err) {
+                      setMessage(err instanceof Error ? err.message : 'Couldn’t change the section.');
+                    }
+                  }}
+                />
                 <button className={styles.muteBtn} onClick={() => toggleMute(source.id)} aria-pressed={!!mutedSource(source.id)} title="Hide this source's articles from the list">
                   {mutedSource(source.id) ? 'Unmute' : 'Mute'}
                 </button>
@@ -190,6 +211,7 @@ export default function SourcesPage() {
                 </button>
               </div>
             ))}
+            </section>)}
           </div>
         )}
 

@@ -8,6 +8,7 @@ import { articleMarkRoutes } from './articles/marks.js';
 import { pastedTextRoutes } from './articles/pasted.js';
 import { muteFilter, muteRoutes } from './articles/mutes.js';
 import { sourceToolRoutes } from './sources/routes.js';
+import { sectionRoutes } from './sources/sections.js';
 import { saveLinkRoutes } from './articles/save-link.js';
 import { statsRoutes } from './stats.js';
 import { inboxRoutes } from './articles/inbox.js';
@@ -100,6 +101,7 @@ fastify.delete<{ Params: { id: string } }>('/api/sources/:id', { preHandler: req
   return { success: true };
 });
 
+await fastify.register(sectionRoutes, { db: prisma });
 await fastify.register(mediumRoutes, { db: prisma });
 await fastify.register(newsletterRoutes, { db: prisma });
 await fastify.register(speechAudioRoutes, {});
@@ -107,15 +109,16 @@ await fastify.register(semanticRoutes, { db: prisma, embed: localEmbedding(proce
 
 // Articles
 fastify.get<{
-  Querystring: { since?: string; limit?: string; offset?: string; q?: string; unread?: string };
+  Querystring: { since?: string; limit?: string; offset?: string; q?: string; unread?: string; section?: string };
 }>('/api/articles', async (request) => {
-  const { since, limit = '50', offset = '0', q, unread } = request.query;
+  const { since, limit = '50', offset = '0', q, unread, section } = request.query;
 
   const where=feedWhere(request.userEmail,unread==='1'?'unread':'all',q);
 
   if (since) {
     where.publishedAt = { gt: new Date(since) };
   }
+  if (section) where.source = { section };
 
   const articles = await prisma.article.findMany({
     // Mutes tidy the list; a search still finds everything.
@@ -281,7 +284,8 @@ fastify.get('/api/articles/grouped', async (request) => {
         select: { articles: { where: { status: 'extracted' } } },
       },
     },
-    orderBy: { title: 'asc' },
+    // Sections first, alphabetically; sources with none ('') come first and the page shows them last.
+    orderBy: [{ section: 'asc' }, { title: 'asc' }],
   });
 
   return sources
@@ -289,6 +293,7 @@ fastify.get('/api/articles/grouped', async (request) => {
     .map((s) => ({
       id: s.id,
       title: s.title,
+      section: s.section,
       feedUrl: s.feedUrl,
       articleCount: s._count.articles,
       articles: s.articles.map((a) => ({

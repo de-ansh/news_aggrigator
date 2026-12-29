@@ -1,7 +1,7 @@
 'use client';
 
 import {useState,useEffect,useCallback,useRef} from 'react';
-import {type Article,fetchArticles,fetchStarredArticles,formatDate,getReadingTime,toggleArticleStar,markAllRead} from '@/lib/api';
+import {type Article,fetchArticles,fetchSections,fetchStarredArticles,formatDate,getReadingTime,toggleArticleStar,markAllRead} from '@/lib/api';
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
 import MediumImport from '@/components/MediumImport';
@@ -19,6 +19,11 @@ export default function Home(){
   const me=useMe();
   const [articles,setArticles]=useState<Article[]>([]);
   const [filter,setFilter]=useState<Filter>('all');
+  const [section,setSection]=useState('');
+  const [sections,setSections]=useState<string[]>([]);
+  useEffect(()=>{let live=true;void fetchSections().then(list=>{if(live)setSections(list.map(x=>x.name));}).catch(()=>{});return()=>{live=false;};},[]);
+  const changeFilter=(value:Filter)=>{if(value==='starred')setSection('');setFilter(value);};
+  const changeSection=(value:string)=>{setSection(value);if(value&&filter==='starred')setFilter('all');};
   const [query,setQuery]=useState('');
   const [drawerOpen,setDrawerOpen]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -47,14 +52,14 @@ export default function Home(){
     const timer=setTimeout(async()=>{
       const before=new Date().toISOString();
       try{
-        const data=filter==='starred'?await fetchStarredArticles(query.trim(),controller.signal):await fetchArticles(query.trim(),PAGE_SIZE,0,{unread:filter==='unread',signal:controller.signal});
+        const data=filter==='starred'?await fetchStarredArticles(query.trim(),controller.signal):await fetchArticles(query.trim(),PAGE_SIZE,0,{unread:filter==='unread',signal:controller.signal,section:section||undefined});
         if(controller.signal.aborted||id!==generation.current)return;
         loadedAt.current=before;nextOffset.current=data.length;setArticles(data);setHasMore(filter!=='starred'&&data.length===PAGE_SIZE);
       }catch{if(!controller.signal.aborted&&id===generation.current)setError('Could not load articles. Check your connection and retry.');}
       finally{if(!controller.signal.aborted&&id===generation.current)setLoading(false);}
     },query.trim()?240:0);
     return()=>{clearTimeout(timer);controller.abort();more.current?.abort();more.current=null;};
-  },[filter,query,reload]);
+  },[filter,query,reload,section]);
 
   const loadMore=useCallback(async()=>{
     if(more.current||!hasMore||loading||filter==='starred')return;
@@ -62,23 +67,23 @@ export default function Home(){
     const id=generation.current;
     setLoadingMore(true);setActionError('');
     try{
-      const data=await fetchArticles(query.trim(),PAGE_SIZE,nextOffset.current,{unread:filter==='unread',signal:controller.signal});
+      const data=await fetchArticles(query.trim(),PAGE_SIZE,nextOffset.current,{unread:filter==='unread',signal:controller.signal,section:section||undefined});
       if(controller.signal.aborted||id!==generation.current)return;
       nextOffset.current+=data.length;
       setArticles(prev=>{const seen=new Set(prev.map(a=>a.id));return [...prev,...data.filter(a=>!seen.has(a.id))];});
       setHasMore(data.length===PAGE_SIZE);
     }catch{if(!controller.signal.aborted&&id===generation.current)setActionError('Could not load more articles. Try again.');}
     finally{if(more.current===controller){more.current=null;setLoadingMore(false);}}
-  },[articles.length,filter,hasMore,loading,query]);
+  },[articles.length,filter,hasMore,loading,query,section]);
 
   const markAll=async()=>{
     const before=loadedAt.current;
     if(!me?.isAdmin||!before||markingRef.current||loading||loadingMore||query.trim()||filter==='starred')return;
-    if(!window.confirm('Mark all articles in this unmuted feed as read? Articles arriving after you opened the list stay unread.'))return;
+    if(!window.confirm(section?`Mark all unmuted articles in ${section} as read? Articles arriving after you opened the list stay unread.`:'Mark all articles in this unmuted feed as read? Articles arriving after you opened the list stay unread.'))return;
     markingRef.current=true;setMarking(true);setActionError('');
     const id=generation.current;
     try{
-      await markAllRead(before);
+      await markAllRead(before,section||undefined);
       setReload(x=>x+1);
     }catch(e){if(id===generation.current)setActionError(e instanceof Error?e.message:'Could not mark articles as read. Try again.');}
     finally{markingRef.current=false;setMarking(false);}
@@ -108,9 +113,9 @@ export default function Home(){
     window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
   },[articles,selected,filter,drawerOpen]);
 
-  const title=filter==='unread'?'Unread articles':filter==='starred'?'Saved articles':'Latest articles';
+  const title=filter==='starred'?'Saved articles':section?(filter==='unread'?`Unread · ${section}`:section):filter==='unread'?'Unread articles':'Latest articles';
   return <div className={styles.pageWrapper}>
-    <Sidebar activeFilter={filter} onFilterChange={setFilter} onDrawerChange={setDrawerOpen}/>
+    <Sidebar activeFilter={filter} onFilterChange={changeFilter} onDrawerChange={setDrawerOpen} sections={sections} activeSection={section} onSectionChange={changeSection}/>
     <div className={styles.container} inert={drawerOpen}>
       <header className={styles.header}>
         <h1>Articles</h1>
@@ -125,9 +130,10 @@ export default function Home(){
             <input type="search" aria-label="Search articles" placeholder="Search articles" value={query} onChange={e=>setQuery(e.target.value)}/>
           </div>
           <div className={styles.toolbarRow}>
-            <div className={styles.filters} role="group" aria-label="Article filter">{FILTERS.map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}</div>
+            <div className={styles.filters} role="group" aria-label="Article filter">{FILTERS.map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>changeFilter(value)}>{label}</button>)}</div>
             <Link href="/grouped" className={styles.sourceLink}>By source</Link>
           </div>
+          {sections.length>0&&<label className={styles.sectionControl}>Section<select aria-label="Filter by section" value={section} onChange={e=>changeSection(e.target.value)}><option value="">Everything</option>{sections.map(name=><option key={name} value={name}>{name}</option>)}</select></label>}
           <div className={styles.secondary}><Link href="/inbox">Smart inbox</Link>{me?.isAdmin&&<details className={styles.importDetails}><summary>Import articles</summary><div className={styles.imports}><SaveLink/><MediumImport/><NewsletterImport/></div></details>}</div>
         </div>
         <section aria-label={title} aria-busy={loading} className={styles.feed}>
