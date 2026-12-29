@@ -8,6 +8,7 @@ import { isMediumHost, MEDIUM_PUBLICATION_HOSTS, mediumUrl, MediumProblem, readM
 import type { PrismaClient } from '@prisma/client';
 import { canonicalCapturedUrl, renderCapturedArticle } from './captured-article.js';
 import { articleMedia, decodeMedia, encodeMedia, enclosureLinks, fileKind, mediaFromDocument, mediaFromHtml, mediaUrl, mergeMedia, type MediaLink } from './article-media.js';
+import { backfillStackPodcastEpisodes, isStackOverflowBlog, mergeStackPodcastMedia, stackPodcastCatalog, withStackPodcast } from './stackoverflow-podcasts.js';
 import { linksInMarkdown } from './markdown-list.js';
 
 export const feedParser = new Parser({
@@ -181,6 +182,18 @@ async function feedEntries(source: { id: number; feedUrl: string; type: string }
     return entry ? [entry] : [];
   });
 
+  if (isStackOverflowBlog(source.feedUrl)) {
+    // Supplement the blog's article feed from its official podcast feed. This
+    // refreshes existing article metadata and adds matching enclosure links to
+    // new feed entries without creating a second article or reading any audio.
+    try {
+      const episodes=await stackPodcastCatalog.get();
+      if(episodes.length){
+        await backfillStackPodcastEpisodes(prisma,source.id,episodes);
+        for(const edition of entries)edition.mediaLinks=withStackPodcast(edition,episodes);
+      }
+    }catch{ /* keep ordinary blog ingestion working if optional metadata is unavailable */ }
+  }
   if (new URL(source.feedUrl).hostname !== 'tdd.cat') return entries;
 
   // Re-read only editions from 3 days before the newest story already saved, not the whole ~180-edition feed.
@@ -242,7 +255,13 @@ export async function fetchAllFeeds(logErrors = false, readEntries = feedEntries
           if (feedHtml) await prisma.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url, feedHtml: null }, data: { feedHtml } });
           const feedMediaLinks = encodeMedia(mediaLinks);
           if (feedMediaLinks) {
-            await prisma.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url }, data: { feedMediaLinks } });
+            if(isStackOverflowBlog(source.feedUrl)){
+              const existing=await prisma.article.findFirst({where:{guid,sourceId:source.id,canonicalUrl:url},select:{id:true,feedMediaLinks:true}});
+              if(existing){
+                const merged=encodeMedia(mergeStackPodcastMedia(decodeMedia(existing.feedMediaLinks),mediaLinks));
+                if(merged!==existing.feedMediaLinks)await prisma.article.updateMany({where:{id:existing.id,feedMediaLinks:existing.feedMediaLinks},data:{feedMediaLinks:merged}});
+              }
+            }else await prisma.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url }, data: { feedMediaLinks } });
             // Revive previously failed podcast-only items using only their stored feed metadata.
             const old = await prisma.article.findFirst({ where: { guid, sourceId: source.id, canonicalUrl: url, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] } }, include: { content: true } });
             if (old && !old.content) {

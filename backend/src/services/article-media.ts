@@ -48,6 +48,13 @@ function provider(value: unknown, base: string, name?: unknown, embedded = false
   const u = mediaUrl(value, base);
   if (!u) return null;
   const h = u.hostname;
+  if (['art19.com','www.art19.com'].includes(h) && /^\/shows\/[a-z0-9-]{1,100}\/episodes\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\/embed)?\/?$/i.test(u.pathname)) {
+    // ART19 embeds are publisher pages, not media files. Never mount the iframe or guess an enclosure.
+    u.hostname='art19.com';
+    u.pathname=u.pathname.replace(/\/embed\/?$|\/$/,'');
+    u.search='';
+    return link(u.href,'episode',base,label(name,'ART19 episode'));
+  }
   if (h === 'open.spotify.com' && /^\/(?:embed\/)?(?:episode|show)\/[a-zA-Z0-9]+\/?$/.test(u.pathname)) {
     u.pathname = u.pathname.replace(/^\/embed\//, '/');
     return link(u.href, 'episode', base, label(name, 'Spotify'));
@@ -181,7 +188,7 @@ export function mediaFromDocument(doc: Document, base: string): MediaLink[] {
 }
 
 export function mediaFromHtml(html: string | null | undefined, base: string): MediaLink[] {
-  if (!html || html.length > MAX_HTML || !/<(?:a|audio|video|iframe|source|meta|link|script)\b/i.test(html) || !/(audio|video|podcast|episode|iframe|\.mp3|\.m4a|\.ogg|\.oga|\.aac|\.wav|\.flac|\.opus|\.webm|\.m4v|spotify|soundcloud|youtube|acast|buzzsprout|simplecast|\.mp4)/i.test(html)) return [];
+  if (!html || html.length > MAX_HTML || !/<(?:a|audio|video|iframe|source|meta|link|script)\b/i.test(html) || !/(audio|video|podcast|episode|iframe|\.mp3|\.m4a|\.ogg|\.oga|\.aac|\.wav|\.flac|\.opus|\.webm|\.m4v|spotify|soundcloud|youtube|acast|buzzsprout|simplecast|art19|\.mp4)/i.test(html)) return [];
   try {
     const dom = new JSDOM(html, { url: base });
     try { return mediaFromDocument(dom.window.document, base); } finally { dom.window.close(); }
