@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULTS, SIZE_MAX, SIZE_MIN, Settings, parseSettings, resolveTheme } from '@/lib/reading';
+import { showTheme } from '@/lib/theme';
 import styles from './ReadingSettings.module.css';
 
 const KEY = 'reader.settings';
@@ -29,6 +30,9 @@ export function useReadingSettings() {
       return v;
     });
   }, []);
+  useEffect(() => {
+    if (loaded) showTheme(settings.theme); // the whole app, not only this page, so the list matches what you read
+  }, [loaded, settings.theme]);
   return { settings, theme: resolveTheme(settings.theme, prefersDark), change, loaded };
 }
 

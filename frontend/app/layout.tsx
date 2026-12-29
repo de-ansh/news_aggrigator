@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import OfflineSupport from '@/components/OfflineSupport';
+import { THEME_SCRIPT } from '@/lib/theme';
 import './globals.css';
 import './layout.css';
 
@@ -18,7 +19,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    // The theme script sets data-theme before React loads, so the server's <html> differs from the browser's on purpose.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
         <OfflineSupport><div className="layoutContainer">
           {children}
