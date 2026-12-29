@@ -297,3 +297,24 @@
 .collectionCount { margin-left: auto; font-size: 0.8rem; color: var(--text-muted); }
 .linkButton { background: none; border: none; color: var(--accent); padding: 0.3rem 0; font-size: 0.9rem; cursor: pointer; }
 .dialogActions { display: flex; justify-content: flex-end; margin-top: 1rem; }
+
+/* Shelves scale by available space instead of oversized covers on wide screens. */
+@media(min-width:768px){
+ .header {padding:.85rem clamp(1.25rem,3vw,2.5rem);}
+ .headerContent,.main{max-width:1120px;}
+ .main{padding:1.5rem clamp(1.25rem,3vw,2.5rem) 3rem;}
+ .grid{grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:1.5rem;}
+ .continueGrid{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));}
+ .continueCard{min-width:0;}
+ .continueActions{gap:.5rem;flex-wrap:wrap;}
+ .headerContent h1{min-width:0;}
+}
+@media(min-width:1100px){
+ .grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));}
+ .continueGrid{grid-template-columns:repeat(auto-fill,minmax(320px,1fr));}
+}
+@media(pointer:coarse){
+ .add,.back,.sort,.segmented button,.more,.resume,.menu button,.nameForm button,.collectionTools button{min-height:44px;}
+ .back,.resume{display:inline-flex;align-items:center;}
+ .more{min-width:44px;}
+}
