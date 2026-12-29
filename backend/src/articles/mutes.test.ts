@@ -84,3 +84,14 @@ test('mark all ignores hidden non-English and unclassified articles but preserve
   assert.equal((await db.userArticleState.findUnique({where:{articleId_userEmail:{articleId:arabic.id,userEmail:owner}}}))?.isRead,false);
   assert.equal(await db.userArticleState.count({where:{articleId:unknown.id}}),0);
 });
+
+
+test('mark all read leaves hidden teasers unread but includes short episode notes',async()=>{
+  const teaser=await db.article.create({data:{sourceId:a,title:'Teaser',canonicalUrl:'https://fixture.test/teaser',status:'extracted',language:'eng',content:{create:{fromFeed:true,wordCount:30,plainText:'Short preview'}}}});
+  const podcast=await db.article.create({data:{sourceId:a,title:'Episode',canonicalUrl:'https://fixture.test/episode',status:'extracted',language:'eng',feedMediaLinks:JSON.stringify([{kind:'audio',url:'https://publisher.example.com/episode.mp3',label:'Episode audio'}]),content:{create:{fromFeed:true,wordCount:5,plainText:'Show notes'}}}});
+  await db.userArticleState.create({data:{articleId:teaser.id,userEmail:owner,isStarred:true}});
+  const r=await app.inject({method:'POST',url:'/api/articles/read-all',headers,payload:{before:new Date().toISOString()}});
+  assert.deepEqual(r.json(),{marked:5});
+  assert.equal((await db.userArticleState.findUniqueOrThrow({where:{articleId_userEmail:{articleId:teaser.id,userEmail:owner}}})).isRead,false);
+  assert.equal((await db.userArticleState.findUniqueOrThrow({where:{articleId_userEmail:{articleId:podcast.id,userEmail:owner}}})).isRead,true);
+});
