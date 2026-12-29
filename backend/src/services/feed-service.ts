@@ -403,7 +403,8 @@ export async function extractPendingArticles(limit = 20, delayMs = 300, logError
   const articles = await prisma.article.findMany({
     where: { status: 'pending', OR: [{ nextTryAt: null }, { nextTryAt: { lte: new Date() } }] },
     // Newest first: a large backlog (e.g. an archive import) must not hold today's articles back for days.
-    orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
+    // Undated ones (e.g. postmortem lists) go first, or they would wait behind every dated article forever.
+    orderBy: [{ publishedAt: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }],
     take: limit,
   });
 
