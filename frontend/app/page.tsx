@@ -1,7 +1,7 @@
 'use client';
 
 import {useState,useEffect,useCallback,useRef} from 'react';
-import {type Article,fetchArticles,fetchSections,fetchStarredArticles,formatDate,getReadingTime,toggleArticleStar,markAllRead} from '@/lib/api';
+import {type Article,type Section,fetchArticles,fetchSections,fetchStarredArticles,formatDate,getReadingTime,toggleArticleStar,markAllRead} from '@/lib/api';
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
 import MediumImport from '@/components/MediumImport';
@@ -10,6 +10,8 @@ import NewsletterImport from '@/components/NewsletterImport';
 import {useMe} from '@/lib/useMe';
 import Link from 'next/link';
 import {LIST_KEY} from '@/lib/reading';
+import FeedAside from '@/components/FeedAside';
+import {QueueButton} from '@/components/QueueButton';
 
 const PAGE_SIZE=50;
 const FILTERS=[['all','All'],['unread','Unread'],['starred','Saved']] as const;
@@ -20,8 +22,9 @@ export default function Home(){
   const [articles,setArticles]=useState<Article[]>([]);
   const [filter,setFilter]=useState<Filter>('all');
   const [section,setSection]=useState('');
-  const [sections,setSections]=useState<string[]>([]);
-  useEffect(()=>{let live=true;void fetchSections().then(list=>{if(live)setSections(list.map(x=>x.name));}).catch(()=>{});return()=>{live=false;};},[]);
+  const [sectionList,setSectionList]=useState<Section[]>([]);
+  const sections=sectionList.map(x=>x.name);
+  useEffect(()=>{let live=true;void fetchSections().then(list=>{if(live)setSectionList(list);}).catch(()=>{});return()=>{live=false;};},[]);
   const changeFilter=(value:Filter)=>{if(value==='starred')setSection('');setFilter(value);};
   const changeSection=(value:string)=>{setSection(value);if(value&&filter==='starred')setFilter('all');};
   const [query,setQuery]=useState('');
@@ -150,14 +153,20 @@ export default function Home(){
               <Link ref={el=>{if(el)articleRefs.current.set(a.id,el);else articleRefs.current.delete(a.id);}} href={`/article/${a.id}`} onClick={e=>{if(!navigator.onLine){e.preventDefault();window.location.assign(e.currentTarget.href);}}} className={styles.articleLink}>
                 <div className={styles.articleMeta}><span>{a.source_title}</span>{a.published_at&&<span>{formatDate(a.published_at)}</span>}{a.word_count? <span>{getReadingTime(a.word_count)}</span>:null}</div>
                 <div className={`${styles.articleTitle} ${a.is_read?styles.read:''}`}>{a.title}</div>
+                {a.excerpt&&<p className={styles.excerpt}>{a.excerpt}</p>}
+                {/* Pictures stay on their own sites; one that fails to load is hidden rather than shown broken. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {a.lead_image&&<img className={styles.cardImage} src={a.lead_image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true;}}/>}
               </Link>
               <button type="button" className={styles.save} aria-label={a.is_starred?'Remove from saved articles':'Save article'} aria-pressed={Boolean(a.is_starred)} disabled={saving.has(a.id)} onClick={()=>void star(a)}>
                 <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill={a.is_starred?'currentColor':'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M6 4h12v16l-6-4-6 4Z"/></svg>
               </button>
+              <div className={styles.cardActions}><QueueButton item={{id:a.id,title:a.title,source:a.source_title}}/></div>
             </li>)}</ul>
             {hasMore?<button type="button" className={styles.loadMore} disabled={loadingMore||marking} onClick={()=>void loadMore()}>{loadingMore?'Loading…':'Load more articles'}</button>:<p className={styles.end}>You’ve reached the end.</p>}
           </>}
         </section>
+        <FeedAside sections={sectionList} active={section} onSection={changeSection}/>
       </main>
     </div>
   </div>;

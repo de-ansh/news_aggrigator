@@ -13,6 +13,7 @@ export interface Article {
   status: string;
   created_at: string;
   lead_image: string | null;
+  excerpt?: string | null; // the article's first sentences, in lists
   author: string | null;
   word_count: number | null;
   is_read: number;
