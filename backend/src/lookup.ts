@@ -1,3 +1,4 @@
+import { publicFetch } from './services/public-fetch.js';
 import type { FastifyInstance } from 'fastify';
 
 /**
@@ -22,7 +23,7 @@ type Dict = { phonetic?: string; phonetics?: { text?: string }[]; meanings?: { p
 type Wiki = { type?: string; title?: string; extract?: string; content_urls?: { desktop?: { page?: string } } };
 
 export async function lookUpRoutes(fastify: FastifyInstance, opts: { fetch?: typeof fetch }) {
-  const get = opts.fetch ?? fetch;
+  const get = opts.fetch ?? ((input: string | URL | Request, init?: RequestInit) => publicFetch(input, init, 512 * 1024));
   const cache = new Map<string, LookUp>();
 
   // failed: offline, slow or down (not "not found"), so the answer is shown but not cached.

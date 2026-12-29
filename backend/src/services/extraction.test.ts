@@ -5,7 +5,8 @@ import { createTempDb } from '../test/temp-db.js';
 // The service uses the app's shared Prisma client, so point it at a throwaway database before loading it.
 const temp = createTempDb();
 process.env.READER_TEST_DB = temp.url;
-const { extractPendingArticles, feedItemHtml } = await import('./feed-service.js');
+const { extractPendingArticles: extract, feedItemHtml, readPage: read } = await import('./feed-service.js');
+const extractPendingArticles = (limit:number,delay:number,log=false)=>extract(limit,delay,log,url=>read(url,globalThis.fetch));
 const db = temp.db;
 
 const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
@@ -147,9 +148,9 @@ test('direct audio/extensionless enclosure is never requested by the extractor',
   const oldFetch=globalThis.fetch;
   globalThis.fetch=(async()=>{assert.fail('Audio must never be fetched')}) as typeof fetch;
   try{
-    const direct=await readPage('https://cdn.example/episode.mp3');
+    const direct=await readPage('https://cdn.example/episode.mp3',globalThis.fetch);
     assert.equal(direct.wordCount,0);assert.match(direct.mediaLinks??'',/episode\.mp3/);
-    await assert.rejects(readPage('https://cdn.example/private.mp3?token=secret'));
+    await assert.rejects(readPage('https://cdn.example/private.mp3?token=secret',globalThis.fetch));
     const a=await add('https://cdn.example/extensionless');
     await db.article.update({where:{id:a.id},data:{feedMediaLinks:JSON.stringify([{url:a.canonicalUrl,kind:'audio',label:'Episode audio'}])}});
     const result=await extractPendingArticles(10,0);
@@ -208,4 +209,14 @@ test('ready article-list entries receive language classification before becoming
   assert.equal(result.added,2);
   const all=(await db.article.findMany({orderBy:{guid:'asc'}})).map(a=>[a.guid,a.language]);
   assert.deepEqual(all,[['arabic-ready','other'],['eng-ready','eng']]);
+});
+
+test('default article and RSS request paths refuse local address literals without network access',async()=>{
+  const {readPage,feedEntries}=await import('./feed-service.js');
+  for(const url of ['http://127.0.0.1:4000/healthz','http://2130706433/healthz','http://169.254.169.254/latest/meta-data']){
+    await assert.rejects(readPage(url),/Unsafe publisher address/);
+    await assert.rejects(feedEntries({id:sourceId,feedUrl:url,type:'rss'}),/Unsafe publisher address/);
+    await assert.rejects(feedEntries({id:sourceId,feedUrl:url,type:'article-list'}),/Unsafe publisher address/);
+    await assert.rejects(feedEntries({id:sourceId,feedUrl:url,type:'markdown-list'}),/Unsafe publisher address/);
+  }
 });

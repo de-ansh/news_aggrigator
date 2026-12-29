@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { createHash } from 'node:crypto';
-import { isIP } from 'node:net';
+import { publicDestination } from '../services/public-fetch.js';
 import { importMediumArticle, pastedContent, PASTE_MIN_WORDS, readPage } from '../services/feed-service.js';
 import { isMediumHost, MediumProblem } from '../services/medium.js';
 
@@ -10,20 +10,11 @@ const TRACKING = /^(utm_\w+|fbclid|gclid|mc_cid|mc_eid|ref_src|igshid)$/i;
 
 /**
  * The page to fetch, refusing addresses that point inside this server's network.
- * shortcut: checks the name only, not what it resolves to or redirects to; fine while only the owner can save links.
+ * The shared page transport additionally resolves, validates and pins every destination.
  */
 export function linkToFetch(value: string): URL {
-  let u: URL;
-  try {
-    u = new URL(value.trim());
-  } catch {
-    throw new LinkProblem('That isn’t a web address.');
-  }
-  const host = u.hostname.toLowerCase();
-  if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || isIP(host.replace(/^\[|\]$/g, '')) || !host.includes('.') || /\.(local|internal|localhost|lan|home|test)$/.test(host))
-    throw new LinkProblem('Enter the address of a public web page (https://…).');
-  u.hash = '';
-  return u;
+  try { return publicDestination(value.trim()); }
+  catch { throw new LinkProblem('Enter the address of a public web page (https://…).'); }
 }
 
 /** The address it is filed under: no tracking parameters, so the same page shared twice is one article. */

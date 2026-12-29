@@ -1,5 +1,7 @@
 import { lookup } from 'node:dns/promises';
 import { get } from 'node:https';
+import { isPublicIPv4, pinnedRequestOptions } from './public-fetch.js';
+export { isPublicIPv4 } from './public-fetch.js';
 import { isIP } from 'node:net';
 import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
@@ -33,17 +35,6 @@ export function mediumUrl(value: string): { url: URL; canonical: string; id: str
   return { url: u, canonical, id };
 }
 
-/** IPv4 only, with all special-use/non-public destinations denied. */
-export function isPublicIPv4(ip: string): boolean {
-  if (isIP(ip) !== 4) return false;
-  const [a,b,c] = ip.split('.').map(Number);
-  return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
-    (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 168 || b === 0 || (b === 88 && c === 99))) ||
-    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
-    (a === 203 && b === 0 && c === 113));
-}
-
 type Page = { html?: string; redirect?: string };
 async function requestPage(url: URL, signal: AbortSignal): Promise<Page> {
   // Resolve once, reject private addresses, and pin the actual TLS connection to the public address.
@@ -59,11 +50,7 @@ async function requestPage(url: URL, signal: AbortSignal): Promise<Page> {
   }
   const address = addresses[0].address;
   return new Promise((resolve, reject) => {
-    const req = get(url, {
-      agent: false, family: 4, signal,
-      lookup: (_host, _opts, cb) => cb(null, address, 4),
-      headers: { 'User-Agent': 'CleanReader/1.0 (personal reader)', Accept: 'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity' },
-    }, res => {
+    const req = get(url, pinnedRequestOptions(url,address,{ 'User-Agent': 'CleanReader/1.0 (personal reader)', Accept: 'text/html,application/xhtml+xml', 'Accept-Encoding': 'identity' },signal), res => {
       const status = res.statusCode ?? 0;
       if ([301,302,303,307,308].includes(status)) {
         const redirect = res.headers.location;

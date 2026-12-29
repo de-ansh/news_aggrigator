@@ -1,4 +1,5 @@
 import { JSDOM } from 'jsdom';
+import { publicFetch } from './public-fetch.js';
 
 // The publisher exposes a bounded list of recent BlogPosting metadata rather than RSS.
 // Never follow pagination, fetch the archive, or use arbitrary site URLs for this adapter.
@@ -59,7 +60,7 @@ async function boundedHtml(response: Response): Promise<string> {
   } finally { await reader.cancel().catch(() => {}); }
 }
 
-export function makeScaleEngineerReader(get: typeof fetch = (...args) => fetch(...args), now = Date.now) {
+export function makeScaleEngineerReader(get: typeof fetch = (input,init) => publicFetch(input,init,MAX_BYTES), now = Date.now) {
   let cache: Entry[] | null = null;
   let until = 0;
   let pending: Promise<Entry[]> | null = null;
