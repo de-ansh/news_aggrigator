@@ -19,6 +19,7 @@ export default function Home(){
   const [articles,setArticles]=useState<Article[]>([]);
   const [filter,setFilter]=useState<Filter>('all');
   const [query,setQuery]=useState('');
+  const [drawerOpen,setDrawerOpen]=useState(false);
   const [loading,setLoading]=useState(true);
   const [loadingMore,setLoadingMore]=useState(false);
   const [hasMore,setHasMore]=useState(false);
@@ -78,7 +79,7 @@ export default function Home(){
   };
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
-      if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!articles.length)return;
+      if(drawerOpen||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!articles.length)return;
       if(e.target instanceof Element&&e.target.closest('input,textarea,select,button,a,[contenteditable],[role="textbox"]'))return;
       if(e.key==='j'||e.key==='ArrowDown'||e.key==='k'||e.key==='ArrowUp'){
         e.preventDefault();
@@ -88,12 +89,12 @@ export default function Home(){
       else if(e.key==='s'&&articles[selected]){e.preventDefault();void star(articles[selected]);}
     };
     window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
-  },[articles,selected,filter]);
+  },[articles,selected,filter,drawerOpen]);
 
   const title=filter==='unread'?'Unread articles':filter==='starred'?'Saved articles':'Latest articles';
   return <div className={styles.pageWrapper}>
-    <Sidebar activeFilter={filter} onFilterChange={setFilter}/>
-    <div className={styles.container}>
+    <Sidebar activeFilter={filter} onFilterChange={setFilter} onDrawerChange={setDrawerOpen}/>
+    <div className={styles.container} inert={drawerOpen}>
       <header className={styles.header}>
         <h1>Articles</h1>
         <nav aria-label="Reading shortcuts" className={styles.shortcuts}>

@@ -21,3 +21,18 @@
 .queueControls {display:flex;flex-wrap:wrap;gap:.4rem;}
 .now {font-size:.9rem;color:var(--accent);border:1px solid var(--border);padding:.75rem;border-radius:5px;margin:1rem 0;}
 @media(max-width:480px){.row{gap:.6rem;align-items:flex-start;flex-wrap:wrap;}.rowInfo{min-width:calc(100% - 5rem);}.row button {margin-left:4rem;}.queueControls button{margin-left:0;}.page{padding-top:1.25rem;}}
+
+/* Keep a readable measure on phones and portrait tablets; give the shelf its own
+   column on landscape tablets and laptops without changing reading order. */
+.readingColumn,.bookColumn {min-width:0;}
+@media(min-width:1000px) {
+  .readingPage {max-width:1180px;}
+  .readingGrid {display:grid;grid-template-columns:minmax(0,1.28fr) minmax(0,1fr);gap:clamp(1.5rem,4vw,3.5rem);align-items:start;}
+  .readingColumn .section:first-child,.bookColumn {margin-top:0;}
+  .bookColumn {border-left:1px solid var(--border);padding-left:clamp(1.25rem,3vw,2.5rem);}
+  .readingPage .sectionHeading {flex-wrap:wrap;gap:.5rem;}
+  .readingPage .row {gap:.65rem;}
+  .readingPage .row button {min-height:40px;}
+}
+@media(min-width:768px) and (max-width:999px){.readingPage {padding:2rem 2.5rem;}}
+@media(pointer:coarse){.nav a,.page button {min-height:44px;display:inline-flex;align-items:center;}}

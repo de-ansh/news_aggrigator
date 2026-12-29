@@ -21,6 +21,7 @@ interface SidebarProps {
   activeFilter?: 'all' | 'unread' | 'starred';
   onFilterChange?: (filter: 'all' | 'unread' | 'starred') => void;
   viewMode?: 'default' | 'bySource';
+  onDrawerChange?: (open:boolean)=>void;
 }
 
 export default function Sidebar({ 
@@ -28,17 +29,18 @@ export default function Sidebar({
   activeSource, 
   activeFilter = 'all',
   onFilterChange,
-  viewMode = 'default'
+  onDrawerChange
 }: SidebarProps) {
   const me = useMe();
   const [isOpen, setIsOpen] = useState(false);
   const toggle=useRef<HTMLButtonElement>(null);
   const close=useRef<HTMLButtonElement>(null);
+  const panel=useRef<HTMLElement>(null);
   const wasOpen=useRef(false);
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
-    const media = window.matchMedia('(max-width: 767px)');
+    const media = window.matchMedia('(max-width: 1023px)');
     const update = () => {
       setIsMobile(media.matches);
       setIsOpen(!media.matches);
@@ -50,12 +52,20 @@ export default function Sidebar({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isMobile && isOpen) setIsOpen(false)
+      if(!isMobile||!isOpen)return;
+      if(e.key==='Escape'){e.preventDefault();setIsOpen(false);return;}
+      if(e.key==='Tab'&&panel.current){
+        const focusable=[...panel.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled])')].filter(el=>el.getClientRects().length>0);
+        const first=focusable[0],last=focusable.at(-1);
+        if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}
+        else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [isMobile, isOpen])
 
+  useEffect(()=>{onDrawerChange?.(isMobile&&isOpen);},[isMobile,isOpen,onDrawerChange]);
   useEffect(()=>{if(isMobile&&isOpen)close.current?.focus();else if(isMobile&&wasOpen.current)toggle.current?.focus();wasOpen.current=isMobile&&isOpen;},[isMobile,isOpen]);
 
   const totalUnread = sources.reduce((sum, source) => sum + source.unreadCount, 0);
@@ -91,7 +101,7 @@ export default function Sidebar({
       )}
 
       {/* Sidebar */}
-      <aside id="reader-sidebar" aria-label="Reader navigation" className={`${styles.sidebar} ${isOpen ? styles.open : ''}`}>
+      <aside ref={panel} id="reader-sidebar" aria-label="Reader navigation" role={isMobile&&isOpen?'dialog':undefined} aria-modal={isMobile&&isOpen?true:undefined} className={`${styles.sidebar} ${isOpen ? styles.open : ''}`}>
         <div className={styles.sidebarContent}>
           {/* Header */}
           <div className={styles.header}>

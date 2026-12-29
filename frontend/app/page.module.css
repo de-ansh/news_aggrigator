@@ -48,6 +48,24 @@
 .end, .actionError { padding:1.1rem 0; font-size:.875rem; color:var(--text-muted); text-align:center; }
 .actionError { color:var(--text); }
 .container :where(button,a):focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+@media(min-width:768px){
+ .toolbar{grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.7rem;margin-bottom:1.25rem;}
+ .search{grid-column:1/-1;}
+ .toolbarRow{justify-content:flex-start;gap:1rem;}
+ .secondary{justify-content:flex-end;}
+ .toolbar:has(.importDetails[open]) .secondary{grid-column:1/-1;}
+}
+@media(min-width:1024px) {
+ .shortcuts {display:none;}
+ .secondary>a{display:none;}
+ .header{min-height:64px;}
+ .main{width:min(100%,900px);}
+}
+@media(min-width:768px) and (max-width:1023px){
+ .header h1{margin-left:3.1rem;min-height:44px;display:flex;align-items:center;}
+ .header{padding:.7rem 1rem;min-height:64px;}
+ .main{padding:1.4rem 1.5rem 3rem;}
+}
 @media(max-width:767px) {
  .header { flex-wrap:wrap; gap:.15rem; padding:.8rem 1rem .2rem; }
  .header h1 { margin-left:3rem; min-height:40px; display:flex; align-items:center; }
