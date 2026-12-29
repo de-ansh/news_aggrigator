@@ -42,6 +42,16 @@ export async function importNewsletter(input: { format: 'text' | 'html' | 'eml';
   return res.json();
 }
 
+/** Save any web page. A site that can't be read throws with `canPaste`: ask for the article's text and send it again. */
+export async function saveLink(input: { url: string; title?: string; text?: string }): Promise<{ id: number }> {
+  const res = await fetch(`${API_BASE}/api/articles/save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw Object.assign(new Error(typeof body.error === 'string' ? body.error : 'Could not save the link.'), { canPaste: body.canPaste === true });
+  }
+  return res.json();
+}
+
 export async function importMedium(input: { url: string; title?: string; text?: string }): Promise<{ id: number }> {
   const res = await fetch(`${API_BASE}/api/articles/medium/import`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
@@ -115,8 +125,8 @@ export async function fetchArticle(id: number): Promise<Article> {
 }
 
 /** The owner's pasted copy of an article's full text, replacing the summary. Throws with the server's reason. */
-export async function pasteArticleText(id: number, text: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/articles/${id}/text`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+export async function pasteArticleText(id: number, text: string, html?: string | null): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/articles/${id}/text`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(html ? { text, html } : { text }) });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Could not save the text.');
 }
 
@@ -143,7 +153,9 @@ export async function fetchMe(): Promise<Me> {
 export async function fetchSources(): Promise<Source[]> {
   const res = await fetch(`${API_BASE}/api/sources`);
   if (!res.ok) throw new Error('Failed to fetch sources');
-  return res.json();
+  // The server sends its own (camelCase) field names; this page always read snake_case and showed blanks.
+  const rows: { id: number; type: string; feedUrl: string; title: string; lastFetchedAt: string | null; createdAt: string }[] = await res.json();
+  return rows.map((r) => ({ id: r.id, type: r.type, feed_url: r.feedUrl, title: r.title, last_fetched_at: r.lastFetchedAt, created_at: r.createdAt }));
 }
 
 export async function addSource(title: string, feedUrl: string): Promise<void> {
@@ -154,6 +166,31 @@ export async function addSource(title: string, feedUrl: string): Promise<void> {
   });
   if (!res.ok) throw new Error('Failed to add source');
 }
+
+export type Mute = { id: number; kind: 'word' | 'source'; value: string };
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Something went wrong.');
+  return data;
+}
+export const fetchMutes = () => call<Mute[]>('/api/mutes');
+export const addMute = (kind: Mute['kind'], value: string) => call<Mute>('/api/mutes', { method: 'POST', body: JSON.stringify({ kind, value }) });
+export const removeMute = (id: number) => call<{ removed: number }>(`/api/mutes/${id}`, { method: 'DELETE' });
+/** Mark every article in the list as read, up to when it was loaded (`before`). */
+export const markAllRead = (before: string) => call<{ marked: number }>('/api/articles/read-all', { method: 'POST', body: JSON.stringify({ before }) });
+
+async function sourceTool<T>(path: string, body: object): Promise<T> {
+  const res = await fetch(`${API_BASE}/api/sources/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Something went wrong.');
+  return data;
+}
+/** The feed for a website's address (or the address itself when it already is a feed). */
+export const findFeed = (address: string) => sourceTool<{ feed_url: string; title: string }>('find', { address });
+/** Add the feeds in an OPML file from another reader. */
+export const importOpml = (opml: string) => sourceTool<{ added: number; skipped: number }>('opml', { opml });
+export const OPML_EXPORT_URL = `${API_BASE}/api/sources/opml`;
 
 export async function deleteSource(id: number): Promise<void> {
   const res = await fetch(`${API_BASE}/api/sources/${id}`, { method: 'DELETE' });

@@ -1,10 +1,11 @@
 'use client';
 
 import {useState,useEffect,useCallback,useRef} from 'react';
-import {type Article,fetchArticles,fetchStarredArticles,formatDate,getReadingTime,toggleArticleStar} from '@/lib/api';
+import {type Article,fetchArticles,fetchStarredArticles,formatDate,getReadingTime,toggleArticleStar,markAllRead} from '@/lib/api';
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
 import MediumImport from '@/components/MediumImport';
+import SaveLink from '@/components/SaveLink';
 import NewsletterImport from '@/components/NewsletterImport';
 import {useMe} from '@/lib/useMe';
 import Link from 'next/link';
@@ -33,18 +34,22 @@ export default function Home(){
   const more=useRef<AbortController|null>(null);
   const nextOffset=useRef(0);
   const articleRefs=useRef(new Map<number,HTMLAnchorElement>());
+  const loadedAt=useRef<string|null>(null);
+  const markingRef=useRef(false);
+  const [marking,setMarking]=useState(false);
 
   useEffect(()=>{try{sessionStorage.setItem(LIST_KEY,JSON.stringify(articles.map(a=>a.id)));}catch{}},[articles]);
   useEffect(()=>{
     const id=++generation.current;
     const controller=new AbortController();
-    more.current?.abort();more.current=null;nextOffset.current=0;
+    more.current?.abort();more.current=null;nextOffset.current=0;loadedAt.current=null;
     setArticles([]);setSelected(-1);setHasMore(false);setLoading(true);setLoadingMore(false);setError('');setActionError('');
     const timer=setTimeout(async()=>{
+      const before=new Date().toISOString();
       try{
         const data=filter==='starred'?await fetchStarredArticles(query.trim(),controller.signal):await fetchArticles(query.trim(),PAGE_SIZE,0,{unread:filter==='unread',signal:controller.signal});
         if(controller.signal.aborted||id!==generation.current)return;
-        nextOffset.current=data.length;setArticles(data);setHasMore(filter!=='starred'&&data.length===PAGE_SIZE);
+        loadedAt.current=before;nextOffset.current=data.length;setArticles(data);setHasMore(filter!=='starred'&&data.length===PAGE_SIZE);
       }catch{if(!controller.signal.aborted&&id===generation.current)setError('Could not load articles. Check your connection and retry.');}
       finally{if(!controller.signal.aborted&&id===generation.current)setLoading(false);}
     },query.trim()?240:0);
@@ -66,6 +71,18 @@ export default function Home(){
     finally{if(more.current===controller){more.current=null;setLoadingMore(false);}}
   },[articles.length,filter,hasMore,loading,query]);
 
+  const markAll=async()=>{
+    const before=loadedAt.current;
+    if(!me?.isAdmin||!before||markingRef.current||loading||loadingMore||query.trim()||filter==='starred')return;
+    if(!window.confirm('Mark all articles in this unmuted feed as read? Articles arriving after you opened the list stay unread.'))return;
+    markingRef.current=true;setMarking(true);setActionError('');
+    const id=generation.current;
+    try{
+      await markAllRead(before);
+      setReload(x=>x+1);
+    }catch(e){if(id===generation.current)setActionError(e instanceof Error?e.message:'Could not mark articles as read. Try again.');}
+    finally{markingRef.current=false;setMarking(false);}
+  };
   const star=async(a:Article)=>{
     if(savingRef.current.has(a.id))return;
     savingRef.current.add(a.id);setSaving(new Set(savingRef.current));setActionError('');
@@ -111,10 +128,14 @@ export default function Home(){
             <div className={styles.filters} role="group" aria-label="Article filter">{FILTERS.map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}</div>
             <Link href="/grouped" className={styles.sourceLink}>By source</Link>
           </div>
-          <div className={styles.secondary}><Link href="/inbox">Smart inbox</Link>{me?.isAdmin&&<details className={styles.importDetails}><summary>Import articles</summary><div className={styles.imports}><MediumImport/><NewsletterImport/></div></details>}</div>
+          <div className={styles.secondary}><Link href="/inbox">Smart inbox</Link>{me?.isAdmin&&<details className={styles.importDetails}><summary>Import articles</summary><div className={styles.imports}><SaveLink/><MediumImport/><NewsletterImport/></div></details>}</div>
         </div>
         <section aria-label={title} aria-busy={loading} className={styles.feed}>
-          <h2>{title}</h2>
+          <div className={styles.feedHeading}>
+            <h2>{title}</h2>
+            {me?.isAdmin&&!loading&&!query.trim()&&filter!=='starred'&&articles.some(a=>!a.is_read)&&<button type="button" className={styles.markAll} disabled={marking||loadingMore} onClick={()=>void markAll()}>{marking?'Marking…':'Mark all as read'}</button>}
+          </div>
+          {actionError&&<p role="alert" className={styles.actionError}>{actionError}</p>}
           {loading?<p role="status" className={styles.message}>Loading articles…</p>:error?<div role="alert" className={styles.message}><p>{error}</p><button type="button" onClick={()=>setReload(x=>x+1)}>Retry</button></div>:!articles.length?<div className={styles.message}>
             <p>{query.trim()?'No matching articles.':filter==='starred'?'Nothing saved yet.':filter==='unread'?'You’re all caught up.':'No articles yet.'}</p>
             {query.trim()?<button onClick={()=>setQuery('')}>Clear search</button>:filter!=='all'?<button onClick={()=>setFilter('all')}>Browse all articles</button>:me?.isAdmin?<Link href="/sources">Add sources</Link>:null}
@@ -128,8 +149,7 @@ export default function Home(){
                 <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill={a.is_starred?'currentColor':'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M6 4h12v16l-6-4-6 4Z"/></svg>
               </button>
             </li>)}</ul>
-            {actionError&&<p role="alert" className={styles.actionError}>{actionError}</p>}
-            {hasMore?<button type="button" className={styles.loadMore} disabled={loadingMore} onClick={()=>void loadMore()}>{loadingMore?'Loading…':'Load more articles'}</button>:<p className={styles.end}>You’ve reached the end.</p>}
+            {hasMore?<button type="button" className={styles.loadMore} disabled={loadingMore||marking} onClick={()=>void loadMore()}>{loadingMore?'Loading…':'Load more articles'}</button>:<p className={styles.end}>You’ve reached the end.</p>}
           </>}
         </section>
       </main>

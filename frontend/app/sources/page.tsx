@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Source, fetchSources, addSource, deleteSource } from '@/lib/api';
+import { Source, fetchSources, addSource, deleteSource, findFeed, importOpml, OPML_EXPORT_URL, fetchMutes, addMute, removeMute, type Mute } from '@/lib/api';
 import { useMe } from '@/lib/useMe';
 import styles from './page.module.css';
 
@@ -12,10 +12,22 @@ export default function SourcesPage() {
   const [sources, setSources] = useState<Source[]>([]);
   const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState('');
-  const [feedUrl, setFeedUrl] = useState('');
+  const [address, setAddress] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const [mutes, setMutes] = useState<Mute[]>([]);
+  const [word, setWord] = useState('');
+  const loadMutes = () => fetchMutes().then(setMutes).catch(console.error);
+  const mutedSource = (id: number) => mutes.find((m) => m.kind === 'source' && m.value === String(id));
+  const toggleMute = async (id: number) => {
+    const m = mutedSource(id);
+    await (m ? removeMute(m.id) : addMute('source', String(id))).catch(console.error);
+    loadMutes();
+  };
 
   const loadSources = async () => {
+    loadMutes();
     try {
       const data = await fetchSources();
       setSources(data);
@@ -32,16 +44,20 @@ export default function SourcesPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title || !feedUrl) return;
+    if (!address.trim()) return;
 
     setSubmitting(true);
+    setMessage('');
     try {
-      await addSource(title, feedUrl);
+      const feed = await findFeed(address);
+      const name = title.trim() || feed.title;
+      await addSource(name, feed.feed_url);
       setTitle('');
-      setFeedUrl('');
+      setAddress('');
       await loadSources();
+      setMessage(`Added ${name} (${feed.feed_url}). Its articles arrive with the next refresh.`);
     } catch (e) {
-      console.error(e);
+      setMessage(e instanceof Error ? e.message : 'Could not add the source.');
     } finally {
       setSubmitting(false);
     }
@@ -76,22 +92,67 @@ export default function SourcesPage() {
         <form className={styles.form} onSubmit={handleSubmit}>
           <input
             type="text"
-            placeholder="Feed title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            inputMode="url"
+            aria-label="Website or feed address"
+            placeholder="Website or feed address, e.g. stripe.com/blog"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
             required
           />
-          <input
-            type="url"
-            placeholder="RSS feed URL"
-            value={feedUrl}
-            onChange={(e) => setFeedUrl(e.target.value)}
-            required
-          />
+          <input type="text" aria-label="Name (optional)" placeholder="Name (optional: the feed's own name otherwise)" value={title} onChange={(e) => setTitle(e.target.value)} />
           <button type="submit" disabled={submitting}>
-            {submitting ? 'Adding...' : 'Add'}
+            {submitting ? 'Finding the feed…' : 'Add'}
           </button>
         </form>
+        {message && <p className={styles.message} role="status">{message}</p>}
+        <div className={styles.opml}>
+          <a href={OPML_EXPORT_URL} download>Export subscriptions (OPML)</a>
+          <label>
+            Import OPML…
+            <input
+              type="file"
+              accept=".opml,.xml,text/xml,text/x-opml,application/xml"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                setMessage('');
+                try {
+                  const { added, skipped } = await importOpml(await file.text());
+                  await loadSources();
+                  setMessage(`Imported ${added} new feed${added === 1 ? '' : 's'}${skipped ? `; ${skipped} you already follow` : ''}.`);
+                } catch (err) {
+                  setMessage(err instanceof Error ? err.message : 'Could not import that file.');
+                }
+              }}
+            />
+          </label>
+        </div>
+
+        <section className={styles.mutedWords} aria-label="Muted words">
+          <h2>Muted words</h2>
+          <p>Articles whose title contains one of these are hidden from the list (searching still finds them).</p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!word.trim()) return;
+              await addMute('word', word).catch(console.error);
+              setWord('');
+              loadMutes();
+            }}
+          >
+            <input aria-label="Word to mute" placeholder="e.g. crypto" value={word} onChange={(e) => setWord(e.target.value)} maxLength={100} />
+            <button type="submit">Mute</button>
+          </form>
+          <ul>
+            {mutes.filter((m) => m.kind === 'word').map((m) => (
+              <li key={m.id}>
+                {m.value}
+                <button aria-label={`Unmute ${m.value}`} onClick={() => removeMute(m.id).then(loadMutes)}>×</button>
+              </li>
+            ))}
+          </ul>
+        </section>
 
         {loading ? (
           <div className={styles.loading}>Loading...</div>
@@ -118,6 +179,9 @@ export default function SourcesPage() {
                     </div>
                   )}
                 </div>
+                <button className={styles.muteBtn} onClick={() => toggleMute(source.id)} aria-pressed={!!mutedSource(source.id)} title="Hide this source's articles from the list">
+                  {mutedSource(source.id) ? 'Unmute' : 'Mute'}
+                </button>
                 <button 
                   className={styles.deleteBtn}
                   onClick={() => handleDelete(source.id)}
