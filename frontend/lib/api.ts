@@ -100,19 +100,20 @@ export async function prepareBackgroundAudio(parts: string[], signal: AbortSigna
   return {blob,offsets};
 }
 
-export async function fetchArticles(query?: string, limit = 50, offset = 0): Promise<Article[]> {
+export async function fetchArticles(query?: string, limit = 50, offset = 0, options:{unread?:boolean;signal?:AbortSignal}={}): Promise<Article[]> {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
   params.set('limit', String(limit));
   params.set('offset', String(offset));
-  
-  const res = await fetch(`${API_BASE}/api/articles?${params}`);
+  if(options.unread)params.set('unread','1');
+  const res = await fetch(`${API_BASE}/api/articles?${params}`,{signal:options.signal});
   if (!res.ok) throw new Error('Failed to fetch articles');
   return res.json();
 }
 
-export async function fetchStarredArticles(): Promise<Article[]> {
-  const res = await fetch(`${API_BASE}/api/articles/starred`);
+export async function fetchStarredArticles(query?:string, signal?:AbortSignal): Promise<Article[]> {
+  const params=new URLSearchParams();if(query)params.set('q',query);
+  const res = await fetch(`${API_BASE}/api/articles/starred?${params}`,{signal});
   if (!res.ok) throw new Error('Failed to fetch starred articles');
   return res.json();
 }
@@ -134,7 +135,8 @@ export async function markArticleRead(id: number): Promise<void> {
 }
 
 export async function toggleArticleStar(id: number): Promise<void> {
-  await fetch(`${API_BASE}/api/articles/${id}/star`, { method: 'POST' });
+  const res=await fetch(`${API_BASE}/api/articles/${id}/star`, { method: 'POST' });
+  if(!res.ok)throw new Error('Could not update saved article.');
 }
 
 export interface Me {
