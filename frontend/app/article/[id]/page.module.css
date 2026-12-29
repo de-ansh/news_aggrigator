@@ -342,3 +342,4 @@
 .pasteForm button { padding: 0.45rem 0.9rem; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--text); cursor: pointer; }
 .pasteForm button[type='submit'] { background: var(--accent); border-color: transparent; color: #fff; }
 .pasteForm button:disabled { opacity: 0.5; cursor: default; }
+.pasteForm small { font-size: 0.78rem; color: var(--text-muted); }

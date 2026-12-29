@@ -124,8 +124,8 @@ export async function fetchArticle(id: number): Promise<Article> {
 }
 
 /** The owner's pasted copy of an article's full text, replacing the summary. Throws with the server's reason. */
-export async function pasteArticleText(id: number, text: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/articles/${id}/text`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+export async function pasteArticleText(id: number, text: string, html?: string | null): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/articles/${id}/text`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(html ? { text, html } : { text }) });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Could not save the text.');
 }
 
