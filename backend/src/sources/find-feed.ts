@@ -74,14 +74,20 @@ export async function findFeed(address: string, get: Get = defaultGet): Promise<
 
 const xmlEscape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** Your subscriptions as OPML, the file other feed readers import. */
-export function opmlFor(sources: { title: string; feedUrl: string }[]): string {
-  const lines = sources.map((s) => `    <outline type="rss" text="${xmlEscape(s.title)}" title="${xmlEscape(s.title)}" xmlUrl="${xmlEscape(s.feedUrl)}"/>`);
+/** Your subscriptions as OPML, the file other feed readers import; each section is a folder. */
+export function opmlFor(sources: { title: string; feedUrl: string; section: string }[]): string {
+  const feed = (s: { title: string; feedUrl: string }, indent: string) => `${indent}<outline type="rss" text="${xmlEscape(s.title)}" title="${xmlEscape(s.title)}" xmlUrl="${xmlEscape(s.feedUrl)}"/>`;
+  const lines: string[] = [];
+  for (const name of [...new Set(sources.map((s) => s.section))]) {
+    const inSection = sources.filter((s) => s.section === name);
+    if (!name) lines.push(...inSection.map((s) => feed(s, '    ')));
+    else lines.push(`    <outline text="${xmlEscape(name)}" title="${xmlEscape(name)}">`, ...inSection.map((s) => feed(s, '      ')), '    </outline>');
+  }
   return `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">\n  <head><title>Clean Reader subscriptions</title></head>\n  <body>\n${lines.join('\n')}\n  </body>\n</opml>\n`;
 }
 
-/** The web feeds in an OPML file (any folder depth), once each. */
-export function sourcesInOpml(xml: string): { title: string; feed_url: string }[] {
+/** The web feeds in an OPML file (any folder depth), once each; a feed's section is the folder it sits in. */
+export function sourcesInOpml(xml: string): { title: string; feed_url: string; section: string }[] {
   let doc: Document;
   try {
     doc = new JSDOM(xml, { contentType: 'text/xml' }).window.document;
@@ -90,7 +96,7 @@ export function sourcesInOpml(xml: string): { title: string; feed_url: string }[
   }
   if (doc.documentElement?.nodeName !== 'opml') throw new FeedProblem('That isn’t an OPML file.');
   const seen = new Set<string>();
-  const found: { title: string; feed_url: string }[] = [];
+  const found: { title: string; feed_url: string; section: string }[] = [];
   for (const o of doc.querySelectorAll('outline[xmlUrl]')) {
     let url: URL;
     try {
@@ -100,7 +106,9 @@ export function sourcesInOpml(xml: string): { title: string; feed_url: string }[
     }
     if (!publicWebUrl(url) || seen.has(url.href)) continue;
     seen.add(url.href);
-    found.push({ title: (o.getAttribute('text') || o.getAttribute('title') || url.hostname).trim().slice(0, 200), feed_url: url.href });
+    const folder = o.parentElement?.nodeName === 'outline' ? o.parentElement : null;
+    const section = (folder?.getAttribute('text') || folder?.getAttribute('title') || '').trim().slice(0, 40);
+    found.push({ title: (o.getAttribute('text') || o.getAttribute('title') || url.hostname).trim().slice(0, 200), feed_url: url.href, section });
   }
   return found;
 }
