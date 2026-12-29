@@ -52,7 +52,7 @@ export default function SourcesPage() {
     try {
       const feed = await findFeed(address);
       const name = title.trim() || feed.title;
-      await addSource(name, feed.feed_url);
+      await addSource(name, feed.feed_url, feed.type);
       setTitle('');
       setAddress('');
       await loadSources();
@@ -81,7 +81,7 @@ export default function SourcesPage() {
           <button className={styles.backBtn} onClick={() => router.push('/')}>
             ← Back
           </button>
-          <h1>RSS Sources</h1>
+          <h1>Sources</h1>
         </div>
       </header>
 
