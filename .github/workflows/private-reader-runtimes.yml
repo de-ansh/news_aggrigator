@@ -38,6 +38,7 @@ jobs:
           touch auth.env
           ADMIN_EMAIL=owner@example.test docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
           ADMIN_EMAIL=owner@example.test docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile reader-semantic --profile reader-neural config --quiet
+          ADMIN_EMAIL=owner@example.test docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile reader-semantic --profile reader-neural config --format json | python3 -c 'import json,sys; services=json.load(sys.stdin)["services"]; sentinel="sha256:"+"0"*64; assert all(services[n]["image"]==sentinel and services[n]["pull_policy"]=="never" and "build" not in services[n] for n in ("reader-embedding","reader-neural"))'
       - name: Verify public model assets
         run: python3 scripts/prepare-private-reader-models.py "$RUNNER_TEMP/reader-models"
       - name: Build exact runtime candidates
@@ -52,8 +53,10 @@ jobs:
           embedding_net=reader-runtime-test_reader-embedding-private
           neural_net=reader-runtime-test_reader-neural-private
           docker network create edge
-          docker tag clean-reader-embedding-ci reader-runtime-test-reader-embedding:latest
-          docker tag clean-reader-neural-ci reader-runtime-test-reader-neural:latest
+          export READER_EMBEDDING_IMAGE_ID="$(docker image inspect -f '{{.Id}}' clean-reader-embedding-ci)"
+          export READER_NEURAL_IMAGE_ID="$(docker image inspect -f '{{.Id}}' clean-reader-neural-ci)"
+          # No optional service can be built or pulled by the generic deployment.
+          "${dc[@]}" config --format json | python3 -c 'import json,os,re,sys; services=json.load(sys.stdin)["services"]; pairs=[("reader-embedding","READER_EMBEDDING_IMAGE_ID"),("reader-neural","READER_NEURAL_IMAGE_ID")]; assert all(re.fullmatch(r"sha256:[0-9a-f]{64}",os.environ[k]) and services[n]["image"]==os.environ[k] and services[n]["pull_policy"]=="never" and "build" not in services[n] for n,k in pairs)'
           cleanup() {
             status=$?
             if [ "$status" -ne 0 ]; then
@@ -72,6 +75,8 @@ jobs:
           for service in reader-embedding reader-neural; do
             cid=$("${dc[@]}" ps -q "$service")
             test "$(docker inspect -f '{{.State.Running}}' "$cid")" = true
+            if [ "$service" = reader-embedding ]; then expected="$READER_EMBEDDING_IMAGE_ID"; else expected="$READER_NEURAL_IMAGE_ID"; fi
+            test "$(docker inspect -f '{{.Image}}' "$cid")" = "$expected"
             test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$cid")" = true
             test "$(docker inspect -f '{{len .HostConfig.Tmpfs}}' "$cid")" = 1
             test "$(docker inspect -f '{{len .NetworkSettings.Networks}}' "$cid")" = 1
