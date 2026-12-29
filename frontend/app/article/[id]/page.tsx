@@ -214,7 +214,7 @@ export default function ArticlePage() {
       const t = e.target;
       if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.closest('[role="textbox"]'))) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (showMarks) return; // the notes panel has the keyboard (Escape closes it, not the article)
+      if (showMarks || explaining || lookingUp) return; // an open panel has the keyboard (Escape closes it, not the article)
       if (e.key === 'Escape') {
         e.preventDefault();
         router.push('/');
@@ -229,7 +229,7 @@ export default function ArticlePage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [article, router, handleStar, next, showMarks]);
+  }, [article, router, handleStar, next, showMarks, explaining, lookingUp]);
 
   // Selected text in the article: where it is in the article's text, for a highlight.
   useEffect(() => {
@@ -307,6 +307,11 @@ export default function ArticlePage() {
 
   useEffect(() => () => stopListening(), [id, stopListening]); // another article: stop reading this one
   useEffect(() => setBack(null), [id]); // a scroll position belongs to its article
+  useEffect(() => {
+    // Panels belong to their article too: don't carry one (or its passage) into the next.
+    setExplaining(null);
+    setLookingUp(null);
+  }, [id]);
 
   const goToMark = (position: string) => {
     const span = parseSpan(position);

@@ -97,10 +97,10 @@ export function localWriter(env: NodeJS.ProcessEnv, transport: typeof fetch = fe
 
 type Saved = { mainPoint: string[]; keyTerms: string[]; plain: string | null };
 
-export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null }> = async (fastify, { db, embed, write }) => {
+export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null; savedWriteMs?: number }> = async (fastify, { db, embed, write, savedWriteMs = 20_000 }) => {
   const passages = new Map<string, string>();
-  const plainWords = (title: string, points: string[]) =>
-    write!(SYSTEM, `This is the main point of an article titled "${title}". Say it again in simpler words, in 3 to 4 short sentences. Text:\n\n${points.join(' ')}`, AbortSignal.timeout(DEADLINE_MS));
+  const plainWords = (title: string, points: string[], ms: number) =>
+    write!(SYSTEM, `This is the main point of an article titled "${title}". Say it again in simpler words, in 3 to 4 short sentences. Text:\n\n${points.join(' ')}`, AbortSignal.timeout(ms));
 
   fastify.get('/api/explain/status', async (request, reply) => {
     if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
@@ -132,7 +132,8 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     }
     if (saved.plain === null && write) {
       // A writer failure still leaves the main point; plain words are tried again next time.
-      saved.plain = await plainWords(article.title, saved.mainPoint).catch(() => null);
+      // A saved main point is already there to show: don't hold it back long for a slow writer.
+      saved.plain = await plainWords(article.title, saved.mainPoint, article.explanation ? savedWriteMs : DEADLINE_MS).catch(() => null);
     }
     const data = { mainPoint: JSON.stringify(saved.mainPoint), keyTerms: JSON.stringify(saved.keyTerms), plain: saved.plain };
     await db.articleExplanation.upsert({ where: { articleId: id }, create: { articleId: id, ...data }, update: data });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import { createTempDb } from './test/temp-db.js';
 import { installOwnerAuth } from './owner-auth.js';
-import { explainRoutes, keyTerms, sentences, localWriter, tidy } from './explain.js';
+import { explainRoutes, keyTerms, sentences, localWriter, tidy, type Write } from './explain.js';
 
 // Fictional text only. "pool" sentences are the article's subject; the "lunch" ones are an aside.
 const TEXT = [
@@ -23,12 +23,12 @@ const embed = async (inputs: string[]) => {
   return inputs.map((s) => { const v = [s.includes('pool') ? 1 : 0.1, s.includes('lunch') ? 1 : 0.1]; const n = Math.hypot(...v); return v.map((x) => x / n); });
 };
 let writeReply = 'In plain words: they made a setting bigger and it broke things.';
-const write = async () => { calls.write++; return writeReply; };
+const write: Write = async () => { calls.write++; return writeReply; };
 
-async function app(opts: { embed?: typeof embed | null; write?: typeof write | null } = {}) {
+async function app(opts: { embed?: typeof embed | null; write?: Write | null; savedWriteMs?: number } = {}) {
   const a = Fastify();
   installOwnerAuth(a, owner);
-  await a.register(explainRoutes, { db: temp.db, embed: opts.embed === undefined ? embed : opts.embed, write: opts.write === undefined ? write : opts.write });
+  await a.register(explainRoutes, { db: temp.db, embed: opts.embed === undefined ? embed : opts.embed, write: opts.write === undefined ? write : opts.write, savedWriteMs: opts.savedWriteMs });
   return a;
 }
 const source = await temp.db.source.create({ data: { title: 'Fictional feed', feedUrl: 'https://example.test/rss' } });
@@ -130,4 +130,17 @@ test('the writer refuses an unapproved model before sending any text', async () 
 test('tidy drops comparisons and repeated sentences from the small model', () => {
   assert.equal(tidy("The DNS got simpler. It's like moving house. This makes it reliable. It is like a club. This makes it reliable."), 'The DNS got simpler. This makes it reliable.');
   assert.equal(tidy("It's like a toy."), "It's like a toy.", 'never empties the answer');
+});
+
+test('a stalled writer does not hold back a saved main point', async () => {
+  const { id } = await article(TEXT);
+  await post(await app({ write: null }), `/api/articles/${id}/explain`);
+  const stalled = (_s: string, _u: string, signal: AbortSignal) => new Promise<string>((_, reject) => signal.addEventListener('abort', () => reject(new Error('timed out'))));
+  const keepAlive = setTimeout(() => {}, 5000); // AbortSignal.timeout alone doesn't keep the test process running
+  const started = Date.now();
+  const r = await post(await app({ write: stalled, savedWriteMs: 50 }), `/api/articles/${id}/explain`);
+  clearTimeout(keepAlive);
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.json().plain, null);
+  assert.ok(Date.now() - started < 2000);
 });
