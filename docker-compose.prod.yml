@@ -36,7 +36,7 @@ services:
     pids_limit: 128
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    tmpfs: [/tmp:rw,nosuid,nodev,size=128m,mode=1777]
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=128m,mode=1777"]
     environment:
       HOME: /tmp
       OLLAMA_HOST: 0.0.0.0:11434
@@ -67,7 +67,7 @@ services:
     pids_limit: 64
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    tmpfs: [/tmp:rw,nosuid,nodev,size=64m,mode=1777]
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=64m,mode=1777"]
     volumes:
       - type: bind
         source: ${READER_MODELS_DIR:-/srv/news-reader-models}/neural

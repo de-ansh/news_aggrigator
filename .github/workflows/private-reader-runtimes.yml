@@ -47,37 +47,46 @@ jobs:
           docker build --file backend/scripts/Dockerfile.private-embedding --tag clean-reader-embedding-ci .
       - name: Private-network synthetic model integration
         run: |
-          docker network create --internal reader-embed-test
-          docker network create --internal reader-neural-test
+          export ADMIN_EMAIL=owner@example.test READER_MODELS_DIR="$RUNNER_TEMP/reader-models"
+          dc=(docker compose -p reader-runtime-test -f docker-compose.yml -f docker-compose.prod.yml --profile reader-semantic --profile reader-neural)
+          embedding_net=reader-runtime-test_reader-embedding-private
+          neural_net=reader-runtime-test_reader-neural-private
+          docker network create edge
+          docker tag clean-reader-embedding-ci reader-runtime-test-reader-embedding:latest
+          docker tag clean-reader-neural-ci reader-runtime-test-reader-neural:latest
           cleanup() {
             status=$?
             if [ "$status" -ne 0 ]; then
               for service in reader-embedding reader-neural; do
-                docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$service" || true
-                docker logs --tail 80 "$service" || true
+                cid=$("${dc[@]}" ps -a -q "$service")
+                [ -z "$cid" ] || docker inspect -f '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$cid" || true
+                [ -z "$cid" ] || docker logs --tail 80 "$cid" || true
               done
             fi
-            docker rm -f reader-embedding reader-neural >/dev/null 2>&1 || true
-            docker network rm reader-embed-test reader-neural-test >/dev/null 2>&1 || true
+            "${dc[@]}" down >/dev/null 2>&1 || true
+            docker network rm edge >/dev/null 2>&1 || true
             exit "$status"
           }
           trap cleanup EXIT
-          docker run -d --name reader-embedding --network reader-embed-test --cpus .65 --memory 1536m --pids-limit 128 --user 65532:65532 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=128m,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
-            -e HOME=/tmp -e OLLAMA_HOST=0.0.0.0:11434 -e OLLAMA_NO_CLOUD=1 -e OLLAMA_NOPRUNE=1 -e OLLAMA_VULKAN=0 -e OLLAMA_NUM_PARALLEL=1 -e OLLAMA_MAX_LOADED_MODELS=1 -e OLLAMA_KEEP_ALIVE=1m -e OLLAMA_CONTEXT_LENGTH=2048 \
-            -v "$RUNNER_TEMP/reader-models/embedding:/model-assets:ro" clean-reader-embedding-ci
-          docker run -d --name reader-neural --network reader-neural-test --cpus .6 --memory 768m --pids-limit 64 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m,mode=1777 --cap-drop ALL --security-opt no-new-privileges \
-            -v "$RUNNER_TEMP/reader-models/neural:/models/neural:ro" clean-reader-neural-ci
-          for network in reader-embed-test reader-neural-test; do
+          "${dc[@]}" up -d --no-build --pull never --no-deps reader-embedding reader-neural
+          for service in reader-embedding reader-neural; do
+            cid=$("${dc[@]}" ps -q "$service")
+            test "$(docker inspect -f '{{.State.Running}}' "$cid")" = true
+            test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$cid")" = true
+            test "$(docker inspect -f '{{len .HostConfig.Tmpfs}}' "$cid")" = 1
+            test "$(docker inspect -f '{{len .NetworkSettings.Networks}}' "$cid")" = 1
+            test "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "$cid")" = 0
+          done
+          for network in "$embedding_net" "$neural_net"; do
             test "$(docker network inspect -f '{{.Internal}}' "$network")" = true
             docker run --rm --network "$network" --entrypoint node clean-reader-backend-ci -e 'fetch("https://example.com/",{signal:AbortSignal.timeout(3000)}).then(()=>process.exit(1)).catch(()=>process.exit(0))'
           done
-          for service in reader-embedding reader-neural; do test "$(docker inspect -f '{{.State.Running}}' "$service")" = true; done
-          docker run --rm --network reader-embed-test --entrypoint node clean-reader-backend-ci -e 'async function go(){let last;for(let i=0;i<45;i++){try{const r=await fetch("http://reader-embedding:11434/api/tags",{signal:AbortSignal.timeout(1500)});if(r.ok){console.log("Embedding service ready");return;}last="HTTP "+r.status;}catch(e){last=e.cause?.code??e.name;}await new Promise(r=>setTimeout(r,1000))}console.error("Embedding readiness failed:",last);process.exitCode=1}go()'
-          docker run --rm --network reader-embed-test --cpus .5 --memory 768m \
+          docker run --rm --network "$embedding_net" --entrypoint node clean-reader-backend-ci -e 'async function go(){let last;for(let i=0;i<45;i++){try{const r=await fetch("http://reader-embedding:11434/api/tags",{signal:AbortSignal.timeout(1500)});if(r.ok){console.log("Embedding service ready");return;}last="HTTP "+r.status;}catch(e){last=e.cause?.code??e.name;}await new Promise(r=>setTimeout(r,1000))}console.error("Embedding readiness failed:",last);process.exitCode=1}go()'
+          docker run --rm --network "$embedding_net" --cpus .5 --memory 768m \
             -e SEMANTIC_SEARCH_ENABLED=1 -e SEMANTIC_MODEL_TRANSPORT=private-compose -e SEMANTIC_MODEL_DIGEST=0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f \
             --entrypoint node clean-reader-backend-ci --import tsx scripts/semantic-model-smoke.ts
-          docker run --rm --network reader-neural-test --entrypoint node clean-reader-backend-ci -e 'async function go(){let last;for(let i=0;i<30;i++){try{const r=await fetch("http://reader-neural:11435/healthz",{signal:AbortSignal.timeout(1500)});if(r.ok){console.log("Neural service ready");return;}last="HTTP "+r.status;}catch(e){last=e.cause?.code??e.name;}await new Promise(r=>setTimeout(r,1000))}console.error("Neural readiness failed:",last);process.exitCode=1}go()'
-          docker run --rm --network reader-neural-test --cpus .5 --memory 768m \
+          docker run --rm --network "$neural_net" --entrypoint node clean-reader-backend-ci -e 'async function go(){let last;for(let i=0;i<30;i++){try{const r=await fetch("http://reader-neural:11435/healthz",{signal:AbortSignal.timeout(1500)});if(r.ok){console.log("Neural service ready");return;}last="HTTP "+r.status;}catch(e){last=e.cause?.code??e.name;}await new Promise(r=>setTimeout(r,1000))}console.error("Neural readiness failed:",last);process.exitCode=1}go()'
+          docker run --rm --network "$neural_net" --cpus .5 --memory 768m \
             -e READER_NEURAL_TTS=1 -e READER_NEURAL_TRANSPORT=private-compose -e READER_NEURAL_SMOKE=1 \
             --entrypoint node clean-reader-backend-ci --import tsx --test src/services/speech-audio.test.ts
       - name: Scan exact optional runtime images (fail closed)

@@ -88,7 +88,14 @@ test('connecting stores the refresh token encrypted and returns a token to use n
   assert.equal(res.statusCode, 200);
   assert.equal(res.json().accessToken, 'first');
   const row = await db.driveLogin.findUnique({ where: { userEmail: 'a@example.test' } });
-  assert.ok(row && !row.refreshToken.includes('R1') && decrypt(row.refreshToken, key) === 'drive.file|R1');
+  assert.ok(row);
+  // Random authenticated ciphertext can coincidentally contain short plaintext substrings.
+  // Check the stored envelope, exact decryption and authentication instead.
+  assert.notEqual(row.refreshToken, 'drive.file|R1');
+  assert.match(row.refreshToken, /^v1:[A-Za-z0-9+/]+={0,2}$/);
+  assert.equal(Buffer.from(row.refreshToken.slice(3), 'base64').length, 28 + Buffer.byteLength('drive.file|R1'));
+  assert.equal(decrypt(row.refreshToken, key), 'drive.file|R1');
+  assert.throws(() => decrypt(row.refreshToken, randomBytes(32)));
   assert.deepEqual((await req(app, 'GET', '/api/drive/status')).json(), { configured: true, connected: true, authUrl: 'https://accounts.example/auth', clientId: 'id', redirectUri: 'https://app.example/drive/callback' });
 });
 
