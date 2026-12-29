@@ -107,3 +107,78 @@ test('the feed copy is the fullest text a feed item has', () => {
   assert.equal(feedItemHtml({ summary: 'just a summary' }), 'just a summary');
   assert.equal(feedItemHtml({}), null);
 });
+
+test('page media survives Readability and sanitization without changing article text or embedding a player', async () => {
+  const a=await add('https://ok.example/podcast');
+  replies['https://ok.example/podcast']=()=>new Response(page(words(60)) .replace('</article>','<audio src="/audio.mp3" controls></audio><iframe src="https://open.spotify.com/embed/episode/ABC"></iframe></article>'));
+  await extractPendingArticles(10,0);
+  const r=await get(a.id);
+  assert.equal(r.status,'extracted');
+  assert.ok(r.content?.plainText?.includes('word59'));
+  assert.doesNotMatch(r.content?.cleanHtml??'',/<audio|<iframe/);
+  const { articleMedia }=await import('./article-media.js');
+  assert.deepEqual(articleMedia(r).map(m=>m.url),['https://ok.example/audio.mp3','https://open.spotify.com/episode/ABC']);
+});
+
+test('episode-only page is not treated as failed extraction even without a transcript', async () => {
+  const a=await add('https://ok.example/episode');
+  replies['https://ok.example/episode']=()=>new Response('<audio src="https://cdn.example/episode.mp3"></audio>');
+  await extractPendingArticles(10,0);
+  const r=await get(a.id);
+  assert.equal(r.status,'extracted');
+  assert.equal(r.content?.wordCount,0);
+  assert.match(r.content?.mediaLinks??'',/cdn\.example\/episode\.mp3/);
+});
+
+test('blocked episode keeps its enclosure and does not need a minimum number of words',async()=>{
+  const a=await add('https://blocked.example/episode','<p>Listen now.</p>');
+  await db.article.update({where:{id:a.id},data:{feedMediaLinks:JSON.stringify([{url:'https://cdn.example/stream',kind:'audio',label:'Episode audio'}])}});
+  replies['https://blocked.example/episode']=()=>new Response('blocked',{status:403});
+  await extractPendingArticles(10,0);
+  const r=await get(a.id);
+  assert.equal(r.status,'extracted');
+  assert.equal(r.content?.fromFeed,true);
+  const { articleMedia }=await import('./article-media.js');
+  assert.equal(articleMedia(r)[0]?.url,'https://cdn.example/stream');
+});
+
+test('direct audio/extensionless enclosure is never requested by the extractor',async()=>{
+  const { readPage }=await import('./feed-service.js');
+  const oldFetch=globalThis.fetch;
+  globalThis.fetch=(async()=>{assert.fail('Audio must never be fetched')}) as typeof fetch;
+  try{
+    const direct=await readPage('https://cdn.example/episode.mp3');
+    assert.equal(direct.wordCount,0);assert.match(direct.mediaLinks??'',/episode\.mp3/);
+    await assert.rejects(readPage('https://cdn.example/private.mp3?token=secret'));
+    const a=await add('https://cdn.example/extensionless');
+    await db.article.update({where:{id:a.id},data:{feedMediaLinks:JSON.stringify([{url:a.canonicalUrl,kind:'audio',label:'Episode audio'}])}});
+    const result=await extractPendingArticles(10,0);
+    assert.equal(result.success,1);assert.equal((await get(a.id)).status,'extracted');
+  }finally{globalThis.fetch=oldFetch;}
+});
+
+test('refresh backfills duplicate feed metadata, revives failed episodes and preserves existing text and state',async()=>{
+  const { fetchAllFeeds, rssEntry }=await import('./feed-service.js');
+  const old=await add('https://publisher.example/old','<p>Earlier notes.</p>');
+  await db.article.update({where:{id:old.id},data:{status:'extracted'}});
+  await db.articleContent.create({data:{articleId:old.id,cleanHtml:'<p>Original full article.</p>',plainText:'Original full article.',wordCount:3}});
+  await db.userArticleState.create({data:{articleId:old.id,userEmail:'owner@example.com',isRead:true,isStarred:true,notes:'Keep this'}});
+  const failed=await add('https://publisher.example/failed');
+  await db.article.update({where:{id:failed.id},data:{status:'fetch_failed'}});
+  const entries=[
+    rssEntry({link:old.canonicalUrl,title:'Old',enclosure:{url:'https://cdn.example/old.mp3',type:'audio/mpeg'}},'https://publisher.example/rss')!,
+    rssEntry({link:failed.canonicalUrl,title:'Failed',enclosure:{url:'https://cdn.example/failed.mp3',type:'audio/mpeg'}},'https://publisher.example/rss')!,
+    rssEntry({guid:'new-audio',title:'Audio only',enclosure:{url:'https://cdn.example/new',type:'audio/mpeg'}},'https://publisher.example/rss')!,
+  ];
+  const run=await fetchAllFeeds(false,async()=>entries);
+  assert.equal(run.added,1);assert.equal(run.failed,0,JSON.stringify(run.errors));
+  assert.equal((await get(old.id)).content?.plainText,'Original full article.');
+  assert.match((await get(old.id)).feedMediaLinks??'',/old\.mp3/);
+  const state=await db.userArticleState.findFirstOrThrow({where:{articleId:old.id}});
+  assert.equal(state.notes,'Keep this');assert.equal(state.isStarred,true);assert.equal(state.isRead,true);
+  assert.equal((await get(failed.id)).status,'extracted');
+  const newest=await db.article.findUniqueOrThrow({where:{guid:'new-audio'},include:{content:true}});
+  assert.equal(newest.status,'extracted');assert.equal(newest.content?.wordCount,0);
+  assert.equal((await fetchAllFeeds(false,async()=>entries)).added,0);
+  assert.equal(await db.article.count(),3);
+});

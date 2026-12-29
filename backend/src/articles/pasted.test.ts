@@ -54,3 +54,14 @@ test('a formatted paste keeps the article’s headings, lists and code, and noth
   for (const kept of ['<h2>Token bucket</h2>', '<li>refill rate</li>', '<pre><code>if (tokens &gt; 0) take();</code></pre>', 'href="https://example.com/x"']) assert.ok(c.includes(kept), kept);
   for (const gone of ['<script', 'onclick', 'javascript:', 'plain fallback']) assert.ok(!c.includes(gone), gone);
 });
+
+test('replacing the written article preserves existing episode metadata',async()=>{
+  const a=await summaryOnly();
+  const mediaLinks=JSON.stringify([{url:'https://cdn.example/episode.mp3',kind:'audio',label:'Episode audio'}]);
+  await temp.db.articleContent.update({where:{articleId:a.id},data:{mediaLinks}});
+  const result=await paste(a.id,words(80));
+  assert.equal(result.statusCode,200);
+  const saved=await temp.db.articleContent.findUniqueOrThrow({where:{articleId:a.id}});
+  assert.equal(saved.mediaLinks,mediaLinks);
+  assert.equal(saved.wordCount,80);
+});

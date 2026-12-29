@@ -151,7 +151,7 @@ export default function Home(){
           </div>:<>
             <ul className={styles.articleList}>{articles.map((a,i)=><li key={a.id} className={`${styles.articleItem} ${selected===i?styles.selected:''}`}>
               <Link ref={el=>{if(el)articleRefs.current.set(a.id,el);else articleRefs.current.delete(a.id);}} href={`/article/${a.id}`} onClick={e=>{if(!navigator.onLine){e.preventDefault();window.location.assign(e.currentTarget.href);}}} className={styles.articleLink}>
-                <div className={styles.articleMeta}><span>{a.source_title}</span>{a.published_at&&<span>{formatDate(a.published_at)}</span>}{a.word_count? <span>{getReadingTime(a.word_count)}</span>:null}</div>
+                <div className={styles.articleMeta}><span>{a.source_title}</span>{a.published_at&&<span>{formatDate(a.published_at)}</span>}{a.word_count? <span>{getReadingTime(a.word_count)}</span>:null}{a.has_media&&<span className={styles.episodeBadge}>Episode available</span>}</div>
                 <div className={`${styles.articleTitle} ${a.is_read?styles.read:''}`}>{a.title}</div>
                 {a.excerpt&&<p className={styles.excerpt}>{a.excerpt}</p>}
                 {/* Pictures stay on their own sites; one that fails to load is hidden rather than shown broken. */}

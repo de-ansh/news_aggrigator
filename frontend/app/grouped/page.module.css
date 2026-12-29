@@ -199,3 +199,5 @@
   color: var(--text-muted);
   margin: 1.5rem 0 0.5rem;
 }
+
+.episodeBadge { color: var(--accent); font-weight: 600; }

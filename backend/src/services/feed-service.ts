@@ -7,9 +7,15 @@ import { prisma } from '../lib/prisma.js';
 import { isMediumHost, MEDIUM_PUBLICATION_HOSTS, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
 import type { PrismaClient } from '@prisma/client';
 import { canonicalCapturedUrl, renderCapturedArticle } from './captured-article.js';
+import { articleMedia, decodeMedia, encodeMedia, enclosureLinks, fileKind, mediaFromDocument, mediaFromHtml, mediaUrl, mergeMedia, type MediaLink } from './article-media.js';
 import { linksInMarkdown } from './markdown-list.js';
 
-const parser = new Parser({
+export const feedParser = new Parser({
+  customFields: { item: [
+    ['enclosure', 'rawEnclosures', { keepArray: true }],
+    ['link', 'rawLinks', { keepArray: true }],
+    ['media:content', 'rawMediaContent', { keepArray: true }],
+  ] },
   timeout: 10000,
   headers: {
     'User-Agent': 'CleanReader/1.0 (RSS Feed Reader)',
@@ -85,7 +91,7 @@ function fixRelativeUrls(html: string, baseUrl: string): string {
 }
 
 // ready: the entry's own text is the article (an article list); it is saved as read, not queued to fetch its page.
-type FeedEntry = { guid: string; title: string; url: string; publishedAt: string | null; feedHtml?: string | null; ready?: boolean };
+type FeedEntry = { guid: string; title: string; url: string; publishedAt: string | null; feedHtml?: string | null; ready?: boolean; mediaLinks?: MediaLink[] };
 
 // tdd.cat (The Daily Diff) feed items are whole daily editions; split each edition page into its stories.
 // Not the page's JSON-LD: that lists only the first 10 stories.
@@ -141,18 +147,39 @@ async function markdownListEntries(source: { feedUrl: string }): Promise<FeedEnt
   return links.map((l) => ({ guid: l.url, title: l.title, url: l.url, publishedAt: l.publishedAt, feedHtml: `<p>${escapeHtml(l.description)}</p>` }));
 }
 
+/** Parse a single RSS/Atom item. Never queue an enclosure itself for article extraction. */
+export function rssEntry(item: Record<string, unknown>, feedUrl: string): FeedEntry | null {
+  const enclosure = enclosureLinks(item, feedUrl);
+  const web = typeof item.link === 'string' ? item.link : typeof item.url === 'string' ? item.url : '';
+  const url = web || enclosure[0]?.url;
+  if (!url) return null;
+  const guid = item.guid || web || item.id || url; // preserve the existing Atom/RSS deduplication key
+  if (typeof guid !== 'string' || !guid) return null;
+  const feedHtml = feedItemHtml(item);
+  const parsed = mediaUrl(url, feedUrl);
+  const directKind = parsed && fileKind(parsed);
+  const mediaLinks = mergeMedia(enclosure, mediaFromHtml(feedHtml, web || feedUrl), directKind && parsed ? [{url:parsed.href,kind:directKind,label:directKind==='audio'?'Episode audio':'Video episode'}] : []);
+  // Also recognise forbidden/signed enclosure destinations before the public-link filter:
+  // a media URL rejected for display must not get queued as an article fetch instead.
+  let pathMedia = false;
+  try { pathMedia = Boolean(fileKind(new URL(url, feedUrl))); } catch { /* original feed rules */ }
+  const enclosureFields = [item.enclosure, ...[item.rawEnclosures, item.rawLinks, item.rawMediaContent].flatMap(v=>Array.isArray(v)?v.slice(0,24).map(x=>x?.$):[])];
+  const declared = enclosureFields.some(a=>a && typeof a==='object' && (a.url===web || (a.rel==='enclosure' && a.href===web)));
+  const direct = !web || pathMedia || declared || Boolean(parsed && enclosure.some(m => m.url === parsed.href));
+  if (direct && (!parsed || !mediaLinks.length)) return null;
+  return { guid, title: typeof item.title === 'string' && item.title ? item.title : 'Untitled',
+    url: direct ? parsed!.href : url, publishedAt: typeof item.pubDate === 'string' ? item.pubDate : typeof item.isoDate === 'string' ? item.isoDate : new Date().toISOString(),
+    feedHtml, mediaLinks, ...(direct && { ready: true }) };
+}
+
 async function feedEntries(source: { id: number; feedUrl: string; type: string }): Promise<FeedEntry[]> {
   if (source.type === 'article-list') return articleListEntries(source);
   if (source.type === 'markdown-list') return markdownListEntries(source);
-  const feed = await parser.parseURL(source.feedUrl);
-  const entries: FeedEntry[] = [];
-  for (const item of feed.items) {
-    const guid = item.guid || item.link || item.id;
-    const url = item.link || item.url;
-    const publishedAt = item.pubDate || item.isoDate || new Date().toISOString();
-    if (!url || !guid) continue;
-    entries.push({ guid, title: item.title || 'Untitled', url, publishedAt, feedHtml: feedItemHtml(item) });
-  }
+  const feed = await feedParser.parseURL(source.feedUrl);
+  const entries = feed.items.flatMap(item => {
+    const entry = rssEntry({ ...item }, source.feedUrl);
+    return entry ? [entry] : [];
+  });
 
   if (new URL(source.feedUrl).hostname !== 'tdd.cat') return entries;
 
@@ -182,7 +209,7 @@ export interface FetchResult {
   errors: Array<{ source: string; error: string }>;
 }
 
-export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
+export async function fetchAllFeeds(logErrors = false, readEntries = feedEntries): Promise<FetchResult> {
   const sources = await prisma.source.findMany({ where: { type: { not: 'manual' } } });
   let added = 0;
   let failed = 0;
@@ -190,9 +217,10 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
 
   for (const source of sources) {
     try {
-      for (const { guid, title, url, publishedAt, feedHtml = null, ready = false } of await feedEntries(source)) {
+      for (const { guid, title, url, publishedAt, feedHtml = null, ready = false, mediaLinks = [] } of await readEntries(source)) {
         try {
           const own = ready ? clean(feedHtml ?? '', url) : null;
+          const feedMediaLinks = encodeMedia(mediaLinks);
           await prisma.article.create({
             data: {
               sourceId: source.id,
@@ -202,6 +230,7 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
               publishedAt: publishedAt ? new Date(publishedAt) : null,
               status: own ? 'extracted' : 'pending',
               feedHtml,
+              feedMediaLinks,
               ...(own && { content: { create: { ...own, author: null, fromFeed: true } } }),
             },
           });
@@ -210,7 +239,21 @@ export async function fetchAllFeeds(logErrors = false): Promise<FetchResult> {
           // Only a duplicate guid is expected; anything else fails this source so it is reported and retried next run.
           if ((err as { code?: string }).code !== 'P2002') throw err;
           // Articles saved before feed copies were kept get one, while the feed still lists them.
-          if (feedHtml) await prisma.article.updateMany({ where: { guid, feedHtml: null }, data: { feedHtml } });
+          if (feedHtml) await prisma.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url, feedHtml: null }, data: { feedHtml } });
+          const feedMediaLinks = encodeMedia(mediaLinks);
+          if (feedMediaLinks) {
+            await prisma.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url }, data: { feedMediaLinks } });
+            // Revive previously failed podcast-only items using only their stored feed metadata.
+            const old = await prisma.article.findFirst({ where: { guid, sourceId: source.id, canonicalUrl: url, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] } }, include: { content: true } });
+            if (old && !old.content) {
+              const fromFeed = clean(old.feedHtml ?? feedHtml ?? '', url);
+              await prisma.$transaction(async tx => {
+                // Recheck state: do not race with a user's text import or overwrite existing content.
+                const revived = await tx.article.updateMany({ where: { id: old.id, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] }, content: { is: null } }, data: { status: 'extracted', nextTryAt: null } });
+                if (revived.count) await tx.articleContent.create({ data: { articleId: old.id, ...fromFeed, author: null, fromFeed: true } });
+              });
+            }
+          }
         }
       }
 
@@ -245,15 +288,16 @@ class PageProblem extends Error {
   }
 }
 
-type Extracted = { cleanHtml: string; plainText: string; leadImage: string | null; author: string | null; wordCount: number };
+type Extracted = { cleanHtml: string; plainText: string; leadImage: string | null; author: string | null; wordCount: number; mediaLinks?: string | null };
 
 /** Clean, safe HTML with absolute links, and its text. */
 function clean(html: string, url: string): Omit<Extracted, 'author'> {
+  const mediaLinks = encodeMedia(mediaFromHtml(html, url));
   const cleanHtml = sanitizeHtml(fixRelativeUrls(html, url), SANITIZE_OPTIONS);
   const doc = new JSDOM(cleanHtml).window.document;
   const plainText = doc.body.textContent || '';
   const wordCount = plainText.trim().split(/\s+/).filter((w) => w.length > 0).length;
-  return { cleanHtml, plainText, leadImage: doc.querySelector('img[src]')?.getAttribute('src') ?? null, wordCount };
+  return { cleanHtml, plainText, leadImage: doc.querySelector('img[src]')?.getAttribute('src') ?? null, wordCount, ...(mediaLinks ? { mediaLinks } : {}) };
 }
 
 function isMediumArticle(url: string): boolean {
@@ -262,6 +306,14 @@ function isMediumArticle(url: string): boolean {
 
 /** A page's readable article, and its title when the page has one. */
 export async function readPage(url: string): Promise<Extracted & { title?: string }> {
+  const direct = mediaUrl(url);
+  const kind = direct && fileKind(direct);
+  let rawMedia = false;
+  try { rawMedia = Boolean(fileKind(new URL(url))); } catch { /* normal page validation */ }
+  if (rawMedia && !direct) throw new PageProblem('Media URL is not a public link', false);
+  if (direct && kind) {
+    return { ...clean('', url), author: null, mediaLinks: encodeMedia([{url:direct.href,kind,label:kind==='audio'?'Episode audio':'Video episode'}]) };
+  }
   if (isMediumArticle(url)) {
     try {
       const parsed = await readMediumPage(url);
@@ -279,20 +331,37 @@ export async function readPage(url: string): Promise<Extracted & { title?: strin
     throw new PageProblem(`Fetch failed: ${err instanceof Error ? err.message : 'unknown'}`, true);
   }
   if (!response.ok) throw new PageProblem(`HTTP ${response.status}`, response.status === 408 || response.status === 429 || response.status >= 500);
+  // An extensionless media URL may advertise its type only in the response. Cancel the body, never stream it through Reader.
+  if (/^(?:audio|video)\//i.test(response.headers.get('content-type') || '')) {
+    await response.body?.cancel().catch(() => {});
+    const media = mediaUrl(response.url || url);
+    if (!media) throw new PageProblem('Media URL is not a public link', false);
+    const kind = /^audio\//i.test(response.headers.get('content-type') || '') ? 'audio' : 'video';
+    return { ...clean('', url), author: null, mediaLinks:encodeMedia([{url:media.href,kind,label:kind==='audio'?'Episode audio':'Video episode'}]) };
+  }
   const html = await response.text().catch(() => {
     throw new PageProblem('Failed to read response body', true);
   });
-  if (!html || html.length < 100) throw new PageProblem('Response too short or empty', false);
+  if (!html) throw new PageProblem('Response too short or empty', false);
   let parsed: { content?: string | null; byline?: string | null; title?: string | null } | null;
+  let media: MediaLink[] = [];
+  let pageTitle = '';
+  const base = response.url || url;
   try {
-    parsed = new Readability(new JSDOM(html, { url }).window.document, { charThreshold: 100 }).parse();
+    const dom = new JSDOM(html, { url: base });
+    try {
+      pageTitle = dom.window.document.title;
+      media = mediaFromDocument(dom.window.document, base);
+      parsed = new Readability(dom.window.document, { charThreshold: 100 }).parse();
+    } finally { dom.window.close(); }
   } catch {
     throw new PageProblem('Failed to parse HTML', false);
   }
-  if (!parsed?.content) throw new PageProblem('No content extracted by Readability', false);
-  const content = clean(parsed.content, url);
-  if (content.wordCount < MIN_WORDS) throw new PageProblem(`Content too short (${content.wordCount} words)`, false);
-  return { ...content, author: parsed.byline ?? null, title: parsed.title || undefined };
+  if (!parsed?.content && !media.length) throw new PageProblem('No content extracted by Readability', false);
+  const content = clean(parsed?.content || '', base);
+  content.mediaLinks = encodeMedia(mergeMedia(media, decodeMedia(content.mediaLinks)));
+  if (content.wordCount < MIN_WORDS && !content.mediaLinks) throw new PageProblem(`Content too short (${content.wordCount} words)`, false);
+  return { ...content, author: parsed?.byline ?? null, title: parsed?.title || pageTitle || undefined };
 }
 
 /** The fullest text a feed item carries (rss-parser item), kept as the article's fallback. */
@@ -317,14 +386,18 @@ export async function extractPendingArticles(limit = 20, delayMs = 300, logError
   const errors: Array<{ title: string; error: string }> = [];
 
   const save = async (id: number, c: Extracted, fromFeed: boolean) => {
-    const data = { cleanHtml: c.cleanHtml, plainText: c.plainText, leadImage: c.leadImage, author: c.author, wordCount: c.wordCount, fromFeed };
+    const data = { cleanHtml: c.cleanHtml, plainText: c.plainText, leadImage: c.leadImage, author: c.author, wordCount: c.wordCount, mediaLinks: c.mediaLinks ?? null, fromFeed };
     await prisma.articleContent.upsert({ where: { articleId: id }, update: data, create: { articleId: id, ...data } });
     await prisma.article.update({ where: { id }, data: { status: 'extracted', nextTryAt: null } });
   };
 
   for (const article of articles) {
     try {
-      await save(article.id, await readPage(article.canonicalUrl), false);
+      const target = mediaUrl(article.canonicalUrl);
+      const known = decodeMedia(article.feedMediaLinks);
+      if (target && known.some(m => m.url === target.href)) {
+        await save(article.id, { ...clean(article.feedHtml ?? '', article.canonicalUrl), author: null }, true);
+      } else await save(article.id, await readPage(article.canonicalUrl), false);
       success++;
     } catch (err) {
       const problem = err instanceof PageProblem ? err : new PageProblem(err instanceof Error ? err.message : 'Unknown error', false);
@@ -334,8 +407,9 @@ export async function extractPendingArticles(limit = 20, delayMs = 300, logError
       } else {
         // The page can't be read: the feed's own copy, when it is more than a teaser, beats leaving the article out.
         const feed = article.feedHtml ? clean(article.feedHtml, article.canonicalUrl) : null;
-        if (feed && feed.wordCount >= MIN_FEED_WORDS) {
-          await save(article.id, { ...feed, author: null }, true);
+        const media = articleMedia(article);
+        if ((feed && feed.wordCount >= MIN_FEED_WORDS) || media.length) {
+          await save(article.id, { ...(feed ?? clean('', article.canonicalUrl)), author: null }, true);
           success++;
         } else {
           await prisma.article.update({ where: { id: article.id }, data: { status: 'fetch_failed', attempts } });
