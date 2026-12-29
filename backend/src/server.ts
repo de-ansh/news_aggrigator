@@ -1,3 +1,4 @@
+import { publicDestination } from './services/public-fetch.js';
 import { SCALE_ENGINEER_BLOG } from './services/scale-engineer.js';
 import { articleMedia } from './services/article-media.js';
 import { automaticFeedWhere, feedWhere } from './articles/feed-filter.js';
@@ -87,9 +88,10 @@ fastify.post<{
 }>('/api/sources', { preHandler: requireAdmin }, async (request, reply) => {
   const { type = 'rss', feed_url, title } = request.body;
 
-  if (!feed_url || !title || type === 'manual' || feed_url.startsWith('manual:')) {
-    return reply.status(400).send({ error: 'feed_url and title are required' });
+  if (typeof feed_url !== 'string' || typeof title !== 'string' || !title.trim() || title.length > 200 || !['rss','article-list','markdown-list','scale-engineer'].includes(type)) {
+    return reply.status(400).send({ error: 'A public feed address, supported type and title are required' });
   }
+  try { publicDestination(feed_url); } catch { return reply.code(400).send({error:'Enter a public HTTP(S) publisher address'}); }
 
   if (type === 'scale-engineer' && feed_url !== SCALE_ENGINEER_BLOG)
     return reply.code(400).send({ error: 'Unsupported Scale Engineer index URL' });

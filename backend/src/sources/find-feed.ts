@@ -1,13 +1,12 @@
 import Parser from 'rss-parser';
 import { JSDOM } from 'jsdom';
-import { publicWebUrl } from '../services/captured-article.js';
 import { SCALE_ENGINEER_BLOG } from '../services/scale-engineer.js';
+import { publicFetch, publicDestination } from '../services/public-fetch.js';
 
 export class FeedProblem extends Error {}
 type Get = (url: string) => Promise<Response>;
 
 const HEADERS = { 'User-Agent': 'CleanReader/1.0 (RSS Feed Reader)', Accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/html;q=0.8' };
-const defaultGet: Get = (url) => fetch(url, { headers: HEADERS, redirect: 'follow', signal: AbortSignal.timeout(10_000) });
 const MAX_BYTES = 5_000_000;
 // Where blogs usually keep their feed, tried under the address's own path and the site's root when the page names none.
 const USUAL_NAMES = ['/feed', '/rss', '/feed.xml', '/rss.xml', '/atom.xml', '/index.xml', '/feed.rss'];
@@ -38,38 +37,41 @@ async function feedTitle(body: string): Promise<string | null> {
 
 /**
  * The feed for a site: the address itself if it is one, else the feed the page links to, else the usual paths.
- * shortcut: checks the name, not what it resolves or redirects to; fine while only the owner adds sources.
+ * The default transport validates and pins every DNS result and redirect.
  */
-export async function findFeed(address: string, get: Get = defaultGet): Promise<{ feed_url: string; title: string; type?: 'scale-engineer' }> {
+export async function findFeed(address: string, get?: Get): Promise<{ feed_url: string; title: string; type?: 'scale-engineer' }> {
+  const deadline=AbortSignal.timeout(20_000);
+  const read: Get=get??(url=>publicFetch(url,{headers:HEADERS,redirect:'follow',signal:deadline},MAX_BYTES));
   let start: URL;
   try {
     start = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(address.trim()) ? address.trim() : 'https://' + address.trim());
   } catch {
     throw new FeedProblem('That isn’t a web address.');
   }
-  if (!publicWebUrl(start)) throw new FeedProblem('Enter a public website or feed address.');
+  try{publicDestination(start);}catch{throw new FeedProblem('Enter a public website or feed address.');}
   start.hash = '';
   // Recognise the one supported non-RSS publisher index without probing guessed URLs.
   if (start.origin === 'https://scaleengineer.com' && ['', '/blog'].includes(start.pathname.replace(/\/$/, '')) && !start.search)
     return { feed_url: SCALE_ENGINEER_BLOG, title: 'Scale Engineer', type: 'scale-engineer' };
-  const body = await page(get, start.href);
+  const body = await page(read, start.href);
   const candidates: string[] = [];
   if (body !== null) {
     const title = await feedTitle(body);
     if (title !== null) return { feed_url: start.href, title: title || start.hostname };
-    const doc = new JSDOM(body).window.document;
-    for (const link of doc.querySelectorAll('link[rel~="alternate"][href]')) {
+    const dom = new JSDOM(body);
+    try { for (const link of Array.from(dom.window.document.querySelectorAll('link[rel~="alternate"][href]')).slice(0,16)) {
       if (!/(rss|atom)\+xml|application\/xml|text\/xml/i.test(link.getAttribute('type') ?? '')) continue;
       try {
         candidates.push(new URL(link.getAttribute('href')!, start).href);
       } catch {}
-    }
+    } } finally {dom.window.close();}
   }
   const under = start.pathname.replace(/\/+$/, '');
   for (const base of under ? [under, ''] : ['']) for (const name of USUAL_NAMES) candidates.push(new URL(base + name, start.origin).href);
-  for (const url of [...new Set(candidates)]) {
-    if (!publicWebUrl(new URL(url))) continue;
-    const text = await page(get, url);
+  for (const url of [...new Set(candidates)].slice(0,16)) {
+    if(deadline.aborted)break;
+    try{publicDestination(url);}catch{continue;}
+    const text = await page(read, url);
     const title = text === null ? null : await feedTitle(text);
     if (title !== null) return { feed_url: url, title: title || start.hostname };
   }
@@ -108,7 +110,8 @@ export function sourcesInOpml(xml: string): { title: string; feed_url: string; s
     } catch {
       continue;
     }
-    if (!publicWebUrl(url) || seen.has(url.href)) continue;
+    try{publicDestination(url);}catch{continue;}
+    if(seen.has(url.href))continue;
     seen.add(url.href);
     const folder = o.parentElement?.nodeName === 'outline' ? o.parentElement : null;
     const section = (folder?.getAttribute('text') || folder?.getAttribute('title') || '').trim().slice(0, 40);

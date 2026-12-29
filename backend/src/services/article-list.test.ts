@@ -5,7 +5,9 @@ import { createTempDb } from '../test/temp-db.js';
 // The service uses the app's shared Prisma client, so point it at a throwaway database before loading it.
 const temp = createTempDb();
 process.env.READER_TEST_DB = temp.url;
-const { fetchAllFeeds, extractPendingArticles } = await import('./feed-service.js');
+const { fetchAllFeeds: fetchAll, feedEntries, extractPendingArticles:extract, readPage } = await import('./feed-service.js');
+const fetchAllFeeds = ()=>fetchAll(false,source=>feedEntries(source,globalThis.fetch));
+const extractPendingArticles=(n:number,d:number)=>extract(n,d,false,url=>readPage(url,globalThis.fetch));
 const db = temp.db;
 
 const LIST = 'https://raw.githubusercontent.com/someone/Articles/main/articles.json';

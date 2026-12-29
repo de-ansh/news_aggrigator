@@ -12,6 +12,7 @@ import { articleMedia, decodeMedia, encodeMedia, enclosureLinks, fileKind, media
 import { backfillStackPodcastEpisodes, isStackOverflowBlog, mergeStackPodcastMedia, stackPodcastCatalog, withStackPodcast } from './stackoverflow-podcasts.js';
 import { linksInMarkdown } from './markdown-list.js';
 import { scaleEngineerEntries } from './scale-engineer.js';
+import { publicFetch, PublicFetchProblem, PUBLIC_FEED_BYTES } from './public-fetch.js';
 
 export const feedParser = new Parser({
   customFields: { item: [
@@ -116,8 +117,8 @@ const escapeHtml = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;')
  * curated GitHub repo. The links stay on their own sites (often ones that don't serve readers, like X); each article
  * shows what the list says about it, with a button to read it there, and its full text can be pasted in.
  */
-async function articleListEntries(source: { feedUrl: string }): Promise<FeedEntry[]> {
-  const res = await fetch(source.feedUrl, { headers: { 'User-Agent': 'CleanReader/1.0 (RSS Feed Reader)', Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+async function articleListEntries(source: { feedUrl: string }, get: typeof publicFetch): Promise<FeedEntry[]> {
+  const res = await get(source.feedUrl, { headers: { 'User-Agent': 'CleanReader/1.0 (RSS Feed Reader)', Accept: 'application/json' }, signal: AbortSignal.timeout(15000) }, PUBLIC_FEED_BYTES);
   if (!res.ok) throw new Error(`Article list: HTTP ${res.status}`);
   const data = (await res.json().catch(() => null)) as { articles?: unknown } | null;
   if (!data || !Array.isArray(data.articles)) throw new Error('Not an article list: expected { "articles": [...] }');
@@ -139,11 +140,11 @@ async function articleListEntries(source: { feedUrl: string }): Promise<FeedEntr
 }
 
 /** A markdown list of links (github.com/danluu/post-mortems); the feed address's #anchor picks one heading. */
-async function markdownListEntries(source: { feedUrl: string }): Promise<FeedEntry[]> {
+async function markdownListEntries(source: { feedUrl: string }, get: typeof publicFetch): Promise<FeedEntry[]> {
   const url = new URL(source.feedUrl);
   const heading = decodeURIComponent(url.hash.slice(1));
   url.hash = '';
-  const res = await fetch(url.href, { headers: { 'User-Agent': 'CleanReader/1.0 (RSS Feed Reader)' }, signal: AbortSignal.timeout(15000) });
+  const res = await get(url.href, { headers: { 'User-Agent': 'CleanReader/1.0 (RSS Feed Reader)' }, signal: AbortSignal.timeout(15000) }, PUBLIC_FEED_BYTES);
   if (!res.ok) throw new Error(`Markdown list: HTTP ${res.status}`);
   const links = linksInMarkdown(await res.text(), heading);
   if (!links.length) throw new Error(`Markdown list: no links${heading ? ` under #${heading}` : ''}`);
@@ -175,11 +176,13 @@ export function rssEntry(item: Record<string, unknown>, feedUrl: string): FeedEn
     feedHtml, mediaLinks, ...(direct && { ready: true }) };
 }
 
-async function feedEntries(source: { id: number; feedUrl: string; type: string }): Promise<FeedEntry[]> {
+export async function feedEntries(source: { id: number; feedUrl: string; type: string }, get: typeof publicFetch = publicFetch): Promise<FeedEntry[]> {
   if (source.type === 'scale-engineer') return scaleEngineerEntries(source.feedUrl);
-  if (source.type === 'article-list') return articleListEntries(source);
-  if (source.type === 'markdown-list') return markdownListEntries(source);
-  const feed = await feedParser.parseURL(source.feedUrl);
+  if (source.type === 'article-list') return articleListEntries(source,get);
+  if (source.type === 'markdown-list') return markdownListEntries(source,get);
+  const response=await get(source.feedUrl,{headers:{'User-Agent':'CleanReader/1.0 (RSS Feed Reader)',Accept:'application/rss+xml, application/atom+xml, application/xml, text/xml'},signal:AbortSignal.timeout(15000)},PUBLIC_FEED_BYTES);
+  if(!response.ok)throw new Error(`Feed: HTTP ${response.status}`);
+  const feed = await feedParser.parseString(await response.text()).catch(()=>{throw new Error('Invalid RSS/Atom feed');});
   const entries = feed.items.flatMap(item => {
     const entry = rssEntry({ ...item }, source.feedUrl);
     return entry ? [entry] : [];
@@ -210,10 +213,10 @@ async function feedEntries(source: { id: number; feedUrl: string; type: string }
   const stories: FeedEntry[] = [];
   for (const edition of entries) {
     if (new Date(edition.publishedAt!).getTime() < since) continue;
-    if (new URL(edition.url).hostname !== 'tdd.cat') throw new Error(`Edition link outside tdd.cat: ${edition.url}`);
+    if (new URL(edition.url).hostname !== 'tdd.cat') throw new Error('Edition link outside tdd.cat');
     // The signal also bounds reading the body, so one stalled page can't hold up the shared refresh.
-    const res = await fetch(edition.url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(15000) });
-    if (!res.ok) throw new Error(`Edition ${edition.url}: HTTP ${res.status}`);
+    const res = await get(edition.url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(15000), redirect:'error' });
+    if (!res.ok) throw new Error(`Edition: HTTP ${res.status}`);
     stories.push(...parseTddEdition(await res.text(), edition.publishedAt!));
   }
   return stories;
@@ -328,7 +331,7 @@ function isMediumArticle(url: string): boolean {
 }
 
 /** A page's readable article, and its title when the page has one. */
-export async function readPage(url: string): Promise<Extracted & { title?: string }> {
+export async function readPage(url: string, get: typeof publicFetch = publicFetch): Promise<Extracted & { title?: string }> {
   const direct = mediaUrl(url);
   const kind = direct && fileKind(direct);
   let rawMedia = false;
@@ -349,9 +352,9 @@ export async function readPage(url: string): Promise<Extracted & { title?: strin
   }
   let response: Response;
   try {
-    response = await fetch(url, { headers: FETCH_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(15000) });
+    response = await get(url, { headers: FETCH_HEADERS, redirect: 'follow', signal: AbortSignal.timeout(15000) });
   } catch (err) {
-    throw new PageProblem(`Fetch failed: ${err instanceof Error ? err.message : 'unknown'}`, true);
+    throw new PageProblem(err instanceof PublicFetchProblem ? err.message : 'Publisher fetch failed', err instanceof PublicFetchProblem ? err.retry : true);
   }
   if (!response.ok) throw new PageProblem(`HTTP ${response.status}`, response.status === 408 || response.status === 429 || response.status >= 500);
   // An extensionless media URL may advertise its type only in the response. Cancel the body, never stream it through Reader.
@@ -396,7 +399,7 @@ export function feedItemHtml(item: Record<string, unknown>): string | null {
   return null;
 }
 
-export async function extractPendingArticles(limit = 20, delayMs = 300, logErrors = false): Promise<{ success: number; failed: number; errors: Array<{ title: string; error: string }> }> {
+export async function extractPendingArticles(limit = 20, delayMs = 300, logErrors = false, read: typeof readPage = readPage): Promise<{ success: number; failed: number; errors: Array<{ title: string; error: string }> }> {
   const articles = await prisma.article.findMany({
     where: { status: 'pending', OR: [{ nextTryAt: null }, { nextTryAt: { lte: new Date() } }] },
     // Newest first: a large backlog (e.g. an archive import) must not hold today's articles back for days.
@@ -420,7 +423,7 @@ export async function extractPendingArticles(limit = 20, delayMs = 300, logError
       const known = decodeMedia(article.feedMediaLinks);
       if (target && known.some(m => m.url === target.href)) {
         await save(article.id, article.title, { ...clean(article.feedHtml ?? '', article.canonicalUrl), author: null }, true);
-      } else await save(article.id, article.title, await readPage(article.canonicalUrl), false);
+      } else await save(article.id, article.title, await read(article.canonicalUrl), false);
       success++;
     } catch (err) {
       const problem = err instanceof PageProblem ? err : new PageProblem(err instanceof Error ? err.message : 'Unknown error', false);

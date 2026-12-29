@@ -5,6 +5,7 @@
  * follow iframe URLs, or create duplicate podcast article records.
  */
 import Parser from 'rss-parser';
+import { publicFetch } from './public-fetch.js';
 import type { PrismaClient } from '@prisma/client';
 import { decodeMedia, encodeMedia, enclosureLinks, mediaFromHtml, mediaUrl, mergeMedia, type MediaLink } from './article-media.js';
 
@@ -145,7 +146,7 @@ export class StackPodcastCatalog {
   private fetched=0;
   private lastModified='';
   private inFlight:Promise<Episode[]>|null=null;
-  constructor(private readonly transport:typeof fetch=fetch,private readonly now=()=>Date.now()){}
+  constructor(private readonly transport:typeof fetch=(input,init)=>publicFetch(input,init,MAX_BYTES),private readonly now=()=>Date.now()){}
   async get():Promise<Episode[]>{
     if(this.inFlight)return this.inFlight;
     if(this.checked&&this.now()-this.checked<CHECK_INTERVAL){
