@@ -355,6 +355,11 @@ export function pastedContent(text: string, url: string): Omit<Extracted, 'autho
   return clean(paragraphs, url);
 }
 
+/** A formatted paste (the clipboard's HTML): headings, lists, code and links kept; scripts, styles and unsafe links removed. */
+export function pastedHtmlContent(html: string, url: string): Omit<Extracted, 'author'> {
+  return clean(renderCapturedArticle(html, url), url);
+}
+
 export const PASTE_MIN_WORDS = MIN_WORDS;
 
 /** Manual saves are private to the single configured owner; no publisher tokens are stored. */
