@@ -46,6 +46,9 @@ export default function ArticlePage() {
   const id = parseInt(params.id as string);
   const [article, setArticle] = useState<Article | null>(null);
   const [loading, setLoading] = useState(true);
+  const [saveProblem,setSaveProblem]=useState('');
+  const savingArticle=useRef(false);
+  const [saveBusy,setSaveBusy]=useState(false);
   const [fraction, setFraction] = useState(0);
   const [resumed, setResumed] = useState(false);
   const [next, setNext] = useState<{ prev: number | null; next: number | null }>({ prev: null, next: null });
@@ -179,9 +182,13 @@ export default function ArticlePage() {
   }, [article, measure]);
 
   const handleStar = useCallback(async () => {
-    if (!article) return;
-    await toggleArticleStar(article.id);
-    setArticle({ ...article, is_starred: article.is_starred ? 0 : 1 });
+    if (!article||savingArticle.current) return;
+    savingArticle.current=true;setSaveBusy(true);setSaveProblem('');
+    try{
+      await toggleArticleStar(article.id);
+      setArticle(current=>current?.id===article.id?{...current,is_starred:current.is_starred?0:1}:current);
+    }catch{setSaveProblem('Could not update saved articles. Try again.');}
+    finally{savingArticle.current=false;setSaveBusy(false);}
   }, [article]);
 
   useEffect(() => {
@@ -335,7 +342,7 @@ export default function ArticlePage() {
             {article.word_count && <span>{article.word_count} words · {Math.ceil(article.word_count / 230)} min</span>}
           </div>
           <div className={styles.actions}>
-            <button onClick={handleStar} title="Save this article to your reading list">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>
+            <button onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)} title="Save this article to your reading list">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>{saveProblem&&<span role="alert">{saveProblem}</span>}
             {speechOk && (
               <button onClick={() => setListening(true)} aria-pressed={listening} title="Read the article aloud from where you are">
                 Listen

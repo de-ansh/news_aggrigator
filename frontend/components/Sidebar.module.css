@@ -354,3 +354,12 @@
   align-items: center;
   gap: 10px;
 }
+
+@media(max-width:767px) {
+  .toggleButton { z-index:51; top:.8rem; left:1rem; width:44px; height:44px; }
+  .sidebar { visibility:hidden; width:min(280px,calc(100vw - 20px)); }
+  .sidebar.open { visibility:visible; }
+  .filterBtn, .quickLink, .sourceItem, .closeButton { min-height:44px; }
+  .closeButton { min-width:44px; }
+}
+@media(prefers-reduced-motion:reduce) { .sidebar, .toggleButton { transition:none; } }

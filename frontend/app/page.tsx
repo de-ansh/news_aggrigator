@@ -1,260 +1,137 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Article, fetchArticles, fetchStarredArticles, fetchGroupedArticles, GroupedSource, formatDate, getReadingTime, toggleArticleStar } from '@/lib/api';
+import {useState,useEffect,useCallback,useRef} from 'react';
+import {type Article,fetchArticles,fetchStarredArticles,formatDate,getReadingTime,toggleArticleStar} from '@/lib/api';
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
 import MediumImport from '@/components/MediumImport';
 import NewsletterImport from '@/components/NewsletterImport';
-import { useMe } from '@/lib/useMe';
+import {useMe} from '@/lib/useMe';
 import Link from 'next/link';
-import { LIST_KEY } from '@/lib/reading';
+import {LIST_KEY} from '@/lib/reading';
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE=50;
+const FILTERS=[['all','All'],['unread','Unread'],['starred','Saved']] as const;
+type Filter=typeof FILTERS[number][0];
 
-export default function Home() {
-  const me = useMe();
-  const [articles, setArticles] = useState<Article[]>([]);
-  // The order an opened article's "Next article" follows.
-  useEffect(() => sessionStorage.setItem(LIST_KEY, JSON.stringify(articles.map((a) => a.id))), [articles]);
-  const [groupedArticles, setGroupedArticles] = useState<GroupedSource[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [filter, setFilter] = useState<'all' | 'unread' | 'starred'>('all');
-  const [viewMode, setViewMode] = useState<'default' | 'bySource'>('default');
-  const [searchQuery, setSearchQuery] = useState('');
-  const loaderRef = useRef<HTMLDivElement>(null);
+export default function Home(){
+  const me=useMe();
+  const [articles,setArticles]=useState<Article[]>([]);
+  const [filter,setFilter]=useState<Filter>('all');
+  const [query,setQuery]=useState('');
+  const [loading,setLoading]=useState(true);
+  const [loadingMore,setLoadingMore]=useState(false);
+  const [hasMore,setHasMore]=useState(false);
+  const [error,setError]=useState('');
+  const [actionError,setActionError]=useState('');
+  const [reload,setReload]=useState(0);
+  const [selected,setSelected]=useState(-1);
+  const [saving,setSaving]=useState<Set<number>>(new Set());
+  const savingRef=useRef(new Set<number>());
+  const generation=useRef(0);
+  const more=useRef<AbortController|null>(null);
+  const nextOffset=useRef(0);
+  const articleRefs=useRef(new Map<number,HTMLAnchorElement>());
 
-  const loadArticles = useCallback(async (reset = true) => {
-    if (reset) {
-      setLoading(true);
-      setArticles([]);
-      setGroupedArticles([]);
-    }
-    
-    try {
-      if (viewMode === 'bySource') {
-        const data = await fetchGroupedArticles();
-        setGroupedArticles(data);
-        setHasMore(false);
-      } else if (filter === 'starred') {
-        const data = await fetchStarredArticles();
-        setArticles(data);
-        setHasMore(false);
-      } else if (filter === 'unread') {
-        const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, 0);
-        const unreadArticles = data.filter(a => !a.is_read);
-        setArticles(unreadArticles);
-        setHasMore(false);
-      } else {
-        const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, 0);
-        setArticles(data);
-        setHasMore(data.length === PAGE_SIZE);
-      }
-      setSelectedIndex(0);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  }, [filter, searchQuery, viewMode]);
+  useEffect(()=>{try{sessionStorage.setItem(LIST_KEY,JSON.stringify(articles.map(a=>a.id)));}catch{}},[articles]);
+  useEffect(()=>{
+    const id=++generation.current;
+    const controller=new AbortController();
+    more.current?.abort();more.current=null;nextOffset.current=0;
+    setArticles([]);setSelected(-1);setHasMore(false);setLoading(true);setLoadingMore(false);setError('');setActionError('');
+    const timer=setTimeout(async()=>{
+      try{
+        const data=filter==='starred'?await fetchStarredArticles(query.trim(),controller.signal):await fetchArticles(query.trim(),PAGE_SIZE,0,{unread:filter==='unread',signal:controller.signal});
+        if(controller.signal.aborted||id!==generation.current)return;
+        nextOffset.current=data.length;setArticles(data);setHasMore(filter!=='starred'&&data.length===PAGE_SIZE);
+      }catch{if(!controller.signal.aborted&&id===generation.current)setError('Could not load articles. Check your connection and retry.');}
+      finally{if(!controller.signal.aborted&&id===generation.current)setLoading(false);}
+    },query.trim()?240:0);
+    return()=>{clearTimeout(timer);controller.abort();more.current?.abort();more.current=null;};
+  },[filter,query,reload]);
 
-  const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore || filter === 'starred' || filter === 'unread') return;
-    
-    setLoadingMore(true);
-    try {
-      const data = await fetchArticles(searchQuery || undefined, PAGE_SIZE, articles.length);
-      if (data.length === 0) {
-        setHasMore(false);
-      } else {
-        setArticles(prev => [...prev, ...data]);
-        setHasMore(data.length === PAGE_SIZE);
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [loadingMore, hasMore, filter, searchQuery, articles.length]);
+  const loadMore=useCallback(async()=>{
+    if(more.current||!hasMore||loading||filter==='starred')return;
+    const controller=new AbortController();more.current=controller;
+    const id=generation.current;
+    setLoadingMore(true);setActionError('');
+    try{
+      const data=await fetchArticles(query.trim(),PAGE_SIZE,nextOffset.current,{unread:filter==='unread',signal:controller.signal});
+      if(controller.signal.aborted||id!==generation.current)return;
+      nextOffset.current+=data.length;
+      setArticles(prev=>{const seen=new Set(prev.map(a=>a.id));return [...prev,...data.filter(a=>!seen.has(a.id))];});
+      setHasMore(data.length===PAGE_SIZE);
+    }catch{if(!controller.signal.aborted&&id===generation.current)setActionError('Could not load more articles. Try again.');}
+    finally{if(more.current===controller){more.current=null;setLoadingMore(false);}}
+  },[articles.length,filter,hasMore,loading,query]);
 
-  useEffect(() => {
-    loadArticles();
-  }, [loadArticles]);
-
-  // Infinite scroll observer
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loadingMore) {
-          loadMore();
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    if (loaderRef.current) {
-      observer.observe(loaderRef.current);
-    }
-
-    return () => observer.disconnect();
-  }, [hasMore, loadingMore, loadMore]);
-
-  const handleStar = async (id: number) => {
-    await toggleArticleStar(id);
-    setArticles(
-      articles.map(a => (a.id === id ? { ...a, is_starred: a.is_starred ? 0 : 1 } : a)),
-    );
+  const star=async(a:Article)=>{
+    if(savingRef.current.has(a.id))return;
+    savingRef.current.add(a.id);setSaving(new Set(savingRef.current));setActionError('');
+    const id=generation.current;
+    try{
+      await toggleArticleStar(a.id);
+      if(id===generation.current)setArticles(prev=>filter==='starred'?prev.filter(x=>x.id!==a.id):prev.map(x=>x.id===a.id?{...x,is_starred:x.is_starred?0:1}:x));
+      else setReload(x=>x+1);
+    }catch{if(id===generation.current)setActionError('Could not update saved articles. Try again.');}
+    finally{savingRef.current.delete(a.id);setSaving(new Set(savingRef.current));}
   };
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const isTypingTarget = (target: EventTarget | null) => {
-        if (!target || !(target instanceof HTMLElement)) return false
-        const isEditable = target.getAttribute('contenteditable') === 'true'
-        return (
-          isEditable ||
-          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
-          target.closest('[role="textbox"]') !== null
-        )
-      }
-
-      if (isTypingTarget(e.target)) return
-      if (viewMode === 'bySource') return // Disable keyboard nav in source view
-
-      if (e.key === 'j' || e.key === 'ArrowDown') {
-        e.preventDefault()
-        setSelectedIndex(i => Math.min(i + 1, articles.length - 1))
-      } else if (e.key === 'k' || e.key === 'ArrowUp') {
-        e.preventDefault()
-        setSelectedIndex(i => Math.max(i - 1, 0))
-      } else if (e.key === 'Enter' && articles[selectedIndex]) {
-        e.preventDefault()
-        window.location.href = `/article/${articles[selectedIndex].id}`
-      } else if (e.key === 's' && articles[selectedIndex]) {
-        e.preventDefault()
-        handleStar(articles[selectedIndex].id)
-      }
+  useEffect(()=>{
+    const key=(e:KeyboardEvent)=>{
+      if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!articles.length)return;
+      if(e.target instanceof Element&&e.target.closest('input,textarea,select,button,a,[contenteditable],[role="textbox"]'))return;
+      if(e.key==='j'||e.key==='ArrowDown'||e.key==='k'||e.key==='ArrowUp'){
+        e.preventDefault();
+        const index=e.key==='j'||e.key==='ArrowDown'?Math.min(selected+1,articles.length-1):Math.max(selected-1,0);
+        setSelected(index);articleRefs.current.get(articles[index].id)?.scrollIntoView({block:'nearest'});
+      }else if(e.key==='Enter'&&articles[selected]){e.preventDefault();window.location.assign('/article/'+articles[selected].id);}
+      else if(e.key==='s'&&articles[selected]){e.preventDefault();void star(articles[selected]);}
     };
+    window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
+  },[articles,selected,filter]);
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [articles, selectedIndex, viewMode]);
-
-  return (
-    <div className={styles.pageWrapper}>
-      <Sidebar 
-        activeFilter={filter}
-        onFilterChange={setFilter}
-        viewMode={viewMode}
-      />
-      
-      <div className={styles.container}>
-        <header className={styles.header}>
-          <div className={styles.headerContent}>
-            <div className={styles.viewControls}>
-              <button 
-                className={`${styles.viewBtn} ${viewMode === 'default' ? styles.active : ''}`}
-                onClick={() => setViewMode('default')}
-              >
-                Default
-              </button>
-              <button 
-                className={`${styles.viewBtn} ${viewMode === 'bySource' ? styles.active : ''}`}
-                onClick={() => setViewMode('bySource')}
-              >
-                By Source
-              </button>
-            </div>
-            <Link href="/reading" className={styles.viewBtn}>My reading</Link>
-            <Link href="/inbox" className={styles.viewBtn}>Smart inbox</Link>
-            <input
-              type="text"
-              placeholder="Search articles..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className={styles.searchInput}
-            />
-            {me?.isAdmin && <><MediumImport /><NewsletterImport /></>}
+  const title=filter==='unread'?'Unread articles':filter==='starred'?'Saved articles':'Latest articles';
+  return <div className={styles.pageWrapper}>
+    <Sidebar activeFilter={filter} onFilterChange={setFilter}/>
+    <div className={styles.container}>
+      <header className={styles.header}>
+        <h1>Articles</h1>
+        <nav aria-label="Reading shortcuts" className={styles.shortcuts}>
+          <Link href="/reading">My reading</Link><Link href="/library">Library</Link><Link href="/listen">Listen</Link>
+        </nav>
+      </header>
+      <main className={styles.main}>
+        <div className={styles.toolbar}>
+          <div className={styles.search}>
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4" strokeLinecap="round"/></svg>
+            <input type="search" aria-label="Search articles" placeholder="Search articles" value={query} onChange={e=>setQuery(e.target.value)}/>
           </div>
-        </header>
-
-        <main className={styles.main}>
-          {loading ? (
-            <div className={styles.loading}>Loading…</div>
-          ) : articles.length === 0 ? (
-            <div className={styles.empty}>
-              <p>No articles yet</p>
-              <p>Add RSS feeds in Sources, then run fetch and extract.</p>
-              <p>
-                <Link href="/sources" className={styles.ctaLink}>Go to Sources</Link>
-              </p>
-            </div>
-          ) : viewMode === 'bySource' ? (
-            <div className={styles.articleList}>
-              {groupedArticles.map((source) => (
-                <div key={source.id} className={styles.sourceGroup}>
-                  <h2 className={styles.sourceGroupTitle}>{source.title}</h2>
-                  <div className={styles.sourceArticles}>
-                    {source.articles.map((article) => (
-                      <Link 
-                        href={`/article/${article.id}`} onClick={(event) => { if (!navigator.onLine) { event.preventDefault(); window.location.assign(event.currentTarget.href); } }}
-                        key={article.id}
-                        className={`${styles.articleItem} ${article.is_read ? styles.read : ''}`}
-                      >
-                        <div className={styles.articleMeta}>
-                          <span>{formatDate(article.published_at)}</span>
-                          {article.word_count && <span>{getReadingTime(article.word_count)}</span>}
-                        </div>
-                        <div className={styles.articleTitle}>
-                          {article.is_starred ? <span className={styles.star}>★</span> : null}
-                          {article.title}
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className={styles.articleList}>
-              {articles.map((article, index) => (
-                <Link 
-                  href={`/article/${article.id}`} onClick={(event) => { if (!navigator.onLine) { event.preventDefault(); window.location.assign(event.currentTarget.href); } }}
-                  key={article.id}
-                  className={`${styles.articleItem} ${article.is_read ? styles.read : ''} ${index === selectedIndex ? styles.selected : ''}`}
-                >
-                  <div className={styles.articleMeta}>
-                    <span>{article.source_title}</span>
-                    <span>{formatDate(article.published_at)}</span>
-                    {article.word_count && <span>{getReadingTime(article.word_count)}</span>}
-                  </div>
-                  <div className={styles.articleTitle}>
-                    {article.is_starred ? <span className={styles.star}>★</span> : null}
-                    {article.title}
-                  </div>
-                </Link>
-              ))}
-              
-              {/* Infinite scroll loader */}
-              <div ref={loaderRef} className={styles.loader}>
-                {loadingMore && <span>Loading more...</span>}
-                {!hasMore && articles.length > 0 && (
-                  <span className={styles.endMessage}>No more articles</span>
-                )}
-              </div>
-            </div>
-          )}
-        </main>
-
-        <div className={styles.keyboardHints}>
-          <kbd>j</kbd>/<kbd>k</kbd> navigate
-          <kbd>Enter</kbd> open
-          <kbd>s</kbd> star
+          <div className={styles.toolbarRow}>
+            <div className={styles.filters} role="group" aria-label="Article filter">{FILTERS.map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>setFilter(value)}>{label}</button>)}</div>
+            <Link href="/grouped" className={styles.sourceLink}>By source</Link>
+          </div>
+          <div className={styles.secondary}><Link href="/inbox">Smart inbox</Link>{me?.isAdmin&&<details className={styles.importDetails}><summary>Import articles</summary><div className={styles.imports}><MediumImport/><NewsletterImport/></div></details>}</div>
         </div>
-      </div>
+        <section aria-label={title} aria-busy={loading} className={styles.feed}>
+          <h2>{title}</h2>
+          {loading?<p role="status" className={styles.message}>Loading articles…</p>:error?<div role="alert" className={styles.message}><p>{error}</p><button type="button" onClick={()=>setReload(x=>x+1)}>Retry</button></div>:!articles.length?<div className={styles.message}>
+            <p>{query.trim()?'No matching articles.':filter==='starred'?'Nothing saved yet.':filter==='unread'?'You’re all caught up.':'No articles yet.'}</p>
+            {query.trim()?<button onClick={()=>setQuery('')}>Clear search</button>:filter!=='all'?<button onClick={()=>setFilter('all')}>Browse all articles</button>:me?.isAdmin?<Link href="/sources">Add sources</Link>:null}
+          </div>:<>
+            <ul className={styles.articleList}>{articles.map((a,i)=><li key={a.id} className={`${styles.articleItem} ${selected===i?styles.selected:''}`}>
+              <Link ref={el=>{if(el)articleRefs.current.set(a.id,el);else articleRefs.current.delete(a.id);}} href={`/article/${a.id}`} onClick={e=>{if(!navigator.onLine){e.preventDefault();window.location.assign(e.currentTarget.href);}}} className={styles.articleLink}>
+                <div className={styles.articleMeta}><span>{a.source_title}</span>{a.published_at&&<span>{formatDate(a.published_at)}</span>}{a.word_count? <span>{getReadingTime(a.word_count)}</span>:null}</div>
+                <div className={`${styles.articleTitle} ${a.is_read?styles.read:''}`}>{a.title}</div>
+              </Link>
+              <button type="button" className={styles.save} aria-label={a.is_starred?'Remove from saved articles':'Save article'} aria-pressed={Boolean(a.is_starred)} disabled={saving.has(a.id)} onClick={()=>void star(a)}>
+                <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill={a.is_starred?'currentColor':'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M6 4h12v16l-6-4-6 4Z"/></svg>
+              </button>
+            </li>)}</ul>
+            {actionError&&<p role="alert" className={styles.actionError}>{actionError}</p>}
+            {hasMore?<button type="button" className={styles.loadMore} disabled={loadingMore} onClick={()=>void loadMore()}>{loadingMore?'Loading…':'Load more articles'}</button>:<p className={styles.end}>You’ve reached the end.</p>}
+          </>}
+        </section>
+      </main>
     </div>
-  );
+  </div>;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { clearCovers } from '@/lib/covers';
 import { clearDriveToken } from '@/lib/google';
@@ -31,7 +31,10 @@ export default function Sidebar({
   viewMode = 'default'
 }: SidebarProps) {
   const me = useMe();
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(false);
+  const toggle=useRef<HTMLButtonElement>(null);
+  const close=useRef<HTMLButtonElement>(null);
+  const wasOpen=useRef(false);
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -53,6 +56,8 @@ export default function Sidebar({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [isMobile, isOpen])
 
+  useEffect(()=>{if(isMobile&&isOpen)close.current?.focus();else if(isMobile&&wasOpen.current)toggle.current?.focus();wasOpen.current=isMobile&&isOpen;},[isMobile,isOpen]);
+
   const totalUnread = sources.reduce((sum, source) => sum + source.unreadCount, 0);
 
   const handleFilterClick = (filter: 'all' | 'unread' | 'starred') => {
@@ -65,6 +70,10 @@ export default function Sidebar({
       {/* Mobile toggle button */}
       <button 
         className={styles.toggleButton}
+        ref={toggle}
+        aria-expanded={isOpen}
+        aria-controls="reader-sidebar"
+        tabIndex={isMobile&&isOpen?-1:0}
         onClick={() => setIsOpen(!isOpen)}
         aria-label="Toggle sidebar"
       >
@@ -82,7 +91,7 @@ export default function Sidebar({
       )}
 
       {/* Sidebar */}
-      <aside className={`${styles.sidebar} ${isOpen ? styles.open : ''}`}>
+      <aside id="reader-sidebar" aria-label="Reader navigation" className={`${styles.sidebar} ${isOpen ? styles.open : ''}`}>
         <div className={styles.sidebarContent}>
           {/* Header */}
           <div className={styles.header}>
@@ -90,6 +99,7 @@ export default function Sidebar({
             {isMobile && (
               <button 
                 className={styles.closeButton}
+                ref={close}
                 onClick={() => setIsOpen(false)}
                 aria-label="Close sidebar"
               >
@@ -151,6 +161,7 @@ export default function Sidebar({
           <nav className={styles.quickLinks}>
             <h3>Pages</h3>
             <Link href="/reading" className={styles.quickLink}>My reading</Link>
+            <Link href="/inbox" className={styles.quickLink}>Smart inbox</Link>
             <Link href="/vault" className={styles.quickLink}>Knowledge Vault</Link>
             <Link href="/listen" className={styles.quickLink}>Listening queue</Link>
             <Link href="/library" className={styles.quickLink}>

@@ -1,6 +1,6 @@
+import { feedWhere } from './articles/feed-filter.js';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
-import { Prisma } from '@prisma/client';
 import { prisma, disconnectPrisma } from './lib/prisma.js';
 import { startScheduler } from './scheduler.js';
 import { bookRoutes } from './books/routes.js';
@@ -101,23 +101,14 @@ await fastify.register(semanticRoutes, { db: prisma, embed: localEmbedding(proce
 
 // Articles
 fastify.get<{
-  Querystring: { since?: string; limit?: string; offset?: string; q?: string };
+  Querystring: { since?: string; limit?: string; offset?: string; q?: string; unread?: string };
 }>('/api/articles', async (request) => {
-  const { since, limit = '50', offset = '0', q } = request.query;
+  const { since, limit = '50', offset = '0', q, unread } = request.query;
 
-  const where: Prisma.ArticleWhereInput = {
-    status: 'extracted',
-  };
+  const where=feedWhere(request.userEmail,unread==='1'?'unread':'all',q);
 
   if (since) {
     where.publishedAt = { gt: new Date(since) };
-  }
-
-  if (q) {
-    where.OR = [
-      { title: { contains: q } },
-      { content: { plainText: { contains: q } } },
-    ];
   }
 
   const articles = await prisma.article.findMany({
@@ -127,7 +118,7 @@ fastify.get<{
       content: { select: { leadImage: true, author: true, wordCount: true } },
       states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
     },
-    orderBy: { publishedAt: 'desc' },
+    orderBy: [{ publishedAt: 'desc' },{id:'desc'}],
     take: parseInt(limit),
     skip: parseInt(offset),
   });
@@ -150,11 +141,9 @@ fastify.get<{
   }));
 });
 
-fastify.get('/api/articles/starred', async (request) => {
+fastify.get<{Querystring:{q?:string}}>('/api/articles/starred', async (request) => {
   const articles = await prisma.article.findMany({
-    where: {
-      states: { some: { userEmail: request.userEmail, isStarred: true } },
-    },
+    where:feedWhere(request.userEmail,'saved',request.query.q),
     include: {
       source: { select: { title: true } },
       content: { select: { leadImage: true, author: true, wordCount: true } },
