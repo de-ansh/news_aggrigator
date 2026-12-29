@@ -220,3 +220,16 @@ test('default article and RSS request paths refuse local address literals withou
     await assert.rejects(feedEntries({id:sourceId,feedUrl:url,type:'markdown-list'}),/Unsafe publisher address/);
   }
 });
+
+test('undated articles are read before a backlog of dated ones', async () => {
+  for (const [guid, publishedAt] of [['dated-old', new Date(1000)], ['dated-new', new Date()], ['undated', null]] as const) {
+    const url = 'https://example.test/' + guid;
+    replies[url] = () => new Response(page(words(400)), { headers: { 'content-type': 'text/html' } });
+    await db.article.create({ data: { sourceId, title: guid, canonicalUrl: url, guid, publishedAt } });
+  }
+  await extractPendingArticles(1, 0);
+  assert.equal((await db.article.findUniqueOrThrow({ where: { guid: 'undated' } })).status, 'extracted');
+  await extractPendingArticles(1, 0);
+  assert.equal((await db.article.findUniqueOrThrow({ where: { guid: 'dated-new' } })).status, 'extracted');
+  assert.equal((await db.article.findUniqueOrThrow({ where: { guid: 'dated-old' } })).status, 'pending');
+});
