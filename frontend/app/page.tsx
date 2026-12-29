@@ -5,6 +5,7 @@ import { Article, fetchArticles, fetchStarredArticles, fetchGroupedArticles, Gro
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
 import MediumImport from '@/components/MediumImport';
+import SaveLink from '@/components/SaveLink';
 import NewsletterImport from '@/components/NewsletterImport';
 import { useMe } from '@/lib/useMe';
 import Link from 'next/link';
@@ -179,7 +180,7 @@ export default function Home() {
               onChange={(e) => setSearchQuery(e.target.value)}
               className={styles.searchInput}
             />
-            {me?.isAdmin && <><MediumImport /><NewsletterImport /></>}
+            {me?.isAdmin && <><SaveLink /><MediumImport /><NewsletterImport /></>}
           </div>
         </header>
 

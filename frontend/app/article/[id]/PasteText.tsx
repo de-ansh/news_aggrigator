@@ -8,6 +8,7 @@ import styles from './page.module.css';
 export function PasteText({ articleId, host, onSaved }: { articleId: number; host: string; onSaved: () => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
+  const [html, setHtml] = useState<string | null>(null); // the clipboard's formatted copy, while the box holds exactly that paste
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   if (!open)
@@ -21,7 +22,7 @@ export function PasteText({ articleId, host, onSaved }: { articleId: number; hos
     setSaving(true);
     setError('');
     try {
-      await pasteArticleText(articleId, text);
+      await pasteArticleText(articleId, text, html);
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the text.');
@@ -33,7 +34,22 @@ export function PasteText({ articleId, host, onSaved }: { articleId: number; hos
       <label htmlFor="paste-text">
         Open the article on {host} where you can read it, copy all of its text and paste it here. It replaces the summary, and only you can see it.
       </label>
-      <textarea id="paste-text" value={text} onChange={(e) => setText(e.target.value)} rows={8} autoFocus required />
+      <textarea
+        id="paste-text"
+        value={text}
+        onChange={(e) => (setText(e.target.value), setHtml(null))}
+        onPaste={(e) => {
+          const formatted = e.clipboardData.getData('text/html');
+          if (!formatted || formatted.length > 400_000) return;
+          e.preventDefault(); // the whole box becomes this paste, so its formatted copy matches what you see
+          setText(e.clipboardData.getData('text/plain'));
+          setHtml(formatted);
+        }}
+        rows={8}
+        autoFocus
+        required
+      />
+      {html && <small>Formatting kept: headings, lists, links and code. Typing here keeps only the plain text.</small>}
       {error && <p role="alert">{error}</p>}
       <div>
         <button type="button" onClick={() => setOpen(false)}>

@@ -42,6 +42,16 @@ export async function importNewsletter(input: { format: 'text' | 'html' | 'eml';
   return res.json();
 }
 
+/** Save any web page. A site that can't be read throws with `canPaste`: ask for the article's text and send it again. */
+export async function saveLink(input: { url: string; title?: string; text?: string }): Promise<{ id: number }> {
+  const res = await fetch(`${API_BASE}/api/articles/save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw Object.assign(new Error(typeof body.error === 'string' ? body.error : 'Could not save the link.'), { canPaste: body.canPaste === true });
+  }
+  return res.json();
+}
+
 export async function importMedium(input: { url: string; title?: string; text?: string }): Promise<{ id: number }> {
   const res = await fetch(`${API_BASE}/api/articles/medium/import`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
@@ -114,8 +124,8 @@ export async function fetchArticle(id: number): Promise<Article> {
 }
 
 /** The owner's pasted copy of an article's full text, replacing the summary. Throws with the server's reason. */
-export async function pasteArticleText(id: number, text: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/articles/${id}/text`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
+export async function pasteArticleText(id: number, text: string, html?: string | null): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/articles/${id}/text`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(html ? { text, html } : { text }) });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Could not save the text.');
 }
 

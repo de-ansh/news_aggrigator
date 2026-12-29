@@ -246,13 +246,14 @@ function isMediumArticle(url: string): boolean {
   try { return isMediumHost(new URL(url).hostname); } catch { return false; }
 }
 
-async function readPage(url: string): Promise<Extracted> {
+/** A page's readable article, and its title when the page has one. */
+export async function readPage(url: string): Promise<Extracted & { title?: string }> {
   if (isMediumArticle(url)) {
     try {
       const parsed = await readMediumPage(url);
       const content = clean(parsed.content, parsed.canonical);
       if (content.wordCount < MIN_WORDS) throw new MediumProblem('Medium article is incomplete.');
-      return { ...content, author: parsed.author };
+      return { ...content, author: parsed.author, title: parsed.title };
     } catch (err) {
       throw new PageProblem(err instanceof MediumProblem ? err.message : 'Medium request failed', err instanceof MediumProblem && err.retry);
     }
@@ -268,7 +269,7 @@ async function readPage(url: string): Promise<Extracted> {
     throw new PageProblem('Failed to read response body', true);
   });
   if (!html || html.length < 100) throw new PageProblem('Response too short or empty', false);
-  let parsed: { content?: string | null; byline?: string | null } | null;
+  let parsed: { content?: string | null; byline?: string | null; title?: string | null } | null;
   try {
     parsed = new Readability(new JSDOM(html, { url }).window.document, { charThreshold: 100 }).parse();
   } catch {
@@ -277,7 +278,7 @@ async function readPage(url: string): Promise<Extracted> {
   if (!parsed?.content) throw new PageProblem('No content extracted by Readability', false);
   const content = clean(parsed.content, url);
   if (content.wordCount < MIN_WORDS) throw new PageProblem(`Content too short (${content.wordCount} words)`, false);
-  return { ...content, author: parsed.byline ?? null };
+  return { ...content, author: parsed.byline ?? null, title: parsed.title || undefined };
 }
 
 /** The fullest text a feed item carries (rss-parser item), kept as the article's fallback. */
@@ -353,6 +354,11 @@ export async function getStats() {
 export function pastedContent(text: string, url: string): Omit<Extracted, 'author'> {
   const paragraphs = text.trim().split(/\n\s*\n/).map((t) => '<p>' + escapeHtml(t.trim()).replace(/\n/g, '<br>') + '</p>').join('');
   return clean(paragraphs, url);
+}
+
+/** A formatted paste (the clipboard's HTML): headings, lists, code and links kept; scripts, styles and unsafe links removed. */
+export function pastedHtmlContent(html: string, url: string): Omit<Extracted, 'author'> {
+  return clean(renderCapturedArticle(html, url), url);
 }
 
 export const PASTE_MIN_WORDS = MIN_WORDS;

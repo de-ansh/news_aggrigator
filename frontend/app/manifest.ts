@@ -10,6 +10,8 @@ export default function manifest(): MetadataRoute.Manifest {
     display: 'standalone',
     background_color: '#ffffff',
     theme_color: '#0066cc',
+    // Installed on Android, Clean Reader shows up in the Share menu: shared links open /save.
+    share_target: { action: '/save', method: 'GET', params: { url: 'url', text: 'text', title: 'title' } },
     icons: [
       { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
       { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
