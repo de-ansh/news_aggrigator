@@ -1,0 +1,47 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { findFeed, opmlFor, sourcesInOpml } from './find-feed.js';
+
+const rss = (title: string) => `<?xml version="1.0"?><rss version="2.0"><channel><title>${title}</title><item><title>Post</title><link>https://example.com/p</link></item></channel></rss>`;
+const site = (pages: Record<string, { body: string; type?: string }>) => {
+  const asked: string[] = [];
+  const get = async (url: string) => {
+    asked.push(url);
+    const p = pages[url];
+    return p ? new Response(p.body, { headers: { 'content-type': p.type ?? 'text/html' } }) : new Response('nope', { status: 404 });
+  };
+  return { get, asked };
+};
+
+test('finding a feed from a site’s address: the page’s own feed link first', async () => {
+  const { get } = site({
+    'https://stripe.com/blog': { body: '<html><head><link rel="alternate" type="application/rss+xml" title="Stripe Blog" href="/blog/feed.rss"></head></html>' },
+    'https://stripe.com/blog/feed.rss': { body: rss('Stripe Blog'), type: 'application/rss+xml' },
+  });
+  assert.deepEqual(await findFeed('stripe.com/blog', get), { feed_url: 'https://stripe.com/blog/feed.rss', title: 'Stripe Blog' });
+});
+
+test('finding a feed: an address that already is one, or the usual paths when the page names none', async () => {
+  const direct = site({ 'https://example.com/rss.xml': { body: rss('Example'), type: 'application/xml' } });
+  assert.deepEqual(await findFeed('https://example.com/rss.xml', direct.get), { feed_url: 'https://example.com/rss.xml', title: 'Example' });
+  const guessed = site({ 'https://blog.example.org/': { body: '<html><title>Blog</title></html>' }, 'https://blog.example.org/feed': { body: rss('Example Blog'), type: 'text/xml' } });
+  assert.deepEqual(await findFeed('https://blog.example.org', guessed.get), { feed_url: 'https://blog.example.org/feed', title: 'Example Blog' });
+  const under = site({ 'https://shop.example.com/blog': { body: '<html></html>' }, 'https://shop.example.com/blog/feed.rss': { body: rss('Shop Blog'), type: 'application/rss+xml' } });
+  assert.deepEqual(await findFeed('shop.example.com/blog/', under.get), { feed_url: 'https://shop.example.com/blog/feed.rss', title: 'Shop Blog' });
+});
+
+test('finding a feed: nothing found, or a private address, is said plainly', async () => {
+  await assert.rejects(findFeed('https://plain.example.com', site({ 'https://plain.example.com/': { body: '<html></html>' } }).get), /couldn’t find a feed/i);
+  const none = site({});
+  for (const a of ['localhost:3000', 'http://192.168.1.1', 'https://nas.local']) await assert.rejects(findFeed(a, none.get), /public/i, a);
+  assert.equal(none.asked.length, 0);
+});
+
+test('OPML: subscriptions out, and back in (nested folders, no duplicates, only web feeds)', () => {
+  const xml = opmlFor([{ title: 'A & B', feedUrl: 'https://a.example/feed?x=1&y=2' }, { title: 'C', feedUrl: 'https://c.example/rss' }]);
+  assert.match(xml, /<outline type="rss" text="A &amp; B" title="A &amp; B" xmlUrl="https:\/\/a.example\/feed\?x=1&amp;y=2"\/>/);
+  assert.deepEqual(sourcesInOpml(xml), [{ title: 'A & B', feed_url: 'https://a.example/feed?x=1&y=2' }, { title: 'C', feed_url: 'https://c.example/rss' }]);
+  const other = `<opml><body><outline text="Tech"><outline text="D" xmlUrl="https://d.example/atom"/><outline title="E" xmlUrl="https://e.example/rss"/></outline><outline text="Dup" xmlUrl="https://d.example/atom"/><outline text="Bad" xmlUrl="javascript:alert(1)"/></body></opml>`;
+  assert.deepEqual(sourcesInOpml(other), [{ title: 'D', feed_url: 'https://d.example/atom' }, { title: 'E', feed_url: 'https://e.example/rss' }]);
+  assert.throws(() => sourcesInOpml('not xml at all'), /OPML/);
+});

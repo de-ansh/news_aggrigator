@@ -166,3 +166,8 @@
 .mutedWords ul { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; }
 .mutedWords li { display: flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.25rem 0.15rem 0.55rem; background: var(--bg-alt); border-radius: 999px; font-size: 0.8rem; }
 .mutedWords li button { border: none; background: none; color: var(--text-muted); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 0.3rem; }
+.message { margin: -0.5rem 0 1rem; font-size: 0.85rem; color: var(--text-muted); }
+.opml { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: 1.5rem; font-size: 0.85rem; }
+.opml label { color: var(--accent); cursor: pointer; }
+.opml input[type='file'] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.opml label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }

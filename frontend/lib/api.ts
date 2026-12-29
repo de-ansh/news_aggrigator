@@ -151,7 +151,9 @@ export async function fetchMe(): Promise<Me> {
 export async function fetchSources(): Promise<Source[]> {
   const res = await fetch(`${API_BASE}/api/sources`);
   if (!res.ok) throw new Error('Failed to fetch sources');
-  return res.json();
+  // The server sends its own (camelCase) field names; this page always read snake_case and showed blanks.
+  const rows: { id: number; type: string; feedUrl: string; title: string; lastFetchedAt: string | null; createdAt: string }[] = await res.json();
+  return rows.map((r) => ({ id: r.id, type: r.type, feed_url: r.feedUrl, title: r.title, last_fetched_at: r.lastFetchedAt, created_at: r.createdAt }));
 }
 
 export async function addSource(title: string, feedUrl: string): Promise<void> {
@@ -175,6 +177,18 @@ export const addMute = (kind: Mute['kind'], value: string) => call<Mute>('/api/m
 export const removeMute = (id: number) => call<{ removed: number }>(`/api/mutes/${id}`, { method: 'DELETE' });
 /** Mark every article in the list as read, up to when it was loaded (`before`). */
 export const markAllRead = (before: string) => call<{ marked: number }>('/api/articles/read-all', { method: 'POST', body: JSON.stringify({ before }) });
+
+async function sourceTool<T>(path: string, body: object): Promise<T> {
+  const res = await fetch(`${API_BASE}/api/sources/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Something went wrong.');
+  return data;
+}
+/** The feed for a website's address (or the address itself when it already is a feed). */
+export const findFeed = (address: string) => sourceTool<{ feed_url: string; title: string }>('find', { address });
+/** Add the feeds in an OPML file from another reader. */
+export const importOpml = (opml: string) => sourceTool<{ added: number; skipped: number }>('opml', { opml });
+export const OPML_EXPORT_URL = `${API_BASE}/api/sources/opml`;
 
 export async function deleteSource(id: number): Promise<void> {
   const res = await fetch(`${API_BASE}/api/sources/${id}`, { method: 'DELETE' });
