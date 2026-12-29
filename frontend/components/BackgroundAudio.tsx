@@ -1,14 +1,15 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {prepareBackgroundAudio,neuralVoiceAvailable} from '@/lib/api';
+import {claimAudioFocus,onAudioFocus,ownsAudioFocus,mayClearAudioSession,releaseAudioFocus} from '@/lib/reader-audio-focus';
 import {SpeechBatcher,SectionLookahead,sectionIndex} from '@/lib/background-audio';
 import type {SpeechChunk} from '@/lib/read-aloud';
 import styles from './Reader.module.css';
 
-type Props={source:()=>AsyncIterator<SpeechChunk>;title:string;rate:number;onClose:()=>void;continuous?:boolean};
+type Props={source:()=>AsyncIterator<SpeechChunk>;title:string;rate:number;onClose:()=>void;continuous?:boolean;initialVoice?:'neural-ljspeech'|'en-us';prepareOnOpen?:boolean};
 
 /** Opt-in server-local speech, delivered as standard media for background/lock-screen controls. */
-export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Props){
+export function BackgroundAudio({source,title,rate,onClose,continuous=false,initialVoice,prepareOnOpen=false}:Props){
   const audio=useRef<HTMLAudioElement>(null);
   const queue=useRef<SectionLookahead|null>(null);
   const retry=useRef<SpeechChunk[]|null>(null);
@@ -23,12 +24,12 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
   const [url,setUrl]=useState<string|null>(null);
   const [status,setStatus]=useState<'idle'|'preparing'|'ready'|'playing'|'paused'|'ended'|'finished'|'error'>('idle');
   const [error,setError]=useState('');
-  const [voice,setVoice]=useState('en-us');
-  const [neural,setNeural]=useState(false);
+  const [voice,setVoice]=useState<string>(initialVoice??'en-us');
+  const [neural,setNeural]=useState(initialVoice==='neural-ljspeech');
   const [speed,setSpeed]=useState(rate);
   const [autoContinue,setAutoContinue]=useState(continuous);
   const autoContinueRef=useRef(continuous);
-  useEffect(()=>{try{const v=localStorage.getItem('reader-background-voice');if(v&&['en-us','en-us+m3','en-us+f3','en-gb','en-gb+f3','en-in'].includes(v))setVoice(v);}catch{}},[]);
+  useEffect(()=>{if(initialVoice)return;try{const v=localStorage.getItem('reader-background-voice');if(v&&['en-us','en-us+m3','en-us+f3','en-gb','en-gb+f3','en-in'].includes(v))setVoice(v);}catch{}},[initialVoice]);
   useEffect(()=>{let alive=true;void neuralVoiceAvailable().then(value=>{if(alive)setNeural(value);}).catch(()=>{});return ()=>{alive=false;};},[]);
   const sync=useCallback(()=>{
     if(!audio.current || document.visibilityState!=='visible' || !offsets.current.length)return;
@@ -41,12 +42,16 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
     return ()=>{
       alive.current=false;operation.current?.abort();queue.current?.close();queue.current=null;document.removeEventListener('visibilitychange',sync);
       if(urlRef.current)URL.revokeObjectURL(urlRef.current);
+      releaseAudioFocus('speech');
     };
   },[sync]);
+  useEffect(()=>onAudioFocus('speech',()=>{
+    alive.current=false;operation.current?.abort();queue.current?.close();audio.current?.pause();onClose();
+  }),[onClose]);
   useEffect(()=>{if(audio.current)audio.current.playbackRate=speed;},[speed,url]);
   useEffect(()=>{if(url)return ()=>URL.revokeObjectURL(url);},[url]);
   useEffect(()=>{
-    if(!url||!('mediaSession' in navigator))return;
+    if(!url||!('mediaSession' in navigator)||!ownsAudioFocus('speech'))return;
     const session=navigator.mediaSession;
     try{session.metadata=new MediaMetadata({title:'Clean Reader',artist:'Private listening'});}catch{}
     const handlers:Partial<Record<MediaSessionAction,MediaSessionActionHandler>>={
@@ -58,11 +63,12 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
       seekto:({seekTime})=>{if(audio.current&&seekTime!==undefined)audio.current.currentTime=seekTime;},
     };
     for(const [action,handler] of Object.entries(handlers))try{session.setActionHandler(action as MediaSessionAction,handler);}catch{}
-    return ()=>{for(const action of Object.keys(handlers))try{session.setActionHandler(action as MediaSessionAction,null);}catch{};session.metadata=null;session.playbackState='none';};
+    return ()=>{if(!mayClearAudioSession('speech'))return;for(const action of Object.keys(handlers))try{session.setActionHandler(action as MediaSessionAction,null);}catch{};session.metadata=null;session.playbackState='none';};
   },[url,title,onClose]);
-  const playback=(state:MediaSessionPlaybackState)=>{if('mediaSession'in navigator)navigator.mediaSession.playbackState=state;};
+  const playback=(state:MediaSessionPlaybackState)=>{if('mediaSession'in navigator&&ownsAudioFocus('speech'))navigator.mediaSession.playbackState=state;};
   const prepare=async(auto=false)=>{
     if(operation.current)return;
+    claimAudioFocus('speech');
     const controller=new AbortController();operation.current=controller;
     setError('');setStatus('preparing');
     try{
@@ -80,6 +86,14 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
     }catch(e){if(alive.current&&!controller.signal.aborted){setError(e instanceof Error?e.message:'Audio preparation failed.');setStatus('error');}}
     finally{if(operation.current===controller)operation.current=null;}
   };
+  // Article Listen is an explicit user action. Prepare just the first short section;
+  // the timer cancels on a StrictMode test mount or if the reader is closed immediately.
+  useEffect(()=>{
+    if(!prepareOnOpen)return;
+    const timer=window.setTimeout(()=>{if(alive.current)void prepare(true);},0);
+    return()=>window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- prepare once for this explicit open
+  },[prepareOnOpen]);
   useEffect(()=>{
     if(!autoContinue){if(status!=='preparing')queue.current?.cancel();return;}
     if(status==='playing'&&voice==='neural-ljspeech')queue.current?.prefetch(voice);
@@ -87,20 +101,20 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false}:Pro
   const updatePosition=()=>{
     sync();
     const a=audio.current;
-    if(a&&'mediaSession'in navigator&&Number.isFinite(a.duration)&&a.duration>0){
+    if(a&&'mediaSession'in navigator&&ownsAudioFocus('speech')&&Number.isFinite(a.duration)&&a.duration>0){
       try{navigator.mediaSession.setPositionState({duration:a.duration,playbackRate:a.playbackRate,position:Math.min(a.duration,a.currentTime)});}catch{}
     }
   };
   return <div className={styles.backgroundAudio} role="region" aria-label="Background playback">
-    <p>Listen with the screen off. This prepares a real audio section on your private Clean Reader server; no third-party service or server-side audio storage. Choose an English voice before preparing each section.</p>
+    <p>{voice==='neural-ljspeech'?'Natural neural voice · private Clean Reader server. Listen with the screen off on supported browsers; no third-party service or stored audio.':'Listen with the screen off. Your private Clean Reader server prepares an audio section; no third-party service or stored audio.'}</p>
     <label>Background voice <select aria-label="Background voice" value={voice} disabled={status==='preparing'||status==='playing'||status==='ready'||status==='paused'} onChange={e=>{queue.current?.cancel();setVoice(e.target.value);try{localStorage.setItem('reader-background-voice',e.target.value);}catch{}}}>
-      {neural&&<option value="neural-ljspeech">US English · Neural (short sections)</option>}<option value="en-us">US English</option><option value="en-us+m3">US English · deeper</option><option value="en-us+f3">US English · female</option><option value="en-gb">UK English</option><option value="en-gb+f3">UK English · female</option><option value="en-in">Indian English</option>
+      {(neural||voice==='neural-ljspeech')&&<option value="neural-ljspeech">{neural?'US English · Natural neural voice':'Natural neural voice (unavailable)'}</option>}<option value="en-us">US English</option><option value="en-us+m3">US English · deeper</option><option value="en-us+f3">US English · female</option><option value="en-gb">UK English</option><option value="en-gb+f3">UK English · female</option><option value="en-in">Indian English</option>
     </select></label>
-    {voice==='neural-ljspeech'&&<p>Neural audio is prepared in short sections. If preparation fails, select a basic voice to retry the same text.</p>}
+    {voice==='neural-ljspeech'&&<p>Natural audio is prepared in short sections, with the next section prefetched while you listen. If preparation fails, retry or explicitly choose a basic voice.</p>}
     <label>Speed <select aria-label="Background speed" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[0.8,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}</select></label>
     <label><input type="checkbox" checked={autoContinue} onChange={e=>{autoContinueRef.current=e.target.checked;setAutoContinue(e.target.checked);}}/> Continue automatically</label>
     {url&&<audio ref={audio} src={url} controls preload="metadata" aria-label={`Background audio for ${title}`}
-      onPlay={()=>{setStatus('playing');playback('playing');sync();}}
+      onPlay={()=>{claimAudioFocus('speech');setStatus('playing');playback('playing');sync();}}
       onPause={()=>{if(switching.current||!audio.current?.paused)return;setStatus(s=>s==='ended'||s==='finished'||s==='preparing'||s==='error'?s:'paused');playback('paused');}}
       onEnded={()=>{sync();setStatus('ended');playback('paused');if(autoContinue)void prepare(true);}}
       onTimeUpdate={updatePosition}

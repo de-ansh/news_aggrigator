@@ -49,7 +49,7 @@ test('a page that can’t be read: say so, then save the text pasted for it', as
 });
 
 test('saving a link refuses private addresses, other schemes, a paste without a title, and anyone but the owner', async () => {
-  for (const url of ['http://localhost:3000/a', 'http://127.0.0.1/a', 'https://10.0.0.5/a', 'https://router.lan/a', 'ftp://example.com/a', 'https://user:pw@example.com/a', 'not a url'])
+  for (const url of ['http://localhost:3000/a', 'http://127.0.0.1/a', 'https://10.0.0.5/a', 'https://router.lan/a', 'https://example.com:8080/a', 'http://2130706433/a', 'https://[::ffff:127.0.0.1]/a', 'ftp://example.com/a', 'https://user:pw@example.com/a', 'not a url'])
     assert.equal((await save({ url })).statusCode, 422, url);
   assert.equal((await save({ url: 'https://example.com/a', text: words(80) })).statusCode, 422);
   assert.equal((await save({ url: 'https://example.com/a' }, 'other@example.test')).statusCode, 403);

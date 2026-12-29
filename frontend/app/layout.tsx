@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import EpisodePlayerProvider from '@/components/EpisodePlayer';
 import OfflineSupport from '@/components/OfflineSupport';
 import { THEME_SCRIPT } from '@/lib/theme';
 import './globals.css';
@@ -7,6 +8,7 @@ import './layout.css';
 export const metadata: Metadata = {
   title: 'Clean Reader',
   description: 'Distraction-free article reading',
+  referrer: 'no-referrer',
   // Added to the iPhone or iPad home screen, it opens full screen like an app.
   appleWebApp: { capable: true, title: 'Clean Reader', statusBarStyle: 'default' },
 };
@@ -25,9 +27,9 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>
-        <OfflineSupport><div className="layoutContainer">
+        <OfflineSupport><EpisodePlayerProvider><div className="layoutContainer">
           {children}
-        </div></OfflineSupport>
+        </div></EpisodePlayerProvider></OfflineSupport>
       </body>
     </html>
   );

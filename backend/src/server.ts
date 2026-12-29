@@ -1,4 +1,8 @@
-import { feedWhere, fullArticle } from './articles/feed-filter.js';
+import { publicDestination } from './services/public-fetch.js';
+import { SCALE_ENGINEER_BLOG } from './services/scale-engineer.js';
+import { articleMedia } from './services/article-media.js';
+import { automaticFeedWhere, feedWhere } from './articles/feed-filter.js';
+import { classifyUnclassifiedArticles } from './articles/language.js';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import { prisma, disconnectPrisma } from './lib/prisma.js';
@@ -13,6 +17,7 @@ import { excerpts } from './articles/excerpt.js';
 import { saveLinkRoutes } from './articles/save-link.js';
 import { statsRoutes } from './stats.js';
 import { inboxRoutes } from './articles/inbox.js';
+import { editionRoutes } from './articles/edition.js';
 import { lookUpRoutes } from './lookup.js';
 import { collectionRoutes } from './books/collections.js';
 import { driveRoutes, googleOAuth } from './drive/routes.js';
@@ -53,6 +58,7 @@ await fastify.register(sourceToolRoutes, { db: prisma });
 await fastify.register(saveLinkRoutes, { db: prisma });
 await fastify.register(statsRoutes, { db: prisma });
 await fastify.register(inboxRoutes, { db: prisma });
+await fastify.register(editionRoutes, { db: prisma });
 await fastify.register(lookUpRoutes, {});
 await fastify.register(collectionRoutes, { db: prisma });
 await fastify.register(vaultRoutes, { db: prisma });
@@ -82,9 +88,13 @@ fastify.post<{
 }>('/api/sources', { preHandler: requireAdmin }, async (request, reply) => {
   const { type = 'rss', feed_url, title } = request.body;
 
-  if (!feed_url || !title || type === 'manual' || feed_url.startsWith('manual:')) {
-    return reply.status(400).send({ error: 'feed_url and title are required' });
+  if (typeof feed_url !== 'string' || typeof title !== 'string' || !title.trim() || title.length > 200 || !['rss','article-list','markdown-list','scale-engineer'].includes(type)) {
+    return reply.status(400).send({ error: 'A public feed address, supported type and title are required' });
   }
+  try { publicDestination(feed_url); } catch { return reply.code(400).send({error:'Enter a public HTTP(S) publisher address'}); }
+
+  if (type === 'scale-engineer' && feed_url !== SCALE_ENGINEER_BLOG)
+    return reply.code(400).send({ error: 'Unsupported Scale Engineer index URL' });
 
   await prisma.source.upsert({
     where: { feedUrl: feed_url },
@@ -126,7 +136,7 @@ fastify.get<{
     where: q ? where : { AND: [where, await muteFilter(prisma, request.userEmail)] },
     include: {
       source: { select: { title: true } },
-      content: { select: { leadImage: true, author: true, wordCount: true } },
+      content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
       states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
     },
     orderBy: [{ publishedAt: 'desc' },{id:'desc'}],
@@ -149,6 +159,7 @@ fastify.get<{
     lead_image: a.content?.leadImage ?? null,
     author: a.content?.author ?? null,
     word_count: a.content?.wordCount ?? null,
+    has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
     is_read: a.states[0]?.isRead ? 1 : 0,
     is_starred: a.states[0]?.isStarred ? 1 : 0,
   }));
@@ -159,7 +170,7 @@ fastify.get<{Querystring:{q?:string}}>('/api/articles/starred', async (request) 
     where:feedWhere(request.userEmail,'saved',request.query.q),
     include: {
       source: { select: { title: true } },
-      content: { select: { leadImage: true, author: true, wordCount: true } },
+      content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
       states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true, starredAt: true } },
     },
   });
@@ -182,6 +193,7 @@ fastify.get<{Querystring:{q?:string}}>('/api/articles/starred', async (request) 
     lead_image: a.content?.leadImage ?? null,
     author: a.content?.author ?? null,
     word_count: a.content?.wordCount ?? null,
+    has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
     is_read: a.states[0]?.isRead ? 1 : 0,
     is_starred: a.states[0]?.isStarred ? 1 : 0,
   }));
@@ -201,6 +213,7 @@ fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, rep
     return reply.status(404).send({ error: 'Article not found' });
   }
 
+  const mediaLinks = articleMedia(article);
   return {
     id: article.id,
     source_id: article.sourceId,
@@ -217,6 +230,8 @@ fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, rep
     author: article.content?.author ?? null,
     word_count: article.content?.wordCount ?? null,
     from_feed: article.content?.fromFeed ?? false,
+    media_links: mediaLinks,
+    has_media: mediaLinks.length > 0,
     is_read: article.states[0]?.isRead ? 1 : 0,
     is_starred: article.states[0]?.isStarred ? 1 : 0,
     notes: article.states[0]?.notes ?? null,
@@ -277,16 +292,16 @@ fastify.get('/api/articles/grouped', async (request) => {
   const sources = await prisma.source.findMany({
     include: {
       articles: {
-        where: fullArticle,
+        where: automaticFeedWhere(),
         include: {
-          content: { select: { leadImage: true, author: true, wordCount: true } },
+          content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
           states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
         },
         orderBy: { publishedAt: 'desc' },
         take: 10,
       },
       _count: {
-        select: { articles: { where: fullArticle } },
+        select: { articles: { where: automaticFeedWhere() } },
       },
     },
     // Sections first, alphabetically; sources with none ('') come first and the page shows them last.
@@ -309,6 +324,7 @@ fastify.get('/api/articles/grouped', async (request) => {
         lead_image: a.content?.leadImage ?? null,
         author: a.content?.author ?? null,
         word_count: a.content?.wordCount ?? null,
+        has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
         is_read: a.states[0]?.isRead ? 1 : 0,
         is_starred: a.states[0]?.isStarred ? 1 : 0,
       })),
@@ -333,16 +349,16 @@ fastify.get<{
 
   const [articles, total] = await Promise.all([
     prisma.article.findMany({
-      where: { ...fullArticle, sourceId },
+      where: { ...automaticFeedWhere(), sourceId },
       include: {
-        content: { select: { leadImage: true, author: true, wordCount: true } },
+        content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
         states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
       },
       orderBy: { publishedAt: 'desc' },
       take: parseInt(limit),
       skip: parseInt(offset),
     }),
-    prisma.article.count({ where: { ...fullArticle, sourceId } }),
+    prisma.article.count({ where: { ...automaticFeedWhere(), sourceId } }),
   ]);
 
   return {
@@ -356,6 +372,7 @@ fastify.get<{
       lead_image: a.content?.leadImage ?? null,
       author: a.content?.author ?? null,
       word_count: a.content?.wordCount ?? null,
+      has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
       is_read: a.states[0]?.isRead ? 1 : 0,
       is_starred: a.states[0]?.isStarred ? 1 : 0,
     })),
@@ -373,6 +390,9 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 try {
+  // Fill the first pages before accepting requests; continue older rows in
+  // small scheduled batches, and keep the app available if classification fails.
+  try { await classifyUnclassifiedArticles(prisma, 100); } catch { console.warn('[Language] Initial classification deferred.'); }
   await fastify.listen({ port: PORT, host: '0.0.0.0' });
   console.log(`Backend running at http://localhost:${PORT}`);
   

@@ -3,7 +3,9 @@
 import OfflineArticleButton from '@/components/OfflineArticleButton';
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Article, fetchArticle, markArticleRead, toggleArticleStar, formatDate } from '@/lib/api';
+import { Article, fetchArticle, markArticleRead, toggleArticleStar, formatDate, neuralVoiceAvailable } from '@/lib/api';
+import { EpisodeLinks } from '@/components/EpisodeLinks';
+import { visibleMedia } from '@/lib/article-media';
 import { PasteText } from './PasteText';
 import { ALIGN_CSS, FONTS, LINE_HEIGHT, LIST_KEY, Positions, WIDTH_PX, minutesLeft, neighbours, rememberPosition } from '@/lib/reading';
 import { debounce } from '@/lib/debounce';
@@ -19,6 +21,7 @@ import { HighlightButtons } from '@/components/HighlightButtons';
 import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
 import { QueueButton } from '@/components/QueueButton';
 import { KeepAwakeButton } from '@/components/KeepAwakeButton';
+import { BackgroundAudio } from '@/components/BackgroundAudio';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
@@ -83,14 +86,23 @@ export default function ArticlePage() {
     if (el instanceof HTMLImageElement && el.closest('article') === root) setZoom({ src: el.currentSrc || el.src, alt: el.alt });
   };
   const [back, setBack] = useState<number | null>(null); // scroll position before jumping to a highlight
-  const [listening, setListening] = useState(false);
-  const [speechOk, setSpeechOk] = useState(false);
-  useEffect(() => setSpeechOk(canReadAloud()), []);
+  const [listeningMode,setListeningMode]=useState<'natural'|'device'|'basic'|null>(null);
+  const listening=Boolean(listeningMode);
+  const [speechOk,setSpeechOk]=useState(false);
+  const [naturalVoice,setNaturalVoice]=useState<boolean|null>(null);
+  useEffect(()=>{
+    setSpeechOk(canReadAloud());
+    let live=true;
+    void neuralVoiceAvailable().then(available=>{if(live)setNaturalVoice(available);}).catch(()=>{if(live)setNaturalVoice(false);});
+    return()=>{live=false;};
+  },[]);
   const contentRef = useRef<HTMLElement>(null);
 
   // The article's HTML is put in once per article, not on every render: re-inserting it (as dangerouslySetInnerHTML
   // did on each state change, e.g. scroll progress) replaced the text under a selection and lost it.
-  const html = article ? article.clean_html || '<p>Content not available</p>' : null;
+  const hasEpisode = visibleMedia(article?.media_links).length > 0;
+  const episodeOnly = hasEpisode && (article?.word_count ?? 0) < 20;
+  const html = article ? article.clean_html || (hasEpisode ? '' : '<p>Content not available</p>') : null;
   useLayoutEffect(() => {
     if (contentRef.current && html !== null) contentRef.current.innerHTML = html;
   }, [html, loading]); // loading: the <article> element exists only once loading is over
@@ -154,7 +166,7 @@ export default function ArticlePage() {
         const f = measure();
         setFraction(f);
         save.call(f);
-        if (f >= READ_AT && !markedRead.current) {
+        if (f >= READ_AT && !episodeOnly && !markedRead.current) {
           markedRead.current = true;
           markArticleRead(article.id).catch(() => {});
         }
@@ -179,7 +191,7 @@ export default function ArticlePage() {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
     };
-  }, [article, measure]);
+  }, [article, measure, episodeOnly]);
 
   const handleStar = useCallback(async () => {
     if (!article||savingArticle.current) return;
@@ -283,7 +295,7 @@ export default function ArticlePage() {
   }, []);
 
   const stopListening = useCallback(() => {
-    setListening(false);
+    setListeningMode(null);
     if (typeof CSS !== 'undefined' && 'highlights' in CSS) CSS.highlights.delete('reader-speaking');
   }, []);
 
@@ -321,9 +333,9 @@ export default function ArticlePage() {
 
   return (
     <div className={styles.container}>
-      <div className={styles.progress} aria-hidden>
+      {!episodeOnly && <div className={styles.progress} aria-hidden>
         <div style={{ width: `${fraction * 100}%` }} />
-      </div>
+      </div>}
       <main className={styles.main} style={{ maxWidth: WIDTH_PX[settings.width] }}>
         <header className={styles.readerHeader}>
           <div className={styles.topRow}>
@@ -343,9 +355,10 @@ export default function ArticlePage() {
           </div>
           <div className={styles.actions}>
             <button onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)} title="Save this article to your reading list">{article.is_starred ? '★ Saved' : '☆ Save for later'}</button>{saveProblem&&<span role="alert">{saveProblem}</span>}
-            {speechOk && (
-              <button onClick={() => setListening(true)} aria-pressed={listening} title="Read the article aloud from where you are">
-                Listen
+            {episodeOnly && <button disabled={Boolean(article.is_read)} onClick={async()=>{try{await markArticleRead(article.id);setArticle(current=>current?.id===article.id?{...current,is_read:1}:current);}catch{setSaveProblem('Could not mark the episode finished. Try again.');}}}>{article.is_read?'Finished':'Mark finished'}</button>}
+            {Boolean(article.word_count) && (
+              <button disabled={naturalVoice===null} onClick={()=>setListeningMode(naturalVoice?'natural':speechOk?'device':'basic')} aria-pressed={listening} title={naturalVoice?'Listen with the private natural neural voice':speechOk?'Read aloud with an installed device voice':'Listen with the private basic voice'}>
+                {naturalVoice===null?'Checking voice…':naturalVoice?'Listen · Natural':speechOk?'Listen · Device':'Listen · Basic'}
               </button>
             )}
             <button onClick={() => setShowMarks({ editId: null })} title="Select text in the article to highlight it">
@@ -362,13 +375,17 @@ export default function ArticlePage() {
               <div className={styles.moreMenu}>
                 <QueueButton item={{ id: article.id, title: article.title, source: article.source_title }} />
                 <KeepAwakeButton />
+                {naturalVoice&&speechOk&&Boolean(article.word_count)&&<button type="button" onClick={()=>setListeningMode('device')}>Use device voice</button>}
                 <OfflineArticleButton key={article.id} id={article.id} />
               </div>
             </details>
           </div>
         </header>
 
-        {article.from_feed && (article.word_count ?? 0) < SUMMARY_WORDS ? (
+        <EpisodeLinks links={article.media_links} title={article.title} />
+        {hasEpisode && (article.word_count ?? 0) < SUMMARY_WORDS ? (
+          <p className={styles.feedNote}>This entry includes an episode. Only the available written notes are shown; open the episode above to listen at the publisher.</p>
+        ) : article.from_feed && (article.word_count ?? 0) < SUMMARY_WORDS ? (
           // The site blocks readers and its feed only has a teaser: say so, and send the reader to the site.
           <div className={`${styles.feedNote} ${styles.summaryOnly}`}>
             <p>Only a short summary is available: the site doesn&rsquo;t let readers fetch the page.</p>
@@ -446,7 +463,9 @@ export default function ArticlePage() {
         />
       )}
       {zoom && <ImageZoom src={zoom.src} alt={zoom.alt} onClose={() => setZoom(null)} />}
-      {listening && <ReadAloud source={speechSource} onClose={stopListening} title={article?.title} />}
+      {listeningMode==='device' && <ReadAloud source={speechSource} onClose={stopListening} title={article?.title} />}
+      {(listeningMode==='natural'||listeningMode==='basic')&&<BackgroundAudio key={listeningMode} source={speechSource} onClose={stopListening} title={article.title} rate={1}
+        initialVoice={listeningMode==='natural'?'neural-ljspeech':'en-us'} continuous={listeningMode==='natural'} prepareOnOpen={listeningMode==='natural'} />}
       {back !== null && (
         <div className={readerStyles.backPill} role="group" aria-label="Back after a jump">
           <button

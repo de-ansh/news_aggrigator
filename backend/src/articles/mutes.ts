@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { fullArticle } from './feed-filter.js';
+import { feedWhere } from './feed-filter.js';
 
 /** What the reader's mutes hide: articles from muted sources, and ones whose title contains a muted word (any case). */
 export async function muteFilter(db: PrismaClient, userEmail: string): Promise<Prisma.ArticleWhereInput> {
@@ -51,7 +51,7 @@ export const muteRoutes: FastifyPluginAsync<{ db: PrismaClient }> = async (app, 
       const userEmail = request.userEmail;
       const ids = (
         await db.article.findMany({
-          where: { AND: [fullArticle, { createdAt: { lte: new Date(request.body.before) }, ...(request.body.section ? { source: { section: request.body.section } } : {}) }, await muteFilter(db, userEmail), { NOT: { states: { some: { userEmail, isRead: true } } } }] },
+          where: { AND: [{ ...feedWhere(userEmail,'unread'), createdAt: { lte: new Date(request.body.before) }, ...(request.body.section ? { source: { section: request.body.section } } : {}) }, await muteFilter(db, userEmail)] },
           select: { id: true },
         })
       ).map((a) => a.id);

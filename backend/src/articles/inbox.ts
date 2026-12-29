@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { fullArticle } from './feed-filter.js';
+import { feedWhere } from './feed-filter.js';
 
 export const WINDOW = 250;
 export const DAY = 86_400_000;
@@ -33,7 +33,7 @@ function normalizedUrl(value: string): string {
   } catch { return ''; }
 }
 const tokens = (title: string) => title.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)?.slice(0, 64) ?? [];
-function similar(a: InboxArticle, b: InboxArticle): 'Same link' | 'Similar title' | null {
+export function similar(a: InboxArticle, b: InboxArticle): 'Same link' | 'Similar title' | null {
   const aUrl = normalizedUrl(a.url), bUrl = normalizedUrl(b.url);
   if (aUrl && aUrl === bUrl) return 'Same link';
   const x = tokens(a.title), y = tokens(b.title);
@@ -73,9 +73,7 @@ export async function inboxRoutes(app: FastifyInstance, { db }: { db: PrismaClie
     if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
     reply.header('Cache-Control', 'no-store');
     const { state = 'unread', source } = request.query;
-    const where: Prisma.ArticleWhereInput = { ...(state === 'saved' ? { status: 'extracted' } : fullArticle), ...(source ? { sourceId: source } : {}) };
-    if (state === 'unread') where.states = { none: { userEmail: request.userEmail, isRead: true } };
-    else if (state === 'saved') where.states = { some: { userEmail: request.userEmail, isStarred: true } };
+    const where: Prisma.ArticleWhereInput = { ...feedWhere(request.userEmail,state), status: 'extracted', ...(source ? { sourceId: source } : {}) };
     const [rows, sources] = await Promise.all([
       db.article.findMany({ where, take: WINDOW+1, orderBy: [{ publishedAt: 'desc' }, {createdAt:'desc'}, {id:'desc'}],
         select: { id:true,title:true,canonicalUrl:true,sourceId:true,publishedAt:true,createdAt:true,

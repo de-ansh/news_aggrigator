@@ -24,7 +24,7 @@ export default function InboxPage(){
   const groups=filterTopic(data?.groups??[],topic);
   const brief=groups.filter(g=>data?.brief.includes(g.article.id));
   return <main className={styles.page}>
-    <nav className={styles.nav}><Link href="/">← Articles</Link><Link href="/reading">My reading</Link></nav>
+    <nav className={styles.nav}><Link href="/">← Articles</Link><Link href="/reading">My reading</Link><Link href="/edition">Daily edition</Link></nav>
     <header><p className={styles.kicker}>YOUR READING DESK</p><h1>Smart inbox</h1><p className={styles.subtitle}>Find what matters. Related stories stay together, without losing any articles.</p></header>
     <div className={styles.filters}>
       <div className={styles.segment} aria-label="Reading status">{[['unread','Unread'],['saved','Saved'],['all','All']].map(([v,label])=><button type="button" aria-pressed={state===v} key={v} onClick={()=>setState(v)}>{label}</button>)}</div>

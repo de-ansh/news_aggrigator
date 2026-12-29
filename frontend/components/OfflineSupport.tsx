@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { sendPendingProgress } from '@/lib/api';
 import { clearPrivateOfflineData } from '@/lib/offline-storage';
+import { PRIVATE_CLEARED_EVENT } from '@/lib/reader-audio-focus';
 import { clearDriveToken } from '@/lib/google';
 
 /** Registers the service worker (production only), sends reading progress saved while offline, clears private data on sign-out. */
@@ -17,6 +18,7 @@ export default function OfflineSupport({ children }: { children: ReactNode }) {
     };
     const purge = (event: MessageEvent) => {
       if (event.data?.type !== 'private-cleared') return;
+      window.dispatchEvent(new Event(PRIVATE_CLEARED_EVENT));
       clearDriveToken();
       void clearPrivateOfflineData(false);
       // An already-open tab must not keep displaying another session's article or book after sign-out.
@@ -28,6 +30,7 @@ export default function OfflineSupport({ children }: { children: ReactNode }) {
       if (!target || new URL(target.href).origin !== location.origin || new URL(target.href).pathname !== '/oauth2/sign_out') return;
       event.preventDefault();
       event.stopPropagation();
+      window.dispatchEvent(new Event(PRIVATE_CLEARED_EVENT));
       clearDriveToken();
       void clearPrivateOfflineData().finally(() => location.assign(target.href));
     };

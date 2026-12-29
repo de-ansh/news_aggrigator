@@ -27,9 +27,9 @@ beforeEach(async () => {
   b = (await db.source.create({ data: { type: 'rss', feedUrl: 'https://b.example/feed', title: 'B' } })).id;
   let n = 0;
   for (const [sourceId, title] of [[a, 'Kubernetes in practice'], [a, 'Crypto prices crash'], [b, 'Why CRYPTO wallets fail'], [b, 'Postgres indexes']] as const)
-    await db.article.create({ data: { sourceId, guid: `g${n++}`, title, canonicalUrl: `https://x.example/${n}`, status: 'extracted', publishedAt: new Date() } });
+    await db.article.create({ data: { sourceId, guid: `g${n++}`, title, canonicalUrl: `https://x.example/${n}`, status: 'extracted', language:'eng', publishedAt: new Date() } });
 });
-const visible = async () => (await db.article.findMany({ where: { AND: [{ status: 'extracted' }, await muteFilter(db, owner)] }, orderBy: { id: 'asc' } })).map((x) => x.title);
+const visible = async () => (await db.article.findMany({ where: { AND: [{ status: 'extracted', language:'eng' }, await muteFilter(db, owner)] }, orderBy: { id: 'asc' } })).map((x) => x.title);
 const add = (payload: object) => app.inject({ method: 'POST', url: '/api/mutes', headers, payload });
 
 test('muting a word hides articles whose title has it, in any case; unmuting brings them back', async () => {
@@ -58,7 +58,7 @@ test('mark all as read: everything listed up to then, not articles that arrived 
   await add({ kind: 'word', value: 'postgres' });
   const loadedAt = new Date().toISOString();
   await new Promise((r) => setTimeout(r, 5));
-  await db.article.create({ data: { sourceId: a, guid: 'late', title: 'Arrived later', canonicalUrl: 'https://x.example/late', status: 'extracted', publishedAt: new Date() } });
+  await db.article.create({ data: { sourceId: a, guid: 'late', title: 'Arrived later', canonicalUrl: 'https://x.example/late', status: 'extracted', language:'eng', publishedAt: new Date() } });
   await db.userArticleState.create({ data: { articleId: (await db.article.findFirstOrThrow({ where: { title: 'Kubernetes in practice' } })).id, userEmail: owner, isStarred: true } });
   const r = await app.inject({ method: 'POST', url: '/api/articles/read-all', headers, payload: { before: loadedAt } });
   assert.deepEqual(r.json(), { marked: 3 });
@@ -73,4 +73,25 @@ test('mark all as read in a section leaves the other sections unread', async () 
   assert.deepEqual(r.json(), { marked: 2 });
   const read = await db.userArticleState.findMany({ where: { userEmail: owner, isRead: true }, include: { article: true } });
   assert.deepEqual(read.map((s) => s.article.sourceId), [b, b]);
+});
+
+test('mark all ignores hidden non-English and unclassified articles but preserves explicitly saved state', async()=>{
+  const arabic=await db.article.create({data:{sourceId:a,title:'لغة عربية',canonicalUrl:'https://x.example/other',status:'extracted',language:'other'}});
+  const unknown=await db.article.create({data:{sourceId:a,title:'Unclassified',canonicalUrl:'https://x.example/unknown',status:'extracted'}});
+  await db.userArticleState.create({data:{articleId:arabic.id,userEmail:owner,isStarred:true}});
+  const r=await app.inject({method:'POST',url:'/api/articles/read-all',headers,payload:{before:new Date().toISOString()}});
+  assert.deepEqual(r.json(),{marked:4});
+  assert.equal((await db.userArticleState.findUnique({where:{articleId_userEmail:{articleId:arabic.id,userEmail:owner}}}))?.isRead,false);
+  assert.equal(await db.userArticleState.count({where:{articleId:unknown.id}}),0);
+});
+
+
+test('mark all read leaves hidden teasers unread but includes short episode notes',async()=>{
+  const teaser=await db.article.create({data:{sourceId:a,title:'Teaser',canonicalUrl:'https://fixture.test/teaser',status:'extracted',language:'eng',content:{create:{fromFeed:true,wordCount:30,plainText:'Short preview'}}}});
+  const podcast=await db.article.create({data:{sourceId:a,title:'Episode',canonicalUrl:'https://fixture.test/episode',status:'extracted',language:'eng',feedMediaLinks:JSON.stringify([{kind:'audio',url:'https://publisher.example.com/episode.mp3',label:'Episode audio'}]),content:{create:{fromFeed:true,wordCount:5,plainText:'Show notes'}}}});
+  await db.userArticleState.create({data:{articleId:teaser.id,userEmail:owner,isStarred:true}});
+  const r=await app.inject({method:'POST',url:'/api/articles/read-all',headers,payload:{before:new Date().toISOString()}});
+  assert.deepEqual(r.json(),{marked:5});
+  assert.equal((await db.userArticleState.findUniqueOrThrow({where:{articleId_userEmail:{articleId:teaser.id,userEmail:owner}}})).isRead,false);
+  assert.equal((await db.userArticleState.findUniqueOrThrow({where:{articleId_userEmail:{articleId:podcast.id,userEmail:owner}}})).isRead,true);
 });

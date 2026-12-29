@@ -28,8 +28,10 @@ model Article {
   canonicalUrl String             @map("canonical_url")
   publishedAt  DateTime?          @map("published_at")
   status       String             @default("pending")
+  language     String?            // local English classification: eng, other, und; null awaits classification
   attempts     Int                @default(0) // failed page fetches that may work later (timeouts, 429, 5xx)
   nextTryAt    DateTime?          @map("next_try_at")
+  feedMediaLinks String?          @map("feed_media_links") // bounded JSON: explicit publisher episode references
   feedHtml     String?            @map("feed_html") // the article as the feed gave it: shown when the page can't be read
   createdAt    DateTime           @default(now()) @map("created_at")
   source       Source             @relation(fields: [sourceId], references: [id], onDelete: Cascade)
@@ -39,6 +41,7 @@ model Article {
 
   @@index([publishedAt(sort: Desc)])
   @@index([status])
+  @@index([status, language, publishedAt(sort: Desc), id(sort: Desc)])
   @@index([sourceId])
   @@map("articles")
 }
@@ -46,6 +49,7 @@ model Article {
 model ArticleContent {
   id        Int      @id @default(autoincrement())
   articleId Int      @unique @map("article_id")
+  mediaLinks String? @map("media_links") // bounded JSON: links recovered before sanitizing
   cleanHtml String?  @map("clean_html")
   plainText String?  @map("plain_text")
   leadImage String?  @map("lead_image")

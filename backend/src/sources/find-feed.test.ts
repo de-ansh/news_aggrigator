@@ -38,11 +38,24 @@ test('finding a feed: nothing found, or a private address, is said plainly', asy
 });
 
 test('OPML: subscriptions out, and back in (nested folders, no duplicates, only web feeds)', () => {
-  const xml = opmlFor([{ title: 'A & B', feedUrl: 'https://a.example/feed?x=1&y=2', section: 'AI & ML' }, { title: 'C', feedUrl: 'https://c.example/rss', section: '' }]);
+  const xml = opmlFor([{ title: 'A & B', feedUrl: 'https://a.example.com/feed?x=1&y=2', section: 'AI & ML' }, { title: 'C', feedUrl: 'https://c.example.com/rss', section: '' }]);
   assert.match(xml, /<outline text="AI &amp; ML" title="AI &amp; ML">\s*<outline type="rss" text="A &amp; B"/); // sections are folders
-  assert.deepEqual(sourcesInOpml(xml), [{ title: 'A & B', feed_url: 'https://a.example/feed?x=1&y=2', section: 'AI & ML' }, { title: 'C', feed_url: 'https://c.example/rss', section: '' }]);
-  const other = `<opml><body><outline text="Tech"><outline text="Sub"><outline text="D" xmlUrl="https://d.example/atom"/></outline><outline title="E" xmlUrl="https://e.example/rss"/></outline><outline text="Dup" xmlUrl="https://d.example/atom"/><outline text="Bad" xmlUrl="javascript:alert(1)"/></body></opml>`;
+  assert.deepEqual(sourcesInOpml(xml), [{ title: 'A & B', feed_url: 'https://a.example.com/feed?x=1&y=2', section: 'AI & ML' }, { title: 'C', feed_url: 'https://c.example.com/rss', section: '' }]);
+  const other = `<opml><body><outline text="Tech"><outline text="Sub"><outline text="D" xmlUrl="https://d.example.com/atom"/></outline><outline title="E" xmlUrl="https://e.example.com/rss"/></outline><outline text="Dup" xmlUrl="https://d.example.com/atom"/><outline text="Bad" xmlUrl="javascript:alert(1)"/></body></opml>`;
   // A feed's section is the folder it sits in, the nearest one when folders nest.
-  assert.deepEqual(sourcesInOpml(other), [{ title: 'D', feed_url: 'https://d.example/atom', section: 'Sub' }, { title: 'E', feed_url: 'https://e.example/rss', section: 'Tech' }]);
+  assert.deepEqual(sourcesInOpml(other), [{ title: 'D', feed_url: 'https://d.example.com/atom', section: 'Sub' }, { title: 'E', feed_url: 'https://e.example.com/rss', section: 'Tech' }]);
   assert.throws(() => sourcesInOpml('not xml at all'), /OPML/);
+});
+
+test('official Scale Engineer index is selectable without guessing or fetching unrelated feeds',async()=>{
+  const none=site({});
+  for(const address of ['scaleengineer.com/blog','https://scaleengineer.com/blog/','https://scaleengineer.com'])assert.deepEqual(await findFeed(address,none.get),{feed_url:'https://scaleengineer.com/blog',title:'Scale Engineer',type:'scale-engineer'});
+  assert.equal(none.asked.length,0);
+});
+
+test('source discovery limits alternate-feed probes and skips unsafe addresses',async()=>{
+  const {get,asked}=site({'https://publisher.com/blog':{body:'<html><head>'+Array.from({length:50},(_,i)=>`<link rel="alternate" type="application/rss+xml" href="https://publisher.com/feed${i}">`).join('')+'</head></html>'}});
+  await assert.rejects(findFeed('https://publisher.com/blog',get),/find a feed/i);assert.ok(asked.length<=17);
+  const xml='<opml><body><outline text="Bad" xmlUrl="http://2130706433/feed"/><outline text="Bad 2" xmlUrl="https://internal.local/feed"/><outline text="Bad 3" xmlUrl="https://publisher.com:8080/feed"/><outline text="Good" xmlUrl="https://publisher.com/rss"/></body></opml>';
+  assert.deepEqual(sourcesInOpml(xml),[{title:'Good',feed_url:'https://publisher.com/rss',section:''}]);
 });

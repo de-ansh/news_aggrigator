@@ -73,7 +73,7 @@
 @media(max-width:767px) {
  .header { flex-wrap:wrap; gap:.15rem; padding:.8rem 1rem .2rem; }
  .header h1 { margin-left:3rem; min-height:40px; display:flex; align-items:center; }
- .shortcuts { width:100%; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; }
+ .shortcuts { width:100%; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0; }
  .shortcuts a { padding:0 .25rem; }
  .main { padding:1rem 1rem 2rem; }
  .toolbar { gap:.55rem; margin-bottom:1.4rem; }
@@ -110,3 +110,7 @@
   .main > aside { display:flex; grid-column:2; grid-row:1 / span 2; }
 }
 @media(max-width:767px){ .articleItem, .articleItem:last-child { padding:.25rem .4rem .8rem .9rem; border-radius:14px; } .articleTitle { font-size:1.08rem; } }
+
+.episodeBadge { color: var(--accent); font-weight: 600; }
+
+@media(max-width:400px){.shortcuts a{font-size:.77rem;text-align:center;line-height:1.15;padding:0 .1rem}}

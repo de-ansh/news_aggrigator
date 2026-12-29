@@ -17,17 +17,17 @@ after(async () => {
 });
 
 test('OPML import adds new feeds only; export lists web feeds, not saved-article folders', async () => {
-  await temp.db.source.create({ data: { type: 'rss', feedUrl: 'https://a.example/feed', title: 'A' } });
+  await temp.db.source.create({ data: { type: 'rss', feedUrl: 'https://a.example.com/feed', title: 'A' } });
   await temp.db.source.create({ data: { type: 'manual', feedUrl: 'manual:links', title: 'Saved links' } });
-  const opml = '<opml version="2.0"><body><outline text="A again" xmlUrl="https://a.example/feed"/><outline text="Databases"><outline text="B" xmlUrl="https://b.example/rss"/></outline></body></opml>';
+  const opml = '<opml version="2.0"><body><outline text="A again" xmlUrl="https://a.example.com/feed"/><outline text="Databases"><outline text="B" xmlUrl="https://b.example.com/rss"/></outline></body></opml>';
   const r = await app.inject({ method: 'POST', url: '/api/sources/opml', headers, payload: { opml } });
   assert.deepEqual(r.json(), { added: 1, skipped: 1 });
-  assert.equal((await temp.db.source.findUniqueOrThrow({ where: { feedUrl: 'https://a.example/feed' } })).title, 'A');
-  assert.equal((await temp.db.source.findUniqueOrThrow({ where: { feedUrl: 'https://b.example/rss' } })).section, 'Databases');
+  assert.equal((await temp.db.source.findUniqueOrThrow({ where: { feedUrl: 'https://a.example.com/feed' } })).title, 'A');
+  assert.equal((await temp.db.source.findUniqueOrThrow({ where: { feedUrl: 'https://b.example.com/rss' } })).section, 'Databases');
   const out = await app.inject({ method: 'GET', url: '/api/sources/opml', headers });
   assert.match(out.headers['content-type'] as string, /^text\/x-opml/);
   assert.match(out.headers['content-disposition'] as string, /attachment; filename="clean-reader-subscriptions.opml"/);
-  assert.match(out.body, /xmlUrl="https:\/\/b.example\/rss"/);
+  assert.match(out.body, /xmlUrl="https:\/\/b.example.com\/rss"/);
   assert.doesNotMatch(out.body, /manual:/);
 });
 

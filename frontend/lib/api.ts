@@ -1,3 +1,4 @@
+import type { ArticleMedia } from './article-media';
 import type { PickedBook } from './google';
 import { ProgressBody, queueProgress, sendPending, acknowledgeProgress, clearBookPending } from './pending-progress';
 
@@ -21,6 +22,8 @@ export interface Article {
   source_title: string;
   clean_html?: string;
   plain_text?: string;
+  has_media?: boolean; // known public episode links
+  media_links?: ArticleMedia[]; // detail only, inert outbound links
   from_feed?: boolean; // the site couldn't be read: this is the feed's copy, maybe shortened
   notes?: string;
 }
@@ -161,11 +164,11 @@ export async function fetchSources(): Promise<Source[]> {
   return rows.map((r) => ({ id: r.id, type: r.type, feed_url: r.feedUrl, title: r.title, section: r.section, last_fetched_at: r.lastFetchedAt, created_at: r.createdAt }));
 }
 
-export async function addSource(title: string, feedUrl: string): Promise<void> {
+export async function addSource(title: string, feedUrl: string, type: 'rss' | 'scale-engineer' = 'rss'): Promise<void> {
   const res = await fetch(`${API_BASE}/api/sources`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title, feed_url: feedUrl, type: 'rss' }),
+    body: JSON.stringify({ title, feed_url: feedUrl, type }),
   });
   if (!res.ok) throw new Error('Failed to add source');
 }
@@ -193,7 +196,7 @@ async function sourceTool<T>(path: string, body: object): Promise<T> {
   return data;
 }
 /** The feed for a website's address (or the address itself when it already is a feed). */
-export const findFeed = (address: string) => sourceTool<{ feed_url: string; title: string }>('find', { address });
+export const findFeed = (address: string) => sourceTool<{ feed_url: string; title: string; type?: 'scale-engineer' }>('find', { address });
 /** Add the feeds in an OPML file from another reader. */
 export const importOpml = (opml: string) => sourceTool<{ added: number; skipped: number }>('opml', { opml });
 export const OPML_EXPORT_URL = `${API_BASE}/api/sources/opml`;
