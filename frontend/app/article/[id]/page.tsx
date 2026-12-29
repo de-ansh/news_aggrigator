@@ -3,7 +3,7 @@
 import OfflineArticleButton from '@/components/OfflineArticleButton';
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import { Article, ExplainStatus, explainStatus, fetchArticle, markArticleRead, toggleArticleStar, formatDate, neuralVoiceAvailable } from '@/lib/api';
+import { Article, ExplainPassageMode, ExplainStatus, explainStatus, fetchArticle, markArticleRead, toggleArticleStar, formatDate, neuralVoiceAvailable } from '@/lib/api';
 import { EpisodeLinks } from '@/components/EpisodeLinks';
 import { visibleMedia } from '@/lib/article-media';
 import { PasteText } from './PasteText';
@@ -11,7 +11,7 @@ import { ALIGN_CSS, FONTS, LINE_HEIGHT, LIST_KEY, Positions, WIDTH_PX, minutesLe
 import { debounce } from '@/lib/debounce';
 import { ReadingSettings, useReadingSettings } from '@/components/ReadingSettings';
 import { useMarks } from '@/lib/useMarks';
-import { offsetsIn, parseSpan, rangeIn, spanPosition } from '@/lib/text-search';
+import { offsetsIn, parseSpan, rangeIn, spanPosition, uniqueEvidenceMatch } from '@/lib/text-search';
 import { Marks } from '@/components/Marks';
 import readerStyles from '@/components/Reader.module.css';
 import { LookUp } from '@/components/LookUp';
@@ -62,7 +62,7 @@ export default function ArticlePage() {
 
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
-  const [explaining, setExplaining] = useState<{ passage?: string } | null>(null);
+  const [explaining, setExplaining] = useState<{ passage?: string; mode?: ExplainPassageMode } | null>(null);
   const [explainOn, setExplainOn] = useState<ExplainStatus>({ enabled: false, simpler: false });
   useEffect(() => {
     explainStatus().then(setExplainOn).catch(() => {});
@@ -113,6 +113,7 @@ export default function ArticlePage() {
     if (contentRef.current && html !== null) contentRef.current.innerHTML = html;
   }, [html, loading]); // loading: the <article> element exists only once loading is over
   const markedRead = useRef(false);
+  const suppressReadUntil = useRef(0); // jumping to evidence is not the same as reading the article
   const { settings, change } = useReadingSettings();
 
   const loadArticle = useCallback(async () => {
@@ -127,6 +128,7 @@ export default function ArticlePage() {
 
   useEffect(() => {
     markedRead.current = false;
+    suppressReadUntil.current = 0;
     setResumed(false);
     setFraction(0);
     loadArticle();
@@ -172,7 +174,7 @@ export default function ArticlePage() {
         const f = measure();
         setFraction(f);
         save.call(f);
-        if (f >= READ_AT && !episodeOnly && !markedRead.current) {
+        if (f >= READ_AT && !episodeOnly && !markedRead.current && Date.now() >= suppressReadUntil.current) {
           markedRead.current = true;
           markArticleRead(article.id).catch(() => {});
         }
@@ -306,7 +308,14 @@ export default function ArticlePage() {
   }, []);
 
   useEffect(() => () => stopListening(), [id, stopListening]); // another article: stop reading this one
-  useEffect(() => setBack(null), [id]); // a scroll position belongs to its article
+  const evidenceTimer = useRef<number | null>(null);
+  useEffect(() => {
+    setBack(null); // a scroll position belongs to its article
+    return () => {
+      if (evidenceTimer.current !== null) window.clearTimeout(evidenceTimer.current);
+      if (typeof CSS !== 'undefined' && 'highlights' in CSS) CSS.highlights.delete('reader-evidence');
+    };
+  }, [id]);
   useEffect(() => {
     // Panels belong to their article too: don't carry one (or its passage) into the next.
     setExplaining(null);
@@ -320,6 +329,36 @@ export default function ArticlePage() {
     setShowMarks(null);
     setBack(window.scrollY);
     window.scrollBy({ top: r.getBoundingClientRect().top - window.innerHeight / 3, behavior: 'smooth' });
+  };
+
+  const goToEvidence = (quote: string): boolean => {
+    const root = contentRef.current;
+    if (!root) return false;
+    const span = uniqueEvidenceMatch(root.textContent ?? '', quote);
+    const range = span && rangeIn(root, span.start, span.end);
+    if (!range || !range.getClientRects().length) return false;
+    setBack(window.scrollY);
+    suppressReadUntil.current = Date.now() + 2000;
+    setExplaining(null);
+    // The dialog restores focus on close; scroll afterward so focus can't undo the jump.
+    requestAnimationFrame(() => {
+      if (!root.isConnected) return;
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollBy({ top: range.getBoundingClientRect().top - window.innerHeight / 3, behavior: reduceMotion ? 'instant' : 'smooth' });
+      if (typeof CSS !== 'undefined' && 'highlights' in CSS) {
+        CSS.highlights.set('reader-evidence', new Highlight(range));
+        if (evidenceTimer.current !== null) window.clearTimeout(evidenceTimer.current);
+        evidenceTimer.current = window.setTimeout(() => CSS.highlights.delete('reader-evidence'), 6000);
+      }
+    });
+    return true;
+  };
+
+  const explainSelection = (mode: ExplainPassageMode) => {
+    if (!picked) return;
+    setExplaining({ passage: picked.text, mode });
+    document.getSelection()?.removeAllRanges();
+    setPicked(null);
   };
 
 
@@ -376,7 +415,7 @@ export default function ArticlePage() {
               Notes{marks.length ? ` (${marks.length})` : ''}
             </button>
             {explainOn.enabled && Boolean(article.word_count) && (
-              <button onClick={() => setExplaining({})} title="The main point and key terms, from your server's private models">
+              <button onClick={() => setExplaining({})} title="Quick takeaway, technical details and source evidence from your private models">
                 Explain
               </button>
             )}
@@ -446,7 +485,7 @@ export default function ArticlePage() {
       </main>
 
       {picked && (
-        <div className={readerStyles.selectionBar} role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>
+        <div className={`${readerStyles.selectionBar} ${readerStyles.articleSelectionBar}`} role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>
           <HighlightButtons onHighlight={highlightPicked} />
           {canLookUp(picked.text) && (
             <button
@@ -459,16 +498,11 @@ export default function ArticlePage() {
               Look up
             </button>
           )}
-          {explainOn.simpler && picked.text.trim().length >= 20 && (
-            <button
-              onClick={() => {
-                setExplaining({ passage: picked.text });
-                document.getSelection()?.removeAllRanges();
-                setPicked(null);
-              }}
-            >
-              Simpler
-            </button>
+          {explainOn.simpler && picked.text.trim().length >= 20 && picked.text.trim().length <= 1500 && (
+            <>
+              <button onClick={() => explainSelection('simpler')}>Simplify</button>
+              <button onClick={() => explainSelection('detail')}>Explain further</button>
+            </>
           )}
           <button
             onClick={() => {
@@ -486,6 +520,9 @@ export default function ArticlePage() {
         <Explain
           articleId={article.id}
           passage={explaining.passage}
+          initialMode={explaining.mode}
+          writerAvailable={explainOn.simpler}
+          onJump={goToEvidence}
           onClose={() => setExplaining(null)}
           onLookUp={(term) => {
             setExplaining(null);
@@ -504,7 +541,7 @@ export default function ArticlePage() {
       {listeningMode==='device' && <ReadAloud source={speechSource} onClose={stopListening} title={article?.title} />}
       {(listeningMode==='natural'||listeningMode==='basic')&&<BackgroundAudio key={listeningMode} source={speechSource} onClose={stopListening} title={article.title} rate={1}
         initialVoice={listeningMode==='natural'?'neural-ljspeech':'en-us'} continuous={listeningMode==='natural'} prepareOnOpen={listeningMode==='natural'} />}
-      {back !== null && (
+      {back !== null && !picked && !explaining && (
         <div className={readerStyles.backPill} role="group" aria-label="Back after a jump">
           <button
             onClick={() => {

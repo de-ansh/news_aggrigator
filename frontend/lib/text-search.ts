@@ -60,3 +60,10 @@ export function rangeIn(root: Node, start: number, end: number): Range | null {
   }
   return null;
 }
+
+/** Jump only when an exact, whitespace-insensitive source quote has a unique location. */
+export function uniqueEvidenceMatch(text: string, quote: string): { start: number; end: number } | null {
+  if (quote.trim().length < 25) return null;
+  const matches = findMatches(text, quote);
+  return matches.length === 1 ? matches[0] : null;
+}

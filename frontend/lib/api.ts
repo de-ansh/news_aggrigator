@@ -405,7 +405,7 @@ export async function lookUp(text: string): Promise<LookUpResult> {
 }
 
 export type ExplainStatus = { enabled: boolean; simpler: boolean };
-export type Explanation = { mainPoint: string[]; keyTerms: string[]; plain: string | null };
+export type Explanation = { mainPoint: string[]; keyTerms: string[]; plain: string | null; evidence?: string[] };
 
 async function explainCall<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
@@ -414,8 +414,9 @@ async function explainCall<T>(path: string, init?: RequestInit): Promise<T> {
 }
 export const explainStatus = () => explainCall<ExplainStatus>('/api/explain/status');
 export const explainArticle = (id: number) => explainCall<Explanation>(`/api/articles/${id}/explain`, { method: 'POST' });
-export const explainPassage = (id: number, text: string) =>
-  explainCall<{ simpler: string }>(`/api/articles/${id}/explain-passage`, { method: 'POST', body: JSON.stringify({ text }) });
+export type ExplainPassageMode = 'simpler' | 'detail';
+export const explainPassage = (id: number, text: string, mode: ExplainPassageMode = 'simpler') =>
+  explainCall<{ simpler: string }>(`/api/articles/${id}/explain-passage`, { method: 'POST', body: JSON.stringify(mode === 'simpler' ? { text } : { text, mode }) });
 
 export interface Collection {
   id: number;

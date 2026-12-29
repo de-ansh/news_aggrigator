@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findMatches, snippet, parsePdfMark, pdfMarkPosition } from './text-search.ts';
+import { findMatches, snippet, parsePdfMark, pdfMarkPosition, uniqueEvidenceMatch } from './text-search.ts';
 
 test('finds every match, ignoring case and runs of spaces', () => {
   assert.deepEqual(findMatches('The Cat sat. the cat ran.', 'the cat'), [{ start: 0, end: 7 }, { start: 13, end: 20 }]);
@@ -28,4 +28,14 @@ test('an article highlight is stored as "start-end", and read back', async () =>
   assert.deepEqual(parseSpan('10-42'), { start: 10, end: 42 });
   assert.equal(parseSpan('42-10'), null);
   assert.equal(parseSpan('12:40-95'), null);
+});
+
+
+test('source jumps require a unique exact article quote with whitespace tolerance', () => {
+  const quote = 'The load balancer drained the affected nodes.';
+  const source = 'Intro. The  load balancer drained the affected nodes. Summary.';
+  assert.deepEqual(uniqueEvidenceMatch(source, quote), { start: 7, end: 53 });
+  assert.equal(uniqueEvidenceMatch(`${quote} ${quote}`, quote), null);
+  assert.equal(uniqueEvidenceMatch(source, 'The load balancer drained every node.'), null);
+  assert.equal(uniqueEvidenceMatch(source, 'nodes'), null);
 });

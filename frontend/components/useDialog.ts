@@ -8,7 +8,7 @@ export function useDialog(ref: RefObject<HTMLElement | null>) {
     const panel = ref.current;
     if (!panel) return;
     const before = document.activeElement as HTMLElement | null;
-    const focusable = () => [...panel.querySelectorAll<HTMLElement>('button, a[href], input, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.hasAttribute('disabled'));
+    const focusable = () => [...panel.querySelectorAll<HTMLElement>('button, a[href], input, summary, [tabindex]:not([tabindex="-1"])')].filter((el) => !el.hasAttribute('disabled') && el.getClientRects().length > 0);
     focusable()[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Tab') return;
@@ -21,7 +21,7 @@ export function useDialog(ref: RefObject<HTMLElement | null>) {
     panel.addEventListener('keydown', onKey);
     return () => {
       panel.removeEventListener('keydown', onKey);
-      before?.focus?.();
+      before?.focus?.({ preventScroll: true });
     };
   }, [ref]);
 }

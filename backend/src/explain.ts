@@ -19,7 +19,7 @@ const MAX_SENTENCES = 24;
 const BATCH = 8;
 const MAIN_POINT = 3;
 const MAX_EVIDENCE_BYTES = 3000;
-const EXPLAIN_VERSION = 'evidence-v2';
+const EXPLAIN_VERSION = 'reading-companion-v3';
 const MAX_TERMS = 8;
 const PASSAGE = { min: 20, max: 1500 };
 const DEADLINE_MS = 120_000;
@@ -179,13 +179,26 @@ export function localWriter(env: NodeJS.ProcessEnv, transport: typeof fetch = fe
 }
 
 type Saved = { mainPoint: string[]; keyTerms: string[]; plain: string | null };
+type Explanation = Saved & { evidence: string[] };
+type PassageMode = 'simpler' | 'detail';
+
+/** Only exact article sentences are linkable; never assign fabricated citations to model claims. */
+function sourceExcerpts(candidates: string[], points: string[], evidence: string): string[] {
+  const eligible = candidates.filter(sentence => evidence.includes(sentence));
+  const chosen = new Set(points);
+  for (let i = 0; i < Math.min(5, eligible.length); i++) {
+    const index = Math.round(i * (eligible.length - 1) / Math.max(1, Math.min(5, eligible.length) - 1));
+    chosen.add(eligible[index]);
+  }
+  return candidates.filter((sentence, i) => chosen.has(sentence) && candidates.indexOf(sentence) === i).slice(0, 8);
+}
 type Refusal = { code: 404 | 503; error: string };
 
 export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null; savedWriteMs?: number }> = async (fastify, { db, embed, write, savedWriteMs = 20_000 }) => {
   const passages = new Map<string, string>();
   const plainWords = async (title: string, evidence: string, ms: number) => {
     const boundedTitle = flat(title).slice(0, 300);
-    const answer = await write!(SYSTEM, `Article title: ${boundedTitle}\nExplain the article in 4–6 informative bullets. Cover what it is about, how it works, concrete evidence or examples, and why it matters or what limitations the article states. Only include categories supported by the text. Preserve specific technical terms and explain them; include exact quantities and units where relevant. Do not just restate the title.\n\nArticle excerpts (in source order):\n${evidence}`, AbortSignal.timeout(ms));
+    const answer = await write!(SYSTEM, `Article title: ${boundedTitle}\nExplain the article in 4–6 informative bullets or sentences. Use these headings exactly, with each heading on its own line:\nQUICK TAKEAWAY: one specific sentence about the main idea.\nHOW IT WORKS: explain the mechanism, concrete evidence or examples, with 2–4 bullets.\nWHY IT MATTERS: 1–2 practical implications or limitations only if the text supports them; omit the heading if not stated.\nCover what it is about and how it works. Preserve specific technical terms and explain them; include exact quantities and units where relevant. Do not just restate the title.\n\nArticle excerpts (in source order):\n${evidence}`, AbortSignal.timeout(ms));
     if (!groundedNumbers(answer, boundedTitle + '\n' + evidence)) throw new Error('Unsupported numerical detail');
     return answer;
   };
@@ -197,8 +210,8 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
   });
 
   // One job per article at a time: a double tap or a second tab waits for the first instead of redoing it.
-  const running = new Map<number, Promise<Saved | Refusal>>();
-  async function explainOne(id: number): Promise<Saved | Refusal> {
+  const running = new Map<number, Promise<Explanation | Refusal>>();
+  async function explainOne(id: number): Promise<Explanation | Refusal> {
     const article = await db.article.findUnique({ where: { id }, select: { title: true, content: { select: { plainText: true } }, explanation: true } });
     const text = article?.content?.plainText?.trim();
     if (!article || !text) return { code: 404, error: 'Nothing to explain' };
@@ -220,17 +233,17 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
       }
       saved = { mainPoint: central(vectors, MAIN_POINT).map((i) => list[i]), keyTerms: keyTerms(text), plain: null };
     }
+    const evidence = explanationEvidence(text, list, saved.mainPoint);
     if (saved.plain === null && write) {
       // A writer failure still leaves the main point; plain words are tried again next time.
       // A saved main point is already there to show: don't hold it back long for a slow writer.
-      const evidence = explanationEvidence(text, list, saved.mainPoint);
       saved.plain = await plainWords(article.title, evidence, cached ? savedWriteMs : DEADLINE_MS).catch(() => null);
     }
     if (!cached || cached.plain !== saved.plain) {
       const data = { mainPoint: JSON.stringify(saved.mainPoint), keyTerms: JSON.stringify(saved.keyTerms), plain: saved.plain, inputHash };
       await db.articleExplanation.upsert({ where: { articleId: id }, create: { articleId: id, ...data }, update: data });
     }
-    return saved;
+    return { ...saved, evidence: sourceExcerpts(list, saved.mainPoint, evidence) };
   }
 
   fastify.post<{ Params: { id: string } }>('/api/articles/:id/explain', async (request, reply) => {
@@ -248,8 +261,8 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     return 'code' in result ? reply.code(result.code).send({ error: result.error }) : result;
   });
 
-  fastify.post<{ Params: { id: string }; Body: { text: string } }>('/api/articles/:id/explain-passage', {
-    schema: { body: { type: 'object', required: ['text'], additionalProperties: false, properties: { text: { type: 'string', maxLength: 4000 } } } },
+  fastify.post<{ Params: { id: string }; Body: { text: string; mode?: PassageMode } }>('/api/articles/:id/explain-passage', {
+    schema: { body: { type: 'object', required: ['text'], additionalProperties: false, properties: { text: { type: 'string', maxLength: 4000 }, mode: { type: 'string', enum: ['simpler', 'detail'] } } } },
   }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
@@ -261,13 +274,18 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     // Only text from this article: the endpoint is not a general chatbot.
     const original = content?.plainText && canonicalPassage(content.plainText, passage);
     if (!original) return reply.code(400).send({ error: 'Select text from this article' });
-    const hit = passages.get(original);
+    const mode = request.body.mode ?? 'simpler';
+    const cacheKey = mode + '\n' + original;
+    const hit = passages.get(cacheKey);
     if (hit) return { simpler: hit };
     try {
-      const simpler = await write(SYSTEM, `Explain this passage in 3 to 5 clear sentences. Explain the specific mechanism or argument in plain words, keeping technical terms and quantities. Do not supply missing context or facts.\n\nSource passage:\n${original}`, AbortSignal.timeout(DEADLINE_MS));
+      const instruction = mode === 'detail'
+        ? 'Explain this passage for a software engineer: break down the mechanism or reasoning step by step. Explain why each step matters and preserve every important technical term and quantity. Include an example only if the passage gives one. Use 3–6 concise points; do not invent missing context.'
+        : 'Explain this passage in 3 to 5 clear sentences. Explain the specific mechanism or argument in plain words, keeping technical terms and quantities. Do not supply missing context or facts.';
+      const simpler = await write(SYSTEM, `${instruction}\n\nSource passage:\n${original}`, AbortSignal.timeout(DEADLINE_MS));
       if (!groundedNumbers(simpler, original)) throw new Error('Unsupported numerical detail');
       if (passages.size >= PASSAGE_CACHE) passages.delete(passages.keys().next().value!);
-      passages.set(original, simpler);
+      passages.set(cacheKey, simpler);
       return { simpler };
     } catch {
       return reply.code(503).send({ error: 'The private model is unavailable. Try again later.' });

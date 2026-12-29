@@ -179,7 +179,9 @@ test('the writer receives the whole short article, not only three central senten
   assert.equal(response.statusCode, 200);
   assert.ok(prompt.includes('4096') && prompt.includes('38 minutes') && prompt.includes('file descriptors'));
   assert.ok(prompt.includes(TEXT));
-  assert.ok(prompt.includes('how it works') && prompt.includes('4–6 informative bullets'));
+  assert.ok(prompt.includes('how it works') && prompt.includes('4–6 informative bullets') && prompt.includes('QUICK TAKEAWAY') && prompt.includes('WHY IT MATTERS'));
+  assert.ok(response.json().evidence.length > 3);
+  assert.ok(response.json().evidence.every((quote: string) => TEXT.includes(quote)));
   assert.deepEqual(response.json().plain, '- The ceiling rose from 512 to 4096.\n- Rollback took 38 minutes.');
   assert.equal(response.headers['cache-control'], 'no-store');
 });
@@ -271,4 +273,20 @@ test('non-owner requests cannot send article text to a model', async () => {
   assert.equal((await a.inject({ method: 'POST', url })).statusCode, 401);
   assert.equal((await a.inject({ method: 'POST', url, headers: { 'x-forwarded-email': 'other@example.test' } })).statusCode, 403);
   assert.equal(called, false);
+});
+
+
+test('simplify and explain further are separate source-bound modes and caches', async () => {
+  const { id } = await article(TEXT);
+  const prompts: string[] = [];
+  const a = await app({ write: async (_s, u) => { prompts.push(u); return u.includes('step by step') ? 'More technical detail.' : 'Clearer words.'; } });
+  const text = 'The connection pool ceiling was raised from 512 to 4096 on every node.';
+  const url = `/api/articles/${id}/explain-passage`;
+  assert.deepEqual((await post(a, url, { text })).json(), { simpler: 'Clearer words.' });
+  assert.deepEqual((await post(a, url, { text, mode: 'detail' })).json(), { simpler: 'More technical detail.' });
+  assert.equal(prompts.length, 2);
+  assert.ok(prompts.every(p => p.includes(text)));
+  assert.deepEqual((await post(a, url, { text, mode: 'detail' })).json(), { simpler: 'More technical detail.' });
+  assert.equal(prompts.length, 2);
+  assert.equal((await post(a, url, { text, mode: 'anything' })).statusCode, 400);
 });
