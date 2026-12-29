@@ -33,7 +33,7 @@ function normalizedUrl(value: string): string {
   } catch { return ''; }
 }
 const tokens = (title: string) => title.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)?.slice(0, 64) ?? [];
-function similar(a: InboxArticle, b: InboxArticle): 'Same link' | 'Similar title' | null {
+export function similar(a: InboxArticle, b: InboxArticle): 'Same link' | 'Similar title' | null {
   const aUrl = normalizedUrl(a.url), bUrl = normalizedUrl(b.url);
   if (aUrl && aUrl === bUrl) return 'Same link';
   const x = tokens(a.title), y = tokens(b.title);
