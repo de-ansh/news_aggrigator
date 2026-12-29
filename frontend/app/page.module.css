@@ -255,3 +255,8 @@
   .header { padding-left: 4rem; }
   .searchInput { min-width: 0; }
 }
+
+/* "Mark all as read" above the list, outlined like the toolbar buttons. */
+.listBar { display: flex; justify-content: flex-end; margin-bottom: 0.75rem; }
+.listBar button { padding: 0.45rem 0.8rem; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; font-size: 0.85rem; cursor: pointer; }
+.listBar button:hover { border-color: var(--accent); color: var(--accent); }

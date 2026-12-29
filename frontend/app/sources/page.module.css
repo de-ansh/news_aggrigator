@@ -155,6 +155,17 @@
   font-family: 'SF Mono', Monaco, Consolas, monospace;
 }
 
+.muteBtn { margin-left: auto; margin-right: 0.5rem; padding: 0.3rem 0.65rem; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font-size: 0.8rem; cursor: pointer; }
+.muteBtn[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+.mutedWords { margin-bottom: 1.5rem; }
+.mutedWords h2 { font-size: 1rem; margin-bottom: 0.25rem; }
+.mutedWords p { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.5rem; }
+.mutedWords form { display: flex; gap: 0.5rem; margin-bottom: 0.5rem; }
+.mutedWords input { flex: 1; padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; }
+.mutedWords form button { padding: 0.45rem 0.8rem; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); cursor: pointer; }
+.mutedWords ul { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; }
+.mutedWords li { display: flex; align-items: center; gap: 0.25rem; padding: 0.15rem 0.25rem 0.15rem 0.55rem; background: var(--bg-alt); border-radius: 999px; font-size: 0.8rem; }
+.mutedWords li button { border: none; background: none; color: var(--text-muted); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0 0.3rem; }
 .message { margin: -0.5rem 0 1rem; font-size: 0.85rem; color: var(--text-muted); }
 .opml { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-bottom: 1.5rem; font-size: 0.85rem; }
 .opml label { color: var(--accent); cursor: pointer; }

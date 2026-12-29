@@ -165,6 +165,19 @@ export async function addSource(title: string, feedUrl: string): Promise<void> {
   if (!res.ok) throw new Error('Failed to add source');
 }
 
+export type Mute = { id: number; kind: 'word' | 'source'; value: string };
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.error === 'string' ? data.error : 'Something went wrong.');
+  return data;
+}
+export const fetchMutes = () => call<Mute[]>('/api/mutes');
+export const addMute = (kind: Mute['kind'], value: string) => call<Mute>('/api/mutes', { method: 'POST', body: JSON.stringify({ kind, value }) });
+export const removeMute = (id: number) => call<{ removed: number }>(`/api/mutes/${id}`, { method: 'DELETE' });
+/** Mark every article in the list as read, up to when it was loaded (`before`). */
+export const markAllRead = (before: string) => call<{ marked: number }>('/api/articles/read-all', { method: 'POST', body: JSON.stringify({ before }) });
+
 async function sourceTool<T>(path: string, body: object): Promise<T> {
   const res = await fetch(`${API_BASE}/api/sources/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));

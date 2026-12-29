@@ -6,6 +6,7 @@ import { startScheduler } from './scheduler.js';
 import { bookRoutes } from './books/routes.js';
 import { articleMarkRoutes } from './articles/marks.js';
 import { pastedTextRoutes } from './articles/pasted.js';
+import { muteFilter, muteRoutes } from './articles/mutes.js';
 import { sourceToolRoutes } from './sources/routes.js';
 import { saveLinkRoutes } from './articles/save-link.js';
 import { statsRoutes } from './stats.js';
@@ -45,6 +46,7 @@ fastify.get('/api/me', async (request) => ({ email: request.userEmail, isAdmin: 
 await fastify.register(bookRoutes, { db: prisma });
 await fastify.register(articleMarkRoutes, { db: prisma });
 await fastify.register(pastedTextRoutes, { db: prisma });
+await fastify.register(muteRoutes, { db: prisma });
 await fastify.register(sourceToolRoutes, { db: prisma });
 await fastify.register(saveLinkRoutes, { db: prisma });
 await fastify.register(statsRoutes, { db: prisma });
@@ -125,7 +127,8 @@ fastify.get<{
   }
 
   const articles = await prisma.article.findMany({
-    where,
+    // Mutes tidy the list; a search still finds everything.
+    where: q ? where : { AND: [where, await muteFilter(prisma, request.userEmail)] },
     include: {
       source: { select: { title: true } },
       content: { select: { leadImage: true, author: true, wordCount: true } },

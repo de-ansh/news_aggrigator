@@ -173,3 +173,15 @@ model CollectionBook {
   @@index([bookId])
   @@map("collection_books")
 }
+
+// What a reader has muted: a word (hides articles whose title contains it) or a source (by id).
+model Mute {
+  id        Int      @id @default(autoincrement())
+  userEmail String   @map("user_email")
+  kind      String // 'word' | 'source'
+  value     String // the word, lower-cased; or the source id
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([userEmail, kind, value])
+  @@map("mutes")
+}
