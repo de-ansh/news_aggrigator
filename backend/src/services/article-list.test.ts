@@ -10,12 +10,15 @@ const db = temp.db;
 
 const LIST = 'https://raw.githubusercontent.com/someone/Articles/main/articles.json';
 let list: unknown = {};
+const MD = 'https://raw.githubusercontent.com/someone/post-mortems/master/README.md';
+let markdown = '';
 const asked: string[] = [];
 const realFetch = globalThis.fetch;
 before(() => {
   globalThis.fetch = (async (url: string) => {
     asked.push(String(url));
     if (String(url) === LIST) return new Response(JSON.stringify(list), { headers: { 'content-type': 'application/json' } });
+    if (String(url) === MD) return new Response(markdown);
     throw new TypeError('fetch failed');
   }) as typeof fetch;
 });
@@ -66,4 +69,19 @@ test('an article list that is not one fails that source, and is reported', async
   const result = await fetchAllFeeds();
   assert.equal(result.failed, 1);
   assert.match(result.errors[0].error, /article list/i);
+});
+
+test('a markdown list: one heading’s links become articles to fetch, undated ones without a date', async () => {
+  await db.source.create({ data: { type: 'markdown-list', feedUrl: `${MD}#database`, title: 'Postmortems: Database', section: 'Postmortems' } });
+  markdown = '## Time\n\n[Leap](https://a.example/leap). A leap second.\n\n## Database\n\n[GitLab](https://b.example/2017/02/gitlab). Deleted the database. Oops.\n\n[Old](https://c.example/old). Lost a table.\n';
+  list = { articles: [] };
+  const result = await fetchAllFeeds();
+  assert.equal(result.failed, 0);
+  const saved = await db.article.findMany({ where: { source: { type: 'markdown-list' } }, orderBy: { id: 'asc' } });
+  assert.deepEqual(saved.map((a) => [a.title, a.status, a.publishedAt?.toISOString().slice(0, 10) ?? null]), [
+    ['GitLab: Deleted the database.', 'pending', '2017-02-01'],
+    ['Old: Lost a table.', 'pending', null],
+  ]);
+  assert.match(saved[0].feedHtml ?? '', /Deleted the database\. Oops\./); // shown if the page can't be read
+  assert.ok(asked.includes(MD)); // fetched without the #heading
 });
