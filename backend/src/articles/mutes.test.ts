@@ -1,0 +1,68 @@
+import { after, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import Fastify from 'fastify';
+import { createTempDb } from '../test/temp-db.js';
+import { installOwnerAuth } from '../owner-auth.js';
+import { muteFilter, muteRoutes } from './mutes.js';
+
+const temp = createTempDb();
+const db = temp.db;
+const app = Fastify();
+const owner = 'owner@example.test';
+const headers = { 'x-forwarded-email': owner };
+installOwnerAuth(app, owner);
+await app.register(muteRoutes, { db });
+after(async () => {
+  await app.close();
+  await temp.cleanup();
+});
+
+let a = 0, b = 0;
+beforeEach(async () => {
+  await db.mute.deleteMany();
+  await db.userArticleState.deleteMany();
+  await db.article.deleteMany();
+  await db.source.deleteMany();
+  a = (await db.source.create({ data: { type: 'rss', feedUrl: 'https://a.example/feed', title: 'A' } })).id;
+  b = (await db.source.create({ data: { type: 'rss', feedUrl: 'https://b.example/feed', title: 'B' } })).id;
+  let n = 0;
+  for (const [sourceId, title] of [[a, 'Kubernetes in practice'], [a, 'Crypto prices crash'], [b, 'Why CRYPTO wallets fail'], [b, 'Postgres indexes']] as const)
+    await db.article.create({ data: { sourceId, guid: `g${n++}`, title, canonicalUrl: `https://x.example/${n}`, status: 'extracted', publishedAt: new Date() } });
+});
+const visible = async () => (await db.article.findMany({ where: { AND: [{ status: 'extracted' }, await muteFilter(db, owner)] }, orderBy: { id: 'asc' } })).map((x) => x.title);
+const add = (payload: object) => app.inject({ method: 'POST', url: '/api/mutes', headers, payload });
+
+test('muting a word hides articles whose title has it, in any case; unmuting brings them back', async () => {
+  assert.equal((await add({ kind: 'word', value: '  Crypto ' })).statusCode, 200);
+  assert.deepEqual(await visible(), ['Kubernetes in practice', 'Postgres indexes']);
+  const list = (await app.inject({ method: 'GET', url: '/api/mutes', headers })).json();
+  assert.deepEqual(list.map((m: { kind: string; value: string }) => [m.kind, m.value]), [['word', 'crypto']]);
+  await app.inject({ method: 'DELETE', url: `/api/mutes/${list[0].id}`, headers });
+  assert.equal((await visible()).length, 4);
+});
+
+test('muting a source hides its articles; muting twice is one mute', async () => {
+  await add({ kind: 'source', value: String(b) });
+  await add({ kind: 'source', value: String(b) });
+  assert.deepEqual(await visible(), ['Kubernetes in practice', 'Crypto prices crash']);
+  assert.equal(await db.mute.count(), 1);
+});
+
+test('mutes refuse nonsense, and are the owner’s alone', async () => {
+  for (const payload of [{ kind: 'word', value: ' ' }, { kind: 'source', value: 'abc' }, { kind: 'source', value: '99999' }, { kind: 'colour', value: 'x' }])
+    assert.equal((await add(payload)).statusCode >= 400, true, JSON.stringify(payload));
+  assert.equal((await app.inject({ method: 'GET', url: '/api/mutes', headers: { 'x-forwarded-email': 'x@example.test' } })).statusCode, 403);
+});
+
+test('mark all as read: everything listed up to then, not articles that arrived after, and only visible ones', async () => {
+  await add({ kind: 'word', value: 'postgres' });
+  const loadedAt = new Date().toISOString();
+  await new Promise((r) => setTimeout(r, 5));
+  await db.article.create({ data: { sourceId: a, guid: 'late', title: 'Arrived later', canonicalUrl: 'https://x.example/late', status: 'extracted', publishedAt: new Date() } });
+  await db.userArticleState.create({ data: { articleId: (await db.article.findFirstOrThrow({ where: { title: 'Kubernetes in practice' } })).id, userEmail: owner, isStarred: true } });
+  const r = await app.inject({ method: 'POST', url: '/api/articles/read-all', headers, payload: { before: loadedAt } });
+  assert.deepEqual(r.json(), { marked: 3 });
+  const read = await db.userArticleState.findMany({ where: { userEmail: owner, isRead: true }, include: { article: true } });
+  assert.deepEqual(read.map((s) => s.article.title).sort(), ['Crypto prices crash', 'Kubernetes in practice', 'Why CRYPTO wallets fail']);
+  assert.equal(read.find((s) => s.article.title === 'Kubernetes in practice')?.isStarred, true); // saved stays saved
+});

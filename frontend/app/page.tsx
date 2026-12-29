@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Article, fetchArticles, fetchStarredArticles, fetchGroupedArticles, GroupedSource, formatDate, getReadingTime, toggleArticleStar } from '@/lib/api';
+import { Article, fetchArticles, fetchStarredArticles, fetchGroupedArticles, GroupedSource, formatDate, getReadingTime, markAllRead, toggleArticleStar } from '@/lib/api';
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
 import MediumImport from '@/components/MediumImport';
@@ -27,6 +27,7 @@ export default function Home() {
   const [searchQuery, setSearchQuery] = useState('');
   const loaderRef = useRef<HTMLDivElement>(null);
 
+  const loadedAt = useRef(new Date().toISOString()); // when the list was loaded: 'Mark all as read' stops there
   const loadArticles = useCallback(async (reset = true) => {
     if (reset) {
       setLoading(true);
@@ -34,6 +35,7 @@ export default function Home() {
       setGroupedArticles([]);
     }
     
+    if (reset) loadedAt.current = new Date().toISOString();
     try {
       if (viewMode === 'bySource') {
         const data = await fetchGroupedArticles();
@@ -219,6 +221,20 @@ export default function Home() {
               ))}
             </div>
           ) : (
+            <>
+            {filter !== 'starred' && !searchQuery && articles.some((a) => !a.is_read) && (
+              <div className={styles.listBar}>
+                <button
+                  onClick={async () => {
+                    if (!confirm('Mark every article in this list as read?')) return;
+                    await markAllRead(loadedAt.current).catch((e) => alert(e.message));
+                    loadArticles();
+                  }}
+                >
+                  Mark all as read
+                </button>
+              </div>
+            )}
             <div className={styles.articleList}>
               {articles.map((article, index) => (
                 <Link 
@@ -246,6 +262,7 @@ export default function Home() {
                 )}
               </div>
             </div>
+            </>
           )}
         </main>
 
