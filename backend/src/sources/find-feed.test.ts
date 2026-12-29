@@ -38,10 +38,11 @@ test('finding a feed: nothing found, or a private address, is said plainly', asy
 });
 
 test('OPML: subscriptions out, and back in (nested folders, no duplicates, only web feeds)', () => {
-  const xml = opmlFor([{ title: 'A & B', feedUrl: 'https://a.example/feed?x=1&y=2' }, { title: 'C', feedUrl: 'https://c.example/rss' }]);
-  assert.match(xml, /<outline type="rss" text="A &amp; B" title="A &amp; B" xmlUrl="https:\/\/a.example\/feed\?x=1&amp;y=2"\/>/);
-  assert.deepEqual(sourcesInOpml(xml), [{ title: 'A & B', feed_url: 'https://a.example/feed?x=1&y=2' }, { title: 'C', feed_url: 'https://c.example/rss' }]);
-  const other = `<opml><body><outline text="Tech"><outline text="D" xmlUrl="https://d.example/atom"/><outline title="E" xmlUrl="https://e.example/rss"/></outline><outline text="Dup" xmlUrl="https://d.example/atom"/><outline text="Bad" xmlUrl="javascript:alert(1)"/></body></opml>`;
-  assert.deepEqual(sourcesInOpml(other), [{ title: 'D', feed_url: 'https://d.example/atom' }, { title: 'E', feed_url: 'https://e.example/rss' }]);
+  const xml = opmlFor([{ title: 'A & B', feedUrl: 'https://a.example/feed?x=1&y=2', section: 'AI & ML' }, { title: 'C', feedUrl: 'https://c.example/rss', section: '' }]);
+  assert.match(xml, /<outline text="AI &amp; ML" title="AI &amp; ML">\s*<outline type="rss" text="A &amp; B"/); // sections are folders
+  assert.deepEqual(sourcesInOpml(xml), [{ title: 'A & B', feed_url: 'https://a.example/feed?x=1&y=2', section: 'AI & ML' }, { title: 'C', feed_url: 'https://c.example/rss', section: '' }]);
+  const other = `<opml><body><outline text="Tech"><outline text="Sub"><outline text="D" xmlUrl="https://d.example/atom"/></outline><outline title="E" xmlUrl="https://e.example/rss"/></outline><outline text="Dup" xmlUrl="https://d.example/atom"/><outline text="Bad" xmlUrl="javascript:alert(1)"/></body></opml>`;
+  // A feed's section is the folder it sits in, the nearest one when folders nest.
+  assert.deepEqual(sourcesInOpml(other), [{ title: 'D', feed_url: 'https://d.example/atom', section: 'Sub' }, { title: 'E', feed_url: 'https://e.example/rss', section: 'Tech' }]);
   assert.throws(() => sourcesInOpml('not xml at all'), /OPML/);
 });
