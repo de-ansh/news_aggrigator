@@ -182,3 +182,30 @@ test('refresh backfills duplicate feed metadata, revives failed episodes and pre
   assert.equal((await fetchAllFeeds(false,async()=>entries)).added,0);
   assert.equal(await db.article.count(),3);
 });
+
+test('extraction classifies actual prose and keeps non-English articles stored outside the English feed',async()=>{
+  const a=await add('https://ok.example/english');
+  const b=await add('https://ok.example/french');
+  const english='This article explains how to build a reliable service with Python. The developers can configure their applications with the tools they already have. We show how the system works and why it improves the experience for the reader. ';
+  const french='Dans cet article nous allons construire une application en Python avec les meilleurs outils pour développer rapidement des services robustes. Voici comment utiliser les bibliothèques et les nouvelles fonctionnalités pour améliorer les résultats. ';
+  replies[a.canonicalUrl]=()=>new Response(page(english.repeat(3)),{status:200});
+  replies[b.canonicalUrl]=()=>new Response(page(french.repeat(3)),{status:200});
+  await extractPendingArticles(10,0);
+  assert.equal((await get(a.id)).language,'eng');
+  const hidden=await get(b.id);
+  assert.equal(hidden.status,'extracted');assert.equal(hidden.language,'other');assert.ok(hidden.content?.plainText?.includes('bibliothèques'));
+  const { automaticFeedWhere }=await import('../articles/feed-filter.js');
+  assert.deepEqual((await db.article.findMany({where:automaticFeedWhere()})).map(x=>x.id),[a.id]);
+});
+
+test('ready article-list entries receive language classification before becoming visible', async()=>{
+  const {fetchAllFeeds}=await import('./feed-service.js');
+  const date=new Date().toISOString();
+  const result=await fetchAllFeeds(false, async()=>[
+    {guid:'eng-ready',title:'How to build a reliable application with Python',url:'https://example.test/eng-ready',publishedAt:date,ready:true,feedHtml:'<p>This article shows how to build a reliable service. We use several tools and explain how you can configure and test your application.</p>'},
+    {guid:'arabic-ready',title:'كيف نكتب تطبيقات حديثة',url:'https://example.test/arabic-ready',publishedAt:date,ready:true,feedHtml:'<p>في هذا المقال نتعرف على كيفية تطوير التطبيقات الآمنة والموثوقة مع استخدام الأدوات الحديثة.</p>'}
+  ]);
+  assert.equal(result.added,2);
+  const all=(await db.article.findMany({orderBy:{guid:'asc'}})).map(a=>[a.guid,a.language]);
+  assert.deepEqual(all,[['arabic-ready','other'],['eng-ready','eng']]);
+});

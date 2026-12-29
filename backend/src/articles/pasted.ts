@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
+import { articleLanguage } from './language.js';
 import { decodeMedia, encodeMedia, mergeMedia } from '../services/article-media.js';
 import { PASTE_MIN_WORDS, pastedContent, pastedHtmlContent } from '../services/feed-service.js';
 
@@ -19,7 +20,7 @@ export const pastedTextRoutes: FastifyPluginAsync<{ db: PrismaClient }> = async 
     },
     async (request, reply) => {
       if (!request.isAdmin) return reply.code(403).send({ error: 'Owner only' });
-      const article = await db.article.findUnique({ where: { id: request.params.id }, select: { id: true, canonicalUrl: true, content: { select: { mediaLinks: true } } } });
+      const article = await db.article.findUnique({ where: { id: request.params.id }, select: { id: true, title:true, canonicalUrl: true, content: { select: { mediaLinks: true } } } });
       if (!article) return reply.code(404).send({ error: 'Article not found' });
       // The clipboard's formatted copy when there is one; plain text otherwise, or when the HTML holds no article.
       const html = request.body.html?.trim() ? pastedHtmlContent(request.body.html, article.canonicalUrl) : null;
@@ -28,7 +29,7 @@ export const pastedTextRoutes: FastifyPluginAsync<{ db: PrismaClient }> = async 
       const mediaLinks = encodeMedia(mergeMedia(decodeMedia(article.content?.mediaLinks),decodeMedia(content.mediaLinks)));
       const data = { ...content, mediaLinks, fromFeed: false };
       await db.articleContent.upsert({ where: { articleId: article.id }, create: { articleId: article.id, ...data }, update: data });
-      await db.article.update({ where: { id: article.id }, data: { status: 'extracted', nextTryAt: null } });
+      await db.article.update({ where: { id: article.id }, data: { status: 'extracted', nextTryAt: null, language: articleLanguage(article.title,content.plainText) } });
       return { wordCount: content.wordCount };
     },
   );

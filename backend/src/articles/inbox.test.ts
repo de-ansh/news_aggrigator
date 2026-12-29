@@ -30,13 +30,13 @@ before(async ()=>{
   const s=await db.source.create({data:{title:'Fictional blog',feedUrl:'https://example.test/rss'}});
   first=s.id;
   const b=await db.source.create({data:{title:'Another blog',feedUrl:'https://other.test/rss'}});second=b.id;
-  const save=await db.article.create({data:{sourceId:first,title:'An engineering story',canonicalUrl:'https://example.test/a?private=hidden',publishedAt:new Date(now),status:'extracted'}});
+  const save=await db.article.create({data:{sourceId:first,title:'An engineering story',canonicalUrl:'https://example.test/a?private=hidden',publishedAt:new Date(now),status:'extracted',language:'eng'}});
   await db.userArticleState.create({data:{articleId:save.id,userEmail:owner,isStarred:true}});
-  const read=await db.article.create({data:{sourceId:first,title:'Read story',canonicalUrl:'https://example.test/b',publishedAt:new Date(now),status:'extracted'}});
+  const read=await db.article.create({data:{sourceId:first,title:'Read story',canonicalUrl:'https://example.test/b',publishedAt:new Date(now),status:'extracted',language:'eng'}});
   await db.userArticleState.create({data:{articleId:read.id,userEmail:owner,isRead:true}});
-  const other=await db.article.create({data:{sourceId:first,title:'Other user state',canonicalUrl:'https://example.test/c',publishedAt:new Date(now),status:'extracted'}});
+  const other=await db.article.create({data:{sourceId:first,title:'Other user state',canonicalUrl:'https://example.test/c',publishedAt:new Date(now),status:'extracted',language:'eng'}});
   await db.userArticleState.create({data:{articleId:other.id,userEmail:'other@example.test',isRead:true,isStarred:true}});
-  await db.article.createMany({data:Array.from({length:WINDOW+3},(_,i)=>({sourceId:second,title:`Item ${i}`,canonicalUrl:`https://other.test/${i}`,publishedAt:new Date(now-10000-i),status:'extracted'}))});
+  await db.article.createMany({data:Array.from({length:WINDOW+3},(_,i)=>({sourceId:second,title:`Item ${i}`,canonicalUrl:`https://other.test/${i}`,publishedAt:new Date(now-10000-i),status:'extracted',language:'eng'}))});
 });
 after(async()=>{await app.close();await cleanup()});
 test('owner scope, bounded query, no raw URLs, unread and saved filters',async()=>{
@@ -51,4 +51,16 @@ test('owner scope, bounded query, no raw URLs, unread and saved filters',async()
   const bounded=(await app.inject({url:`/api/reading-inbox?source=${second}`,headers})).json();
   assert.equal(bounded.count,WINDOW);assert.equal(bounded.limited,true);
   assert.equal((await app.inject({url:'/api/reading-inbox?source=-1',headers})).statusCode,400);
+});
+
+test('English inbox excludes unknown and non-English before its bounded window, with Saved exception',async()=>{
+ const nonEnglish=await db.article.create({data:{sourceId:second,title:'文章ではありません',canonicalUrl:'https://other.test/non-English',status:'extracted',language:'other',publishedAt:new Date(now+1000)}});
+ const unknown=await db.article.create({data:{sourceId:second,title:'Uncertain',canonicalUrl:'https://other.test/uncertain',status:'extracted',publishedAt:new Date(now+1000)}});
+ await db.userArticleState.create({data:{articleId:nonEnglish.id,userEmail:owner,isStarred:true}});
+ const response=(await app.inject({url:`/api/reading-inbox?source=${second}&state=all`,headers})).json();
+ assert.equal(response.count,WINDOW);
+ assert.ok(!JSON.stringify(response).includes(nonEnglish.title));
+ assert.ok(!JSON.stringify(response).includes(unknown.title));
+ const saved=(await app.inject({url:`/api/reading-inbox?source=${second}&state=saved`,headers})).json();
+ assert.equal(saved.groups[0].article.id,nonEnglish.id);
 });

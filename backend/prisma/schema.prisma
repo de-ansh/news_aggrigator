@@ -28,6 +28,7 @@ model Article {
   canonicalUrl String             @map("canonical_url")
   publishedAt  DateTime?          @map("published_at")
   status       String             @default("pending")
+  language     String?            // local English classification: eng, other, und; null awaits classification
   attempts     Int                @default(0) // failed page fetches that may work later (timeouts, 429, 5xx)
   nextTryAt    DateTime?          @map("next_try_at")
   feedMediaLinks String?          @map("feed_media_links") // bounded JSON: explicit publisher episode references
@@ -40,6 +41,7 @@ model Article {
 
   @@index([publishedAt(sort: Desc)])
   @@index([status])
+  @@index([status, language, publishedAt(sort: Desc), id(sort: Desc)])
   @@index([sourceId])
   @@map("articles")
 }

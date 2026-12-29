@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { articleLanguage } from '../articles/language.js';
 import Parser from 'rss-parser';
 import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
@@ -242,6 +243,7 @@ export async function fetchAllFeeds(logErrors = false, readEntries = feedEntries
               canonicalUrl: url,
               publishedAt: publishedAt ? new Date(publishedAt) : null,
               status: own ? 'extracted' : 'pending',
+              language: own ? articleLanguage(title, own.plainText) : null,
               feedHtml,
               feedMediaLinks,
               ...(own && { content: { create: { ...own, author: null, fromFeed: true } } }),
@@ -268,7 +270,7 @@ export async function fetchAllFeeds(logErrors = false, readEntries = feedEntries
               const fromFeed = clean(old.feedHtml ?? feedHtml ?? '', url);
               await prisma.$transaction(async tx => {
                 // Recheck state: do not race with a user's text import or overwrite existing content.
-                const revived = await tx.article.updateMany({ where: { id: old.id, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] }, content: { is: null } }, data: { status: 'extracted', nextTryAt: null } });
+                const revived = await tx.article.updateMany({ where: { id: old.id, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] }, content: { is: null } }, data: { status: 'extracted', nextTryAt: null, language: articleLanguage(old.title, fromFeed.plainText) } });
                 if (revived.count) await tx.articleContent.create({ data: { articleId: old.id, ...fromFeed, author: null, fromFeed: true } });
               });
             }
@@ -404,10 +406,10 @@ export async function extractPendingArticles(limit = 20, delayMs = 300, logError
   let failed = 0;
   const errors: Array<{ title: string; error: string }> = [];
 
-  const save = async (id: number, c: Extracted, fromFeed: boolean) => {
+  const save = async (id: number, title: string, c: Extracted, fromFeed: boolean) => {
     const data = { cleanHtml: c.cleanHtml, plainText: c.plainText, leadImage: c.leadImage, author: c.author, wordCount: c.wordCount, mediaLinks: c.mediaLinks ?? null, fromFeed };
     await prisma.articleContent.upsert({ where: { articleId: id }, update: data, create: { articleId: id, ...data } });
-    await prisma.article.update({ where: { id }, data: { status: 'extracted', nextTryAt: null } });
+    await prisma.article.update({ where: { id }, data: { status: 'extracted', nextTryAt: null, language: articleLanguage(title,c.plainText) } });
   };
 
   for (const article of articles) {
@@ -415,8 +417,8 @@ export async function extractPendingArticles(limit = 20, delayMs = 300, logError
       const target = mediaUrl(article.canonicalUrl);
       const known = decodeMedia(article.feedMediaLinks);
       if (target && known.some(m => m.url === target.href)) {
-        await save(article.id, { ...clean(article.feedHtml ?? '', article.canonicalUrl), author: null }, true);
-      } else await save(article.id, await readPage(article.canonicalUrl), false);
+        await save(article.id, article.title, { ...clean(article.feedHtml ?? '', article.canonicalUrl), author: null }, true);
+      } else await save(article.id, article.title, await readPage(article.canonicalUrl), false);
       success++;
     } catch (err) {
       const problem = err instanceof PageProblem ? err : new PageProblem(err instanceof Error ? err.message : 'Unknown error', false);
@@ -428,7 +430,7 @@ export async function extractPendingArticles(limit = 20, delayMs = 300, logError
         const feed = article.feedHtml ? clean(article.feedHtml, article.canonicalUrl) : null;
         const media = articleMedia(article);
         if ((feed && feed.wordCount >= MIN_FEED_WORDS) || media.length) {
-          await save(article.id, { ...(feed ?? clean('', article.canonicalUrl)), author: null }, true);
+          await save(article.id, article.title, { ...(feed ?? clean('', article.canonicalUrl)), author: null }, true);
           success++;
         } else {
           await prisma.article.update({ where: { id: article.id }, data: { status: 'fetch_failed', attempts } });
