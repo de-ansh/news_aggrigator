@@ -1,4 +1,6 @@
 import cron from 'node-cron';
+import { prisma } from './lib/prisma.js';
+import { startArticleLanguageBackfill } from './articles/language.js';
 import { fetchAllFeeds, extractPendingArticles, getStats } from './services/feed-service.js';
 
 const FETCH_SCHEDULE = process.env.FETCH_CRON || '*/30 * * * *'; // Every 30 minutes
@@ -8,6 +10,7 @@ let isFetching = false;
 let isExtracting = false;
 
 export function startScheduler() {
+  startArticleLanguageBackfill(prisma);
   console.log('Starting scheduler...');
   console.log(`  Fetch schedule: ${FETCH_SCHEDULE}`);
   console.log(`  Extract schedule: ${EXTRACT_SCHEDULE}`);

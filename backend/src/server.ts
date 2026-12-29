@@ -1,5 +1,6 @@
 import { articleMedia } from './services/article-media.js';
-import { feedWhere } from './articles/feed-filter.js';
+import { automaticFeedWhere, feedWhere } from './articles/feed-filter.js';
+import { classifyUnclassifiedArticles } from './articles/language.js';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import { prisma, disconnectPrisma } from './lib/prisma.js';
@@ -283,7 +284,7 @@ fastify.get('/api/articles/grouped', async (request) => {
   const sources = await prisma.source.findMany({
     include: {
       articles: {
-        where: { status: 'extracted' },
+        where: automaticFeedWhere(),
         include: {
           content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
           states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
@@ -292,7 +293,7 @@ fastify.get('/api/articles/grouped', async (request) => {
         take: 10,
       },
       _count: {
-        select: { articles: { where: { status: 'extracted' } } },
+        select: { articles: { where: automaticFeedWhere() } },
       },
     },
     // Sections first, alphabetically; sources with none ('') come first and the page shows them last.
@@ -340,7 +341,7 @@ fastify.get<{
 
   const [articles, total] = await Promise.all([
     prisma.article.findMany({
-      where: { sourceId, status: 'extracted' },
+      where: { ...automaticFeedWhere(), sourceId },
       include: {
         content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
         states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
@@ -349,7 +350,7 @@ fastify.get<{
       take: parseInt(limit),
       skip: parseInt(offset),
     }),
-    prisma.article.count({ where: { sourceId, status: 'extracted' } }),
+    prisma.article.count({ where: { ...automaticFeedWhere(), sourceId } }),
   ]);
 
   return {
@@ -381,6 +382,9 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 try {
+  // Fill the first pages before accepting requests; continue older rows in
+  // small scheduled batches, and keep the app available if classification fails.
+  try { await classifyUnclassifiedArticles(prisma, 100); } catch { console.warn('[Language] Initial classification deferred.'); }
   await fastify.listen({ port: PORT, host: '0.0.0.0' });
   console.log(`Backend running at http://localhost:${PORT}`);
   

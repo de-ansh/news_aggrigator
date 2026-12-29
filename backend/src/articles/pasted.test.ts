@@ -65,3 +65,13 @@ test('replacing the written article preserves existing episode metadata',async()
   assert.equal(saved.mediaLinks,mediaLinks);
   assert.equal(saved.wordCount,80);
 });
+
+test('replacing text recalculates feed language without removing media or state',async()=>{
+ const a=await summaryOnly();
+ await temp.db.article.update({where:{id:a.id},data:{language:'other'}});
+ await temp.db.userArticleState.create({data:{articleId:a.id,userEmail:owner,isStarred:true,notes:'keep'}});
+ const english='This article explains how to design a reliable service for the reader. We show how the application works, and you can configure it using the tools in the guide. ';
+ assert.equal((await paste(a.id,english.repeat(3))).statusCode,200);
+ assert.equal((await temp.db.article.findUniqueOrThrow({where:{id:a.id}})).language,'eng');
+ assert.equal((await temp.db.userArticleState.findFirstOrThrow({where:{articleId:a.id}})).notes,'keep');
+});
