@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {SpeechBatcher,sectionIndex,BACKGROUND_MAX_TEXT,BACKGROUND_MAX_PARTS} from './background-audio.ts';
+import {SpeechBatcher,SectionLookahead,sectionIndex,BACKGROUND_MAX_TEXT,BACKGROUND_MAX_PARTS} from './background-audio.ts';
 import type {SpeechChunk} from './read-aloud.ts';
 
 test('background sections are bounded and retain every part, without skipping oversized paragraphs',async()=>{
@@ -31,4 +31,75 @@ test('neural-sized sections preserve every word when switching to a basic voice'
   assert.ok(first.length<=8);
   const remainder=await b.next();
   assert.equal([...first,...remainder].map(p=>p.text).join(' '),text);
+});
+
+function deferred<T>(){
+ let resolve!:(value:T)=>void;let reject!:(error:unknown)=>void;
+ const promise=new Promise<T>((r,j)=>{resolve=r;reject=j;});
+ return {promise,resolve,reject};
+}
+const fakeAudio=()=>({blob:new Blob(['Fictional audio']),offsets:[0]});
+const neural='neural-ljspeech';
+const fictional=()=>new SpeechBatcher((async function*(){
+ yield {text:'A'.repeat(500)};yield {text:'B'.repeat(500)};yield {text:'C'.repeat(500)};
+})());
+
+test('neural lookahead reuses a single in-flight request at the transition',async()=>{
+ const requests:string[][]=[];
+ const pending=deferred<ReturnType<typeof fakeAudio>>();
+ const queue=new SectionLookahead(fictional(),async parts=>{
+  requests.push(parts);return requests.length===1?pending.promise:fakeAudio();
+ });
+ queue.prefetch(neural);queue.prefetch(neural);
+ const next=queue.take(neural);
+ pending.resolve(fakeAudio());
+ assert.equal((await next)?.parts[0].text,'A'.repeat(500));
+ assert.equal(requests.length,1);
+ queue.prefetch(neural);
+ assert.equal((await queue.take(neural))?.parts[0].text,'B'.repeat(500));
+ assert.equal(requests.length,2);
+ assert.equal((await queue.take(neural))?.parts[0].text,'C'.repeat(500));
+ assert.equal(await queue.take(neural),null);
+});
+
+test('failed lookahead retries identical text using an alternate voice',async()=>{
+ const calls:{parts:string[];voice:string}[]=[];
+ const queue=new SectionLookahead(fictional(),async(parts,signal,voice)=>{
+  calls.push({parts,voice});if(voice===neural)throw new Error('offline');
+  return fakeAudio();
+ });
+ await assert.rejects(queue.take(neural),/offline/);
+ assert.equal((await queue.take('en-us'))?.parts[0].text,'A'.repeat(500));
+ assert.deepEqual(calls[0].parts,calls[1].parts);
+});
+
+test('cancelling prefetch retains upcoming text and stops the speculative request',async()=>{
+ const entered=deferred<void>();
+ const aborted=deferred<void>();
+ let attempts=0;
+ const queue=new SectionLookahead(fictional(),async(parts,signal)=>{
+  attempts++;
+  if(attempts===1){
+   entered.resolve();
+   await new Promise<void>((resolve,reject)=>{
+    signal.addEventListener('abort',()=>{aborted.resolve();reject(new Error('cancelled'));},{once:true});
+   });
+  }
+  return fakeAudio();
+ });
+ queue.prefetch(neural);await entered.promise;
+ queue.cancel();await aborted.promise;
+ const section=await queue.take(neural);
+ assert.equal(section?.parts[0].text,'A'.repeat(500));
+ assert.equal(attempts,2);
+ queue.close();
+ await assert.rejects(queue.take(neural),/stopped/);
+});
+
+test('basic voices do not generate speculative audio',async()=>{
+ let calls=0;
+ const queue=new SectionLookahead(fictional(),async()=>{calls++;return fakeAudio();});
+ queue.prefetch('en-us');
+ await Promise.resolve();
+ assert.equal(calls,0);
 });
