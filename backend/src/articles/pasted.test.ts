@@ -44,3 +44,13 @@ test('pasting: too little text, an unknown article, or anyone but the owner is r
   assert.equal((await paste(a.id, words(80), 'someone@else.test')).statusCode, 403);
   assert.equal((await temp.db.articleContent.findUniqueOrThrow({ where: { articleId: a.id } })).fromFeed, true);
 });
+
+test('a formatted paste keeps the article’s headings, lists and code, and nothing unsafe', async () => {
+  const a = await summaryOnly();
+  const html = `<h2>Token bucket</h2><p onclick="steal()">${words(40)}</p><ul><li>refill rate</li><li>burst size</li></ul><pre><code>if (tokens &gt; 0) take();</code></pre><script>alert(1)</script><img src="javascript:alert(1)"><a href="https://example.com/x">link</a><p>${words(20)}</p>`;
+  const r = await app.inject({ method: 'PUT', url: `/api/articles/${a.id}/text`, headers: { 'x-forwarded-email': owner }, payload: { text: 'plain fallback', html } });
+  assert.equal(r.statusCode, 200);
+  const c = (await temp.db.articleContent.findUniqueOrThrow({ where: { articleId: a.id } })).cleanHtml ?? '';
+  for (const kept of ['<h2>Token bucket</h2>', '<li>refill rate</li>', '<pre><code>if (tokens &gt; 0) take();</code></pre>', 'href="https://example.com/x"']) assert.ok(c.includes(kept), kept);
+  for (const gone of ['<script', 'onclick', 'javascript:', 'plain fallback']) assert.ok(!c.includes(gone), gone);
+});

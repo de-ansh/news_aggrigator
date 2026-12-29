@@ -14,3 +14,5 @@
 
 .links { display: grid; gap: .5rem; font-size: .85rem; }
 .links a { color: var(--accent); text-decoration: underline; }
+/* The same form on its own page (app/save, from the Share menu), not floating. */
+.page { position: static; width: auto; box-shadow: none; max-height: none; }
