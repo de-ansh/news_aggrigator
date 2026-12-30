@@ -1,0 +1,25 @@
+.page {max-width:860px;margin:0 auto;padding:clamp(1.2rem,4vw,3rem);color:var(--text);}
+.page a {color:var(--accent);text-decoration:none;}
+.back {font-size:.87rem;display:inline-block;margin-bottom:1.1rem;}
+.heading {display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;flex-wrap:wrap;margin-bottom:1.5rem;}
+.heading h1 {font:500 clamp(2.2rem,6vw,3.3rem)/1.08 Georgia,serif;margin:0 0 .4rem;}
+.heading p {font-size:.94rem;line-height:1.5;color:var(--text-muted);margin:0;}
+.connection {border:1px solid var(--border);border-radius:4px;font-size:.8rem;padding:.42rem .6rem;color:var(--text-muted);}
+.info {display:flex;flex-wrap:wrap;gap:.8rem;align-items:center;justify-content:space-between;padding:1rem 0;border-block:1px solid var(--border);}
+.info strong {font-size:1rem;}
+.info p,.row p,.message,.foot,.empty,.incomplete p {font-size:.87rem;color:var(--text-muted);line-height:1.45;margin:.35rem 0;}
+.page button,.page input {font:inherit;font-size:.85rem;padding:.65rem .75rem;color:var(--text);background:var(--bg-alt);border:1px solid var(--border);border-radius:4px;max-width:100%;min-width:0;}
+.page button {cursor:pointer;min-height:40px;}
+.page button:disabled {opacity:.49;cursor:default;}
+.search {display:flex;flex-direction:column;gap:.4rem;font-size:.8rem;font-weight:600;color:var(--text-muted);margin:1.15rem 0;}
+.search input {width:100%;box-sizing:border-box;}
+.list {list-style:none;margin:0;padding:0;}
+.row {display:flex;align-items:center;justify-content:space-between;gap:.65rem 1rem;padding:1rem 0;flex-wrap:wrap;border-bottom:1px solid var(--border);}
+.row > div {flex:1 1 240px;min-width:0;overflow-wrap:anywhere;}
+.page .title {color:var(--text);font-size:1.05rem;font-weight:600;line-height:1.45;}
+.title:hover{text-decoration:underline;}
+.incomplete {margin-top:2rem;}
+.incomplete h2 {font-size:1.05rem;font-weight:600;line-height:1.4;margin:0;}
+.foot {margin-top:1.5rem;}
+.message,.empty {padding:.6rem 0;}
+@media(max-width:480px){.row>div{flex-basis:100%}.row{align-items:flex-start}.page button{min-height:44px}}

@@ -1,0 +1,15 @@
+# Offline article downloads
+
+The Downloads workspace is linked from My reading, the reading navigation, and an article's offline menu. It lists explicitly downloaded articles on this browser, including articles that were never starred. It is searchable by title and publisher, marks feed copies, opens articles with full document navigation (not an online-only RSC transition), and removes individual copies without changing bookmarks, reading progress, highlights or server state. Books remain in the Book library's Offline filter.
+
+The catalog is reconstructed from existing same-origin CacheStorage, not an additional persistent index, and checks both cached HTML and API response, matching ID, and availability of the HTML's initial Next.js JS/CSS assets. A partial download or missing reader asset is shown separately and can be removed explicitly; a maximum of 500 entries are inspected per refresh. The UI never outputs article body, notes or URLs from the cache catalog. No catalog network requests or third-party services.
+
+A real offline reload test exposed a pre-existing failure: the first article opened before worker activation may have uncached reader chunks even after its HTML and API response were explicitly downloaded. Explicit article downloads now prepare the required same-origin Next JS/CSS and app icon before committing the pair. The downloads shelf document and its initial assets are warmed on the same explicit action, so the shelf can be opened for the first time after disconnecting. A shelf prewarm failure is reported separately without discarding a viable article download. Opening the shelf online prepares existing older copies for discovery; existing incomplete article copies need to be removed and downloaded again.
+
+Only the exact downloads page and existing public app icon are added to the service-worker allowlist; only bounded same-origin static assets are explicitly primed. The worker continues to exclude arbitrary API, auth, Drive and token responses. Existing generation checks cancel stale operations, and sign-out clears the same private cache namespaces. No server changes, database migrations, new dependencies or permissions. Browser-local copies are not a backup; storage eviction, remote images and physical-device behavior may vary.
+
+## Verification
+
+- 132 frontend and 224 backend tests passed, both typechecks and production build passed.
+- New parser tests reject wrong origins/paths, malformed IDs, and unbounded or private metadata.
+- `tools/verify-offline-downloads-ui.mjs` runs actual production service-worker-controlled Chromium using the loopback fictional API fixture. It disconnects before ever navigating to the shelf, opens it and a downloaded article from CacheStorage, searches, removes both cached entries offline, detects and removes an incomplete copy and exercises real sign-out cache clearing. Phone/tablet/laptop 320, 390 dark, 768 and 1440 passed; no external requests or page errors. The fake backend is isolated and no production content was read or altered.
