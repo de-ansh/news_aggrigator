@@ -36,6 +36,13 @@ export interface Source {
   section: string;
   last_fetched_at: string | null;
   created_at: string;
+  last_attempt_at?: string | null;
+  last_fetch_outcome?: 'running' | 'success' | 'failure' | null;
+  last_fetch_failure?: string | null;
+  last_added_count?: number | null;
+  refreshing?: boolean;
+  refresh_busy?: boolean;
+  retry_after_ms?: number;
 }
 
 export async function importNewsletter(input: { format: 'text' | 'html' | 'eml'; title?: string; publication?: string; url?: string; content: string; authorized: true }): Promise<{ id: number }> {
@@ -156,12 +163,19 @@ export async function fetchMe(): Promise<Me> {
   return res.json();
 }
 
-export async function fetchSources(): Promise<Source[]> {
-  const res = await fetch(`${API_BASE}/api/sources`);
+export async function fetchSources(signal?:AbortSignal): Promise<Source[]> {
+  const res = await fetch(`${API_BASE}/api/sources`,{cache:'no-store',signal});
   if (!res.ok) throw new Error('Failed to fetch sources');
   // The server sends its own (camelCase) field names; this page always read snake_case and showed blanks.
-  const rows: { id: number; type: string; feedUrl: string; title: string; section: string; lastFetchedAt: string | null; createdAt: string }[] = await res.json();
-  return rows.map((r) => ({ id: r.id, type: r.type, feed_url: r.feedUrl, title: r.title, section: r.section, last_fetched_at: r.lastFetchedAt, created_at: r.createdAt }));
+  const rows: { id: number; type: string; feedUrl: string; title: string; section: string; lastFetchedAt: string | null; createdAt: string; lastAttemptAt?:string|null; lastFetchOutcome?:Source['last_fetch_outcome']; lastFetchFailure?:string|null; lastAddedCount?:number|null; refreshing?:boolean; refreshBusy?:boolean; retryAfterMs?:number }[] = await res.json();
+  return rows.map((r) => ({ id: r.id, type: r.type, feed_url: r.feedUrl, title: r.title, section: r.section, last_fetched_at: r.lastFetchedAt, created_at: r.createdAt,
+    last_attempt_at:r.lastAttemptAt,last_fetch_outcome:r.lastFetchOutcome,last_fetch_failure:r.lastFetchFailure,last_added_count:r.lastAddedCount,
+    refreshing:r.refreshing,refresh_busy:r.refreshBusy,retry_after_ms:r.retryAfterMs }));
+}
+
+export async function refreshSource(id:number):Promise<void>{
+  const res=await fetch(`${API_BASE}/api/sources/${id}/refresh`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',cache:'no-store'});
+  if(res.status!==202){const data=await res.json().catch(()=>null);throw new Error(typeof data?.error==='string'?data.error:'Could not start the feed check.');}
 }
 
 export async function addSource(title: string, feedUrl: string, type: 'rss' | 'scale-engineer' = 'rss'): Promise<void> {

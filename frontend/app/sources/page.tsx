@@ -1,222 +1,166 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Source, fetchSources, addSource, deleteSource, findFeed, importOpml, OPML_EXPORT_URL, fetchMutes, addMute, removeMute, setSourceSection, type Mute } from '@/lib/api';
-import { SECTIONS, bySection } from '@/lib/sections';
-import { useMe } from '@/lib/useMe';
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {Source,fetchSources,addSource,deleteSource,findFeed,importOpml,OPML_EXPORT_URL,fetchMutes,addMute,removeMute,setSourceSection,refreshSource,type Mute} from '@/lib/api';
+import {SECTIONS,bySection} from '@/lib/sections';
+import {sourceHealth,sourceMatches,sourceAddress,ageLabel,retrySeconds,needsAttention,HEALTH_LABEL,type HealthFilter} from '@/lib/source-health';
+import {PRIVATE_CLEARED_EVENT} from '@/lib/reader-audio-focus';
+import {useMe} from '@/lib/useMe';
 import styles from './page.module.css';
 
-export default function SourcesPage() {
-  const me = useMe();
-  const [sources, setSources] = useState<Source[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [title, setTitle] = useState('');
-  const [address, setAddress] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [message, setMessage] = useState('');
+function Stamp({value,now}:{value?:string|null;now:number}){
+ return value&&Number.isFinite(Date.parse(value))?<time dateTime={value} title={new Date(value).toLocaleString()}>{ageLabel(value,now)}</time>:<span>Never</span>;
+}
 
-  const [mutes, setMutes] = useState<Mute[]>([]);
-  const [word, setWord] = useState('');
-  const loadMutes = () => fetchMutes().then(setMutes).catch(console.error);
-  const mutedSource = (id: number) => mutes.find((m) => m.kind === 'source' && m.value === String(id));
-  const toggleMute = async (id: number) => {
-    const m = mutedSource(id);
-    await (m ? removeMute(m.id) : addMute('source', String(id))).catch(console.error);
-    loadMutes();
-  };
+function SourceRow({source,muted,now,receivedAt,busy,onRefresh,onMute,onDelete,onSection}:{source:Source;muted:boolean;now:number;receivedAt:number;busy:boolean;onRefresh:()=>void;onMute:()=>void;onDelete:()=>void;onSection:(s:string)=>Promise<boolean>}){
+ const health=sourceHealth(source,now),seconds=retrySeconds(source,now-receivedAt);
+ const [section,setSection]=useState(source.section),[saving,setSaving]=useState(false);
+ useEffect(()=>{setSection(source.section);},[source.section]);
+ return <article className={styles.sourceRow} aria-label={source.title}>
+   <div className={styles.sourceIdentity}>
+     <h3>{source.title}</h3>
+     {health!=='manual'&&<p className={styles.address}>{sourceAddress(source.feed_url)}{source.type==='scale-engineer'?' · Index cached up to 6h':''}</p>}
+     <div className={styles.stateLine}><span className={styles.health} data-health={health}><span aria-hidden="true"/>{HEALTH_LABEL[health]}</span>{muted&&<span className={styles.muted}>Muted</span>}</div>
+     {health==='failed'&&<p className={styles.diagnostic}>{source.last_fetch_failure||'Could not read or save this feed.'}</p>}
+     {health==='interrupted'&&<p className={styles.diagnostic}>The previous check did not finish. Retry when the reader is idle.</p>}
+     {health==='stale'&&<p className={styles.diagnostic}>No successful check in the last 2 hours.</p>}
+   </div>
+   <div className={styles.timing}>
+     {health==='manual'?<span>Imported directly; no polling.</span>:<>
+       <div><span>Last success</span><Stamp value={source.last_fetched_at} now={now}/></div>
+       {source.last_attempt_at&&<div><span>Last attempt</span><Stamp value={source.last_attempt_at} now={now}/></div>}
+       {source.last_fetch_outcome==='success'&&typeof source.last_added_count==='number'&&<p>{source.last_added_count===0?'No new entries':`${source.last_added_count} new ${source.last_added_count===1?'entry':'entries'}`}</p>}
+       {source.last_fetch_outcome==='failure'&&Boolean(source.last_added_count)&&<p>{source.last_added_count} entries saved before failure</p>}
+     </>}
+   </div>
+   <div className={styles.rowActions}>
+     {health!=='manual'&&<button type="button" className={styles.refresh} disabled={busy||seconds>0} onClick={onRefresh} aria-label={`Check ${source.title}`}>{source.refreshing?'Checking…':seconds>0?`Wait ${seconds}s`:needsAttention(health)?'Retry feed':'Check feed'}</button>}
+     <details className={styles.manage}>
+       <summary aria-label={`Manage ${source.title}`}>Manage</summary>
+       <div className={styles.managePanel}>
+         <form onSubmit={async e=>{e.preventDefault();setSaving(true);try{await onSection(section.trim());}finally{setSaving(false);}}}>
+           <label htmlFor={`section-${source.id}`}>Section</label><div><input id={`section-${source.id}`} list="section-names" value={section} maxLength={100} onChange={e=>setSection(e.target.value)} placeholder="Other"/><button disabled={saving||section.trim()===source.section}>Save</button></div>
+         </form>
+         <div className={styles.manageActions}><button type="button" aria-pressed={muted} onClick={onMute}>{muted?'Unmute':'Mute source'}</button><button type="button" className={styles.danger} onClick={onDelete}>Delete source</button></div>
+       </div>
+     </details>
+   </div>
+ </article>;
+}
 
-  const loadSources = async () => {
-    loadMutes();
-    try {
-      const data = await fetchSources();
-      setSources(data);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadSources();
-  }, []);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!address.trim()) return;
-
-    setSubmitting(true);
-    setMessage('');
-    try {
-      const feed = await findFeed(address);
-      const name = title.trim() || feed.title;
-      await addSource(name, feed.feed_url, feed.type);
-      setTitle('');
-      setAddress('');
-      await loadSources();
-      setMessage(`Added ${name} (${feed.feed_url}). Its articles arrive with the next refresh.`);
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'Could not add the source.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleDelete = async (id: number) => {
-    if (!confirm('Delete this source and all its articles?')) return;
-    try {
-      await deleteSource(id);
-      await loadSources();
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  return (
-    <div className={styles.container}>
-      <header className={styles.header}>
-        <div className={styles.headerContent}>
-          <h1>Sources</h1>
-        </div>
-      </header>
-
-      <main className={styles.main}>
-        {me && !me.isAdmin ? (
-          <p>Only the admin can manage sources.</p>
-        ) : (
-        <>
-        <form className={styles.form} onSubmit={handleSubmit}>
-          <input
-            type="text"
-            inputMode="url"
-            aria-label="Website or feed address"
-            placeholder="Website or feed address, e.g. stripe.com/blog"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            required
-          />
-          <input type="text" aria-label="Name (optional)" placeholder="Name (optional: the feed's own name otherwise)" value={title} onChange={(e) => setTitle(e.target.value)} />
-          <button type="submit" disabled={submitting}>
-            {submitting ? 'Finding the feed…' : 'Add'}
-          </button>
-        </form>
-        {message && <p className={styles.message} role="status">{message}</p>}
-        <div className={styles.opml}>
-          <a href={OPML_EXPORT_URL} download>Export subscriptions (OPML)</a>
-          <label>
-            Import OPML…
-            <input
-              type="file"
-              accept=".opml,.xml,text/xml,text/x-opml,application/xml"
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (!file) return;
-                setMessage('');
-                try {
-                  const { added, skipped } = await importOpml(await file.text());
-                  await loadSources();
-                  setMessage(`Imported ${added} new feed${added === 1 ? '' : 's'}${skipped ? `; ${skipped} you already follow` : ''}.`);
-                } catch (err) {
-                  setMessage(err instanceof Error ? err.message : 'Could not import that file.');
-                }
-              }}
-            />
-          </label>
-        </div>
-
-        <section className={styles.mutedWords} aria-label="Muted words">
-          <h2>Muted words</h2>
-          <p>Articles whose title contains one of these are hidden from the list (searching still finds them).</p>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (!word.trim()) return;
-              await addMute('word', word).catch(console.error);
-              setWord('');
-              loadMutes();
-            }}
-          >
-            <input aria-label="Word to mute" placeholder="e.g. crypto" value={word} onChange={(e) => setWord(e.target.value)} maxLength={100} />
-            <button type="submit">Mute</button>
-          </form>
-          <ul>
-            {mutes.filter((m) => m.kind === 'word').map((m) => (
-              <li key={m.id}>
-                {m.value}
-                <button aria-label={`Unmute ${m.value}`} onClick={() => removeMute(m.id).then(loadMutes)}>×</button>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        {loading ? (
-          <div className={styles.loading}>Loading...</div>
-        ) : sources.length === 0 ? (
-          <div className={styles.empty}>
-            <p>No sources added yet</p>
-            <p>Try these feeds:</p>
-            <ul>
-              <li>https://hnrss.org/frontpage (Hacker News)</li>
-              <li>https://feeds.arstechnica.com/arstechnica/index</li>
-              <li>https://www.theverge.com/rss/index.xml</li>
-            </ul>
-          </div>
-        ) : (
-          <div className={styles.sourceList}>
-            <datalist id="section-names">{[...new Set([...SECTIONS, ...sources.map((s) => s.section).filter(Boolean)])].map((n) => <option key={n} value={n} />)}</datalist>
-            {bySection(sources).map(({ name, items }) => <section key={name} aria-label={name}>
-            <h2 className={styles.sectionTitle}>{name} <span>({items.length})</span></h2>
-            {items.map((source) => (
-              <div key={source.id} className={styles.sourceItem}>
-                <div>
-                  <strong>{source.title}</strong>
-                  <div className={styles.feedUrl}>{source.feed_url}</div>
-                  {source.last_fetched_at && (
-                    <div className={styles.lastFetched}>
-                      Last fetched: {new Date(source.last_fetched_at).toLocaleString()}
-                    </div>
-                  )}
-                </div>
-                <input
-                  className={styles.sectionInput}
-                  list="section-names"
-                  aria-label={`Section for ${source.title}`}
-                  placeholder="Section"
-                  defaultValue={source.section}
-                  onBlur={async (e) => {
-                    const section = e.currentTarget.value.trim();
-                    if (section === source.section) return;
-                    try {
-                      await setSourceSection(source.id, section);
-                      setSources((all) => all.map((s) => (s.id === source.id ? { ...s, section } : s)));
-                    } catch (err) {
-                      setMessage(err instanceof Error ? err.message : 'Couldn’t change the section.');
-                    }
-                  }}
-                />
-                <button className={styles.muteBtn} onClick={() => toggleMute(source.id)} aria-pressed={!!mutedSource(source.id)} title="Hide this source's articles from the list">
-                  {mutedSource(source.id) ? 'Unmute' : 'Mute'}
-                </button>
-                <button 
-                  className={styles.deleteBtn}
-                  onClick={() => handleDelete(source.id)}
-                >
-                  ✕
-                </button>
-              </div>
-            ))}
-            </section>)}
-          </div>
-        )}
-
-        <div className={styles.instructions}>
-          <p><strong>To fetch articles:</strong></p>
-          <code>npm run fetch && npm run extract</code>
-        </div>
-        </>
-        )}
-      </main>
-    </div>
-  );
+export default function SourcesPage(){
+ const me=useMe();
+ const [sources,setSources]=useState<Source[]>([]),[mutes,setMutes]=useState<Mute[]>([]);
+ const [loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState('');
+ const [title,setTitle]=useState(''),[address,setAddress]=useState(''),[word,setWord]=useState('');
+ const [submitting,setSubmitting]=useState(false),[checking,setChecking]=useState<number|null>(null);
+ const [query,setQuery]=useState(''),[filter,setFilter]=useState<HealthFilter>('all');
+ const [now,setNow]=useState(0),[receivedAt,setReceivedAt]=useState(0);
+ const [cleared,setCleared]=useState(false);
+ const closed=useRef(false),read=useRef<AbortController|null>(null),requestBusy=useRef(false);
+ const pendingCheck=useRef<{id:number;title:string}|null>(null);
+ const loadSources=useCallback(async(force=false)=>{
+   if(closed.current||requestBusy.current&&!force)return;
+   if(force)read.current?.abort();
+   requestBusy.current=true;
+   const ctrl=new AbortController();read.current=ctrl;
+   try{
+     const data=await fetchSources(ctrl.signal);
+     if(!ctrl.signal.aborted&&!closed.current){
+       setSources(data);const t=Date.now();setNow(t);setReceivedAt(t);setError('');
+       const pending=pendingCheck.current;
+       if(pending){
+         const row=data.find(s=>s.id===pending.id);
+         if(!row||!row.refreshing){
+           pendingCheck.current=null;
+           if(!row)setMessage('That source is no longer available.');
+           else if(row.last_fetch_outcome==='success')setMessage(`${pending.title}: check succeeded. ${row.last_added_count===0?'No new entries.':`New entries saved: ${row.last_added_count??0}.`}`);
+           else if(row.last_fetch_outcome==='failure')setMessage(`${pending.title}: ${row.last_fetch_failure||'The check failed.'}`);
+           else setMessage(`${pending.title}: check did not finish. Try again when the reader is idle.`);
+         }
+       }
+     }
+   }catch{if(!ctrl.signal.aborted&&!closed.current)setError('Could not load source health. Check your connection and try again.');}
+   finally{if(read.current===ctrl){requestBusy.current=false;read.current=null;}if(!closed.current)setLoading(false);}
+ },[]);
+ const loadMutes=useCallback(async()=>{try{const data=await fetchMutes();if(!closed.current)setMutes(data);}catch{if(!closed.current)setMessage('Could not load muted sources or words.');}},[]);
+ useEffect(()=>{
+   if(!me?.isAdmin||closed.current)return;
+   void loadSources();void loadMutes();
+   const clear=()=>{closed.current=true;pendingCheck.current=null;read.current?.abort();setSources([]);setMutes([]);setMessage('');setError('');setQuery('');setTitle('');setAddress('');setWord('');setCleared(true);};
+   window.addEventListener(PRIVATE_CLEARED_EVENT,clear);
+   const storage=(e:StorageEvent)=>{if(e.key==='reader.offlineGeneration')clear();};
+   window.addEventListener('storage',storage);
+   const update=()=>{if(document.visibilityState==='visible')void loadSources();};
+   window.addEventListener('focus',update);document.addEventListener('visibilitychange',update);
+   return()=>{read.current?.abort();requestBusy.current=false;window.removeEventListener(PRIVATE_CLEARED_EVENT,clear);window.removeEventListener('storage',storage);window.removeEventListener('focus',update);document.removeEventListener('visibilitychange',update);};
+ },[me?.isAdmin,loadSources,loadMutes]);
+ const refreshBusy=checking!==null||sources.some(s=>s.refresh_busy||s.refreshing);
+ useEffect(()=>{
+   if(!me?.isAdmin||cleared)return;
+   let ticks=0;const timer=setInterval(()=>{if(document.visibilityState==='visible'){setNow(Date.now());if(refreshBusy||++ticks%12===0)void loadSources();}},5000);
+   return()=>clearInterval(timer);
+ },[me?.isAdmin,cleared,refreshBusy,loadSources]);
+ const mutedSource=(id:number)=>mutes.find(m=>m.kind==='source'&&m.value===String(id));
+ const notify=(err:unknown,fallback:string)=>{if(!closed.current)setMessage(err instanceof Error?err.message:fallback);};
+ const toggleMute=async(id:number)=>{
+   try{const m=mutedSource(id);await(m?removeMute(m.id):addMute('source',String(id)));await loadMutes();}
+   catch(e){notify(e,'Could not change muted source.');}
+ };
+ const submit=async(e:React.FormEvent)=>{
+   e.preventDefault();if(!address.trim()||submitting)return;
+   setSubmitting(true);setMessage('');
+   try{const feed=await findFeed(address);const name=title.trim()||feed.title;await addSource(name,feed.feed_url,feed.type);if(closed.current)return;setTitle('');setAddress('');await loadSources();notify(null,`Added ${name}. Its entries arrive after the next check.`);}
+   catch(e){notify(e,'Could not add the source.');}finally{setSubmitting(false);}
+ };
+ const start=async(source:Source)=>{
+   if(refreshBusy||closed.current)return;
+   setChecking(source.id);setMessage('');
+   try{await refreshSource(source.id);if(closed.current)return;pendingCheck.current={id:source.id,title:source.title};setSources(all=>all.map(s=>({...s,refresh_busy:true,refreshing:s.id===source.id})));notify(null,`Checking ${source.title}. New entries are processed on the normal extraction schedule.`);}
+   catch(e){notify(e,'Could not start this feed check.');}
+   finally{setChecking(null);await loadSources(true);}
+ };
+ const visible=sources.filter(s=>sourceMatches(s,filter,query,!!mutedSource(s.id),now||receivedAt));
+ const filters:{key:HealthFilter;label:string;count:number}[]=[
+   {key:'all',label:'All sources',count:sources.length},
+   {key:'attention',label:'Needs attention',count:sources.filter(s=>needsAttention(sourceHealth(s,now))).length},
+   {key:'recent',label:'Recent check',count:sources.filter(s=>sourceHealth(s,now)==='recent').length},
+   {key:'never',label:'Not checked',count:sources.filter(s=>sourceHealth(s,now)==='never').length},
+   {key:'manual',label:'Manual',count:sources.filter(s=>sourceHealth(s,now)==='manual').length},
+   {key:'muted',label:'Muted',count:sources.filter(s=>mutedSource(s.id)).length},
+ ];
+ return <main className={styles.page}>
+   <header className={styles.heading}><div><h1>Sources</h1><p>Manage your subscriptions and see which feeds need attention.</p></div>{me?.isAdmin&&!cleared&&<button type="button" onClick={()=>void loadSources(true)} className={styles.statusButton}>Refresh status</button>}</header>
+   {!me?<p role="status" className={styles.empty}>Checking your signed-in session…</p>:!me.isAdmin||cleared?<p className={styles.empty}>Sign in as the owner to manage sources.</p>:<>
+   <section className={styles.overview} aria-label="Feed health">
+     <div className={styles.overviewHeader}><h2>Feed health</h2><p>{refreshBusy?'A feed check is running.':receivedAt?`Status updated ${ageLabel(new Date(receivedAt).toISOString(),now).toLowerCase()}.`:'Waiting for status.'}</p></div>
+     <div className={styles.filters} role="group" aria-label="Filter sources by health">{filters.map(f=><button key={f.key} type="button" aria-pressed={filter===f.key} onClick={()=>setFilter(f.key)}><span>{f.label}</span><strong>{f.count}</strong></button>)}</div>
+     <p className={styles.explainer}>Recent means successful ingestion within two hours, not a new article. Manual imports aren’t fetched.</p>
+   </section>
+   <div className={styles.tools}>
+     <details className={styles.toolPanel} open={sources.length===0&&!loading&&!error?true:undefined}><summary>Add source or import subscriptions</summary>
+       <form className={styles.form} onSubmit={submit}>
+         <label>Website or feed address<input type="text" inputMode="url" value={address} onChange={e=>setAddress(e.target.value)} required placeholder="stripe.com/blog"/></label>
+         <label>Name (optional)<input type="text" maxLength={200} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Use publisher name"/></label>
+         <button type="submit" className={styles.primary} disabled={submitting}>{submitting?'Finding feed…':'Add source'}</button>
+       </form>
+       <div className={styles.opml}><a href={OPML_EXPORT_URL} download>Export subscriptions (OPML)</a><label>Import OPML…<input type="file" accept=".opml,.xml,text/xml,text/x-opml,application/xml" onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{if(file.size>2_000_000)throw Error('OPML file is too large (maximum 2 MB).');const {added,skipped}=await importOpml(await file.text());await loadSources();notify(null,`Imported ${added} feeds; ${skipped} already followed.`);}catch(err){notify(err,'Could not import the subscriptions.');}}}/></label></div>
+     </details>
+     <details className={styles.toolPanel}><summary>Muted words ({mutes.filter(m=>m.kind==='word').length})</summary>
+       <p className={styles.explainer}>Hide article titles containing these words from your feed. Search still finds them.</p>
+       <form className={styles.wordForm} onSubmit={async e=>{e.preventDefault();if(!word.trim())return;try{await addMute('word',word.trim());setWord('');await loadMutes();}catch(err){notify(err,'Could not mute this word.');}}}><input aria-label="Word to mute" value={word} maxLength={100} placeholder="e.g. crypto" onChange={e=>setWord(e.target.value)}/><button type="submit">Mute</button></form>
+       <ul className={styles.words}>{mutes.filter(m=>m.kind==='word').map(m=><li key={m.id}>{m.value}<button type="button" aria-label={`Unmute ${m.value}`} onClick={async()=>{try{await removeMute(m.id);await loadMutes();}catch(err){notify(err,'Could not unmute this word.');}}}>Remove</button></li>)}</ul>
+     </details>
+   </div>
+   {message&&<p className={styles.message} role="status">{message}</p>}
+   {error&&<p className={styles.error} role="alert">{error} <button type="button" onClick={()=>void loadSources(true)}>Retry status</button></p>}
+   <section className={styles.subscriptions} aria-label="Subscriptions">
+     <div className={styles.listHeading}><div><h2>Subscriptions</h2><p>{visible.length} of {sources.length} sources</p></div><label className={styles.search}><span className={styles.srOnly}>Search sources</span><input type="search" placeholder="Find a publisher or section…" value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
+     <datalist id="section-names">{[...new Set([...SECTIONS,...sources.map(s=>s.section).filter(Boolean)])].map(n=><option key={n} value={n}/>)}</datalist>
+     {loading?<p role="status" className={styles.empty}>Loading your subscriptions…</p>:sources.length===0&&!error?<div className={styles.empty}><h3>No subscriptions yet</h3><p>Add a publisher above to start your feed.</p></div>:visible.length===0&&!error?<div className={styles.empty}><h3>No matching sources</h3><button type="button" onClick={()=>{setFilter('all');setQuery('');}}>Clear filters</button></div>:bySection(visible).map(({name,items})=><section key={name} aria-label={name}><h3 className={styles.sectionTitle}>{name} <span>{items.length}</span></h3>{items.map(source=><SourceRow key={source.id} source={{...source,refreshing:checking===source.id||source.refreshing}} muted={!!mutedSource(source.id)} now={now} receivedAt={receivedAt} busy={refreshBusy}
+      onRefresh={()=>void start(source)} onMute={()=>void toggleMute(source.id)} onDelete={async()=>{if(!confirm('Delete this source and all its articles?'))return;try{await deleteSource(source.id);setSources(all=>all.filter(s=>s.id!==source.id));await loadSources(true);}catch(err){notify(err,'Could not delete this source.');}}}
+      onSection={async section=>{try{await setSourceSection(source.id,section);setSources(all=>all.map(s=>s.id===source.id?{...s,section}:s));await loadSources(true);return true;}catch(err){notify(err,'Could not change this section.');return false;}}}/>)}</section>)}
+   </section>
+   </>}
+ </main>;
 }
