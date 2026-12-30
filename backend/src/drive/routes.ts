@@ -1,3 +1,4 @@
+import { sqliteWrite } from '../lib/sqlite-write.js';
 import type { FastifyInstance } from 'fastify';
 import { createHash, randomBytes } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
@@ -140,7 +141,7 @@ export async function driveRoutes(fastify: FastifyInstance, opts: { db: PrismaCl
           return reply.status(400).send({ error: 'Google did not grant the requested offline file access. Try again.' });
         }
         const refreshToken = storeGrant(r.refresh_token, config.key);
-        await db.driveLogin.upsert({ where: { userEmail: email }, create: { userEmail: email, refreshToken }, update: { refreshToken } });
+        await sqliteWrite(db, tx => tx.driveLogin.upsert({ where: { userEmail: email }, create: { userEmail: email, refreshToken }, update: { refreshToken } }));
         return hand(email, r);
       });
     },

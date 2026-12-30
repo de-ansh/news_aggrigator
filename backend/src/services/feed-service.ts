@@ -1,3 +1,4 @@
+import { sqliteWrite } from '../lib/sqlite-write.js';
 import { maintenance, type MaintenanceQueue } from '../lib/maintenance.js';
 import { createHash } from 'node:crypto';
 import { articleLanguage } from '../articles/language.js';
@@ -260,14 +261,15 @@ export function feedFailure(error: unknown): string {
 async function ingestSource(db: PrismaClient, source:Source, readEntries:typeof feedEntries, now:()=>Date):Promise<{added:number;error?:string}> {
   let added=0;
   const attempt=new Date(Math.max(now().getTime(),(source.lastAttemptAt?.getTime()??0)+1));
-  const claimed=await db.source.updateMany({where:{id:source.id,type:{not:'manual'},lastAttemptAt:source.lastAttemptAt},data:{lastAttemptAt:attempt,lastFetchOutcome:'running',lastFetchFailure:null,lastAddedCount:null}});
+  const claimed=await sqliteWrite(db, tx => tx.source.updateMany({where:{id:source.id,type:{not:'manual'},lastAttemptAt:source.lastAttemptAt},data:{lastAttemptAt:attempt,lastFetchOutcome:'running',lastFetchFailure:null,lastAddedCount:null}}));
   if(!claimed.count)return {added};
   try {
       for (const { guid, title, url, publishedAt, feedHtml = null, ready = false, mediaLinks = [] } of await readEntries(source)) {
         try {
           const own = ready ? clean(feedHtml ?? '', url) : null;
           const feedMediaLinks = encodeMedia(mediaLinks);
-          await db.article.create({
+          const language=own ? articleLanguage(title, own.plainText) : null;
+          await sqliteWrite(db, tx => tx.article.create({
             data: {
               sourceId: source.id,
               guid,
@@ -275,34 +277,35 @@ async function ingestSource(db: PrismaClient, source:Source, readEntries:typeof 
               canonicalUrl: url,
               publishedAt: publishedAt ? new Date(publishedAt) : null,
               status: own ? 'extracted' : 'pending',
-              language: own ? articleLanguage(title, own.plainText) : null,
+              language,
               feedHtml,
               feedMediaLinks,
               ...(own && { content: { create: { ...own, author: null, fromFeed: true } } }),
             },
-          });
+          }));
           added++;
         } catch (err) {
           // Only a duplicate guid is expected; anything else fails this source so it is reported and retried next run.
           if ((err as { code?: string }).code !== 'P2002') throw err;
           // Articles saved before feed copies were kept get one, while the feed still lists them.
-          if (feedHtml) await db.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url, feedHtml: null }, data: { feedHtml } });
+          if (feedHtml) await sqliteWrite(db, tx => tx.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url, feedHtml: null }, data: { feedHtml } }));
           const feedMediaLinks = encodeMedia(mediaLinks);
           if (feedMediaLinks) {
             if(isStackOverflowBlog(source.feedUrl)){
               const existing=await db.article.findFirst({where:{guid,sourceId:source.id,canonicalUrl:url},select:{id:true,feedMediaLinks:true}});
               if(existing){
                 const merged=encodeMedia(mergeStackPodcastMedia(decodeMedia(existing.feedMediaLinks),mediaLinks));
-                if(merged!==existing.feedMediaLinks)await db.article.updateMany({where:{id:existing.id,feedMediaLinks:existing.feedMediaLinks},data:{feedMediaLinks:merged}});
+                if(merged!==existing.feedMediaLinks)await sqliteWrite(db, tx => tx.article.updateMany({where:{id:existing.id,feedMediaLinks:existing.feedMediaLinks},data:{feedMediaLinks:merged}}));
               }
-            }else await db.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url }, data: { feedMediaLinks } });
+            }else await sqliteWrite(db, tx => tx.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url }, data: { feedMediaLinks } }));
             // Revive previously failed podcast-only items using only their stored feed metadata.
             const old = await db.article.findFirst({ where: { guid, sourceId: source.id, canonicalUrl: url, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] } }, include: { content: true } });
             if (old && !old.content) {
               const fromFeed = clean(old.feedHtml ?? feedHtml ?? '', url);
+              const language=articleLanguage(old.title, fromFeed.plainText);
               await db.$transaction(async tx => {
                 // Recheck state: do not race with a user's text import or overwrite existing content.
-                const revived = await tx.article.updateMany({ where: { id: old.id, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] }, content: { is: null } }, data: { status: 'extracted', nextTryAt: null, language: articleLanguage(old.title, fromFeed.plainText) } });
+                const revived = await tx.article.updateMany({ where: { id: old.id, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] }, content: { is: null } }, data: { status: 'extracted', nextTryAt: null, language } });
                 if (revived.count) await tx.articleContent.create({ data: { articleId: old.id, ...fromFeed, author: null, fromFeed: true } });
               });
             }
@@ -310,11 +313,11 @@ async function ingestSource(db: PrismaClient, source:Source, readEntries:typeof 
         }
       }
 
-    await db.source.updateMany({where:{id:source.id,lastAttemptAt:attempt},data:{lastFetchedAt:now(),lastFetchOutcome:'success',lastFetchFailure:null,lastAddedCount:added}});
+    await sqliteWrite(db, tx => tx.source.updateMany({where:{id:source.id,lastAttemptAt:attempt},data:{lastFetchedAt:now(),lastFetchOutcome:'success',lastFetchFailure:null,lastAddedCount:added}}));
     return {added};
   }catch(error){
     const failure=feedFailure(error);
-    await db.source.updateMany({where:{id:source.id,lastAttemptAt:attempt},data:{lastFetchOutcome:'failure',lastFetchFailure:failure,lastAddedCount:added}});
+    await sqliteWrite(db, tx => tx.source.updateMany({where:{id:source.id,lastAttemptAt:attempt},data:{lastFetchOutcome:'failure',lastFetchFailure:failure,lastAddedCount:added}}));
     return {added,error:failure};
   }
 }
@@ -482,8 +485,11 @@ export async function extractPendingArticles(limit = 20, delayMs = 300, logError
 
   const save = async (id: number, title: string, c: Extracted, fromFeed: boolean) => {
     const data = { cleanHtml: c.cleanHtml, plainText: c.plainText, leadImage: c.leadImage, author: c.author, wordCount: c.wordCount, mediaLinks: c.mediaLinks ?? null, fromFeed };
-    await prisma.articleContent.upsert({ where: { articleId: id }, update: data, create: { articleId: id, ...data } });
-    await prisma.article.update({ where: { id }, data: { status: 'extracted', nextTryAt: null, language: articleLanguage(title,c.plainText) } });
+    const language=articleLanguage(title,c.plainText);
+    await sqliteWrite(prisma, async tx => {
+      await tx.articleContent.upsert({ where: { articleId: id }, update: data, create: { articleId: id, ...data } });
+      await tx.article.update({ where: { id }, data: { status: 'extracted', nextTryAt: null, language } });
+    });
   };
 
   for (const article of articles) {
@@ -495,6 +501,10 @@ export async function extractPendingArticles(limit = 20, delayMs = 300, logError
       } else await save(article.id, article.title, await read(article.canonicalUrl), false);
       success++;
     } catch (err) {
+      // A database write failure is not a failed publisher fetch. Leave the
+      // pending article eligible for the next extraction instead of mutating
+      // status/attempts to a permanent page failure after a busy COMMIT.
+      if (/^P[0-9]{4}$/.test(String((err as {code?:unknown}|null)?.code??''))) throw err;
       const problem = err instanceof PageProblem ? err : new PageProblem(err instanceof Error ? err.message : 'Unknown error', false);
       const attempts = article.attempts + 1;
       if (problem.retry && attempts < MAX_TRIES) {
@@ -614,6 +624,6 @@ export async function retryMediumArticles(db: PrismaClient = prisma) {
     try { mediumUrl(r.canonicalUrl); ids.push(r.id); } catch { /* not a supported Medium story */ }
     if (ids.length >= 100) break;
   }
-  const result = await db.article.updateMany({ where: { id: { in: ids }, status: { in: ['fetch_failed', 'extract_failed'] } }, data: { status: 'pending', attempts: 0, nextTryAt: null } });
+  const result = await sqliteWrite(db, tx => tx.article.updateMany({ where: { id: { in: ids }, status: { in: ['fetch_failed', 'extract_failed'] } }, data: { status: 'pending', attempts: 0, nextTryAt: null } }));
   return { queued: result.count };
 }
