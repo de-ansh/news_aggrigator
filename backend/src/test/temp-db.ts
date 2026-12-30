@@ -19,7 +19,7 @@ export function createTempDb(): { db: PrismaClient; url: string; cleanup: () => 
   );
   execFileSync(prismaBin, ['db', 'execute', '--url', url, '--stdin'], { cwd: backendDir, input: sql, stdio: ['pipe', 'ignore', 'inherit'] });
 
-  const db = new PrismaClient({ datasourceUrl: url });
+  const db = new PrismaClient({ datasourceUrl: url + "?connection_limit=1" });
   return {
     db,
     url,

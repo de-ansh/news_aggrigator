@@ -1,3 +1,4 @@
+import { maintenance, type MaintenanceQueue } from '../lib/maintenance.js';
 import { createHash } from 'node:crypto';
 import { articleLanguage } from '../articles/language.js';
 import Parser from 'rss-parser';
@@ -325,7 +326,7 @@ export type RefreshAdmission={kind:'accepted'}|{kind:'busy'}|{kind:'missing'}|{k
 export class FeedRefreshCoordinator {
   private busy=false;
   private activeId:number|null=null;
-  constructor(private readonly db:PrismaClient,private readonly readEntries=feedEntries,private readonly now=()=>new Date()){}
+  constructor(private readonly db:PrismaClient,private readonly readEntries=feedEntries,private readonly now=()=>new Date(),private readonly queue?:MaintenanceQueue){}
   status(){return {busy:this.busy,activeId:this.activeId};}
   private release(){this.activeId=null;this.busy=false;}
   async all(logErrors=false,readEntries=this.readEntries):Promise<FetchResult>{
@@ -347,6 +348,8 @@ export class FeedRefreshCoordinator {
   }
   async enqueue(id:number):Promise<RefreshAdmission>{
     if(this.busy)return {kind:'busy'};
+    const unlock=this.queue?.tryAcquire();
+    if(this.queue && !unlock)return {kind:'busy'};
     this.busy=true;
     let launched=false;
     try{
@@ -357,12 +360,12 @@ export class FeedRefreshCoordinator {
       if(elapsed<SOURCE_RETRY_MS)return {kind:'cooldown',retryAfterMs:SOURCE_RETRY_MS-Math.max(0,elapsed)};
       this.activeId=id;launched=true;
       void ingestSource(this.db,source,this.readEntries,this.now)
-        .catch(()=>{console.warn('[Feeds] Could not record manual feed check.');}).finally(()=>this.release());
+        .catch(()=>{console.warn('[Feeds] Could not record manual feed check.');}).finally(()=>{this.release();unlock?.();});
       return {kind:'accepted'};
-    }finally{if(!launched)this.release();}
+    }finally{if(!launched){this.release();unlock?.();}}
   }
 }
-export const feedRefresh=new FeedRefreshCoordinator(prisma);
+export const feedRefresh=new FeedRefreshCoordinator(prisma,feedEntries,()=>new Date(),maintenance);
 export const fetchAllFeeds=(logErrors=false,readEntries=feedEntries)=>feedRefresh.all(logErrors,readEntries);
 
 // Page fetches that may work later are retried this many times in all, waiting 30 min, 2 h, then 8 h.
