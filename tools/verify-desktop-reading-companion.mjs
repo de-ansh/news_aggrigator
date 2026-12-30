@@ -6,7 +6,7 @@ const origin=process.env.READER_DESKTOP_ORIGIN||'http://127.0.0.1:43258';
 assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
 const browser=await chromium.launch({headless:true,executablePath:process.env.READER_DESKTOP_CHROMIUM||undefined,args:['--disable-background-networking']});
 const shots=process.env.READER_DESKTOP_SCREENSHOTS;if(shots)await mkdir(shots,{recursive:true});
-const title='How resilient engineering systems preserve work under changing conditions and recover from interruptions';
+const title='How resilient engineering systems preserve work under changing conditions and recover from interruptions when a routine maintenance task triggers a surprising chain of failures';
 const prose='This synthetic example illustrates durable work, well-defined boundaries and a straightforward recovery path. A reader should be able to follow the argument without unnecessary distractions.';
 const headings=['Make the boundary explicit','Choose a stable checkpoint','Test the recovery path','Review the tradeoffs'];
 const paragraph='<p>'+prose+'</p>';
@@ -31,7 +31,10 @@ try{
     const main=page.locator('main'),canvas=page.locator('article');
     const initial=await main.boundingBox(),side=await rail.boundingBox(),measure=await canvas.boundingBox();
     assert.ok(side.x>=initial.x+initial.width&&side.x+side.width<=width+1,'companion overlaps text or clips');
-    assert.ok(measure.width<720&&measure.width>500,'reading measure changed');
+    assert.ok(measure.width>770&&measure.width<(width>=1600?880:840),'desktop default should use more width');
+    const header=await page.getByRole('heading',{name:title,exact:true}).boundingBox();
+    assert.ok(header.height<200,'long article title occupies too much space');
+    assert.ok(measure.y<440,'article content should begin in the upper part of the viewport');
     assert.ok(initial.x>0);
     await rail.getByText('Reading progress',{exact:true}).waitFor();
     if(shots)await page.screenshot({path:shots+`/desktop-${width}-${hasOutline?'outline':'plain'}-${theme}.png`});
@@ -51,8 +54,10 @@ try{
     const settings=page.getByRole('button',{name:'Reading settings'});await settings.click();
     const panel=page.getByRole('dialog',{name:'Reading settings'});await panel.waitFor();
     await panel.getByRole('group',{name:'Width'}).getByRole('button',{name:'Wide'}).click();
-    const wide=await canvas.boundingBox();assert.ok(wide.width>measure.width+100,'width setting ignored');
+    const wide=await canvas.boundingBox();assert.ok(wide.width>measure.width+65,'width setting ignored');
     assert.ok((await rail.boundingBox()).x>=wide.x+wide.width,'wide setting overlaps companion');
+    await panel.getByRole('group',{name:'Width'}).getByRole('button',{name:'Narrow'}).click();
+    assert.ok((await canvas.boundingBox()).width<measure.width-200,'narrow width should stay compact');
     await panel.getByRole('group',{name:'Width'}).getByRole('button',{name:'Normal'}).click();await page.keyboard.press('Escape');
     const textMeasure=await canvas.boundingBox();assert.ok(Math.abs(textMeasure.width-measure.width)<2);
     // Enter focus from the existing toolbar; article width and reading measure stay stable.
