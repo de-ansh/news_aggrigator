@@ -905,3 +905,9 @@
 
 .inlineAudio .backgroundAudioProgress span{flex:none;}
 .sectionProgressLabel{font-size:.7rem;line-height:1.3;color:var(--text-muted);margin:.1rem .15rem 0;}
+
+.narrationControls {display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;}
+.narrationControls button {min-height:44px;padding:.35rem .7rem;border:1px solid var(--border);border-radius:.55rem;background:var(--bg);color:var(--text);font:inherit;cursor:pointer;}
+.narrationControls button[aria-pressed="true"] {border-color:var(--accent);color:var(--accent);font-weight:600;}
+.narrationControls button:disabled {opacity:.5;cursor:default;}
+.narrationControls button:focus-visible {outline:2px solid var(--accent);outline-offset:2px;}
