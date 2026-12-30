@@ -24,7 +24,7 @@ const profile=async(width,theme)=>{
  });
  return {ctx,page};
 };
-const savedButton=p=>p.getByRole('group',{name:'Article filter'}).getByRole('button',{name:'Saved',exact:true});
+const savedButton=p=>p.getByRole('button',{name:'Saved',exact:true});
 const articles=p=>p.locator('main ul').filter({has:p.getByRole('heading',{name:/Fixture saved article/})}).locator('li');
 try{
  for(const [width,theme] of [[320,'light'],[390,'dark'],[768,'light'],[1440,'light']]){
