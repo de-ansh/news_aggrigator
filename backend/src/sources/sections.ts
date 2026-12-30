@@ -1,3 +1,4 @@
+import { sqliteWrite } from '../lib/sqlite-write.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 
@@ -20,7 +21,7 @@ export const sectionRoutes: FastifyPluginAsync<{ db: PrismaClient }> = async (ap
     },
     async (request, reply) => {
       if (!request.isAdmin) return reply.code(403).send({ error: 'Owner only' });
-      const { count } = await db.source.updateMany({ where: { id: request.params.id }, data: { section: request.body.section.trim() } });
+      const { count } = await sqliteWrite(db, tx => tx.source.updateMany({ where: { id: request.params.id }, data: { section: request.body.section.trim() } }));
       if (!count) return reply.code(404).send({ error: 'No such source.' });
       return { section: request.body.section.trim() };
     },

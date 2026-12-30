@@ -1,3 +1,4 @@
+import { sqliteWrite } from '../lib/sqlite-write.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { feedWhere } from './feed-filter.js';
@@ -33,7 +34,7 @@ export const muteRoutes: FastifyPluginAsync<{ db: PrismaClient }> = async (app, 
       if (kind === 'source' && !(/^\d+$/.test(value) && (await db.source.findUnique({ where: { id: Number(value) }, select: { id: true } }))))
         return reply.code(422).send({ error: 'No such source.' });
       const userEmail = request.userEmail;
-      return db.mute.upsert({ where: { userEmail_kind_value: { userEmail, kind, value } }, update: {}, create: { userEmail, kind, value }, select: { id: true, kind: true, value: true } });
+      return sqliteWrite(db, tx => tx.mute.upsert({ where: { userEmail_kind_value: { userEmail, kind, value } }, update: {}, create: { userEmail, kind, value }, select: { id: true, kind: true, value: true } }));
     },
   );
 
@@ -57,11 +58,26 @@ export const muteRoutes: FastifyPluginAsync<{ db: PrismaClient }> = async (app, 
       ).map((a) => a.id);
       if (!ids.length) return { marked: 0 };
       const readAt = new Date();
-      const existing = new Set((await db.userArticleState.findMany({ where: { userEmail, articleId: { in: ids } }, select: { articleId: true } })).map((s) => s.articleId));
-      await db.$transaction([
-        db.userArticleState.updateMany({ where: { userEmail, articleId: { in: [...existing] } }, data: { isRead: true, readAt } }),
-        db.userArticleState.createMany({ data: ids.filter((id) => !existing.has(id)).map((articleId) => ({ articleId, userEmail, isRead: true, readAt })) }),
-      ]);
+      // Keep the bulk action atomic, but use Prisma's interactive transaction,
+      // which rolls back on a blocked SQLite COMMIT. Its array transaction can
+      // leave the connection holding a pending write lock after P1008.
+      // Read existing owner state inside the same transaction: another edit
+      // cannot race the existence check. Bound each statement's parameter count.
+      await db.$transaction(async tx => {
+        for (let offset=0; offset<ids.length; offset+=200) {
+          const batch=ids.slice(offset,offset+200);
+          const existing=new Set((await tx.userArticleState.findMany({
+            where:{userEmail,articleId:{in:batch}},select:{articleId:true},
+          })).map(state=>state.articleId));
+          if (existing.size) await tx.userArticleState.updateMany({
+            where:{userEmail,articleId:{in:[...existing]}},data:{isRead:true,readAt},
+          });
+          const missing=batch.filter(id=>!existing.has(id));
+          if (missing.length) await tx.userArticleState.createMany({
+            data:missing.map(articleId=>({articleId,userEmail,isRead:true,readAt})),
+          });
+        }
+      },{timeout:15_000});
       return { marked: ids.length };
     },
   );
