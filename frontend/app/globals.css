@@ -104,3 +104,7 @@ input {
   background-color: rgba(225, 171, 52, 0.36);
   text-decoration: underline;
 }
+
+/* Find-in-article highlights are temporary and independent of saved marks and source evidence. */
+::highlight(reader-find-all) { background-color: #f5df88; color: #241a00; }
+::highlight(reader-find-current) { background-color: #f4b64e; color: #241a00; text-decoration:underline; }
