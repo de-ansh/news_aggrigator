@@ -316,3 +316,78 @@
  .back,.resume{display:inline-flex;align-items:center;}
  .more{min-width:44px;}
 }
+
+/* Reading room: search leads, status is a first-class filter, display is a local preference. */
+.headerContent{align-items:center;gap:1rem;flex-wrap:wrap}
+.heading{flex:1;min-width:10rem}
+.heading h1{font-size:clamp(1.7rem,3vw,2.3rem);line-height:1.15;letter-spacing:-.025em;font-weight:700;margin:0}
+.heading p{font-size:.85rem;color:var(--text-muted);margin:.35rem 0 0}
+.vaultLink{color:var(--text);text-decoration:none;font-size:.85rem;font-weight:600;padding:.5rem .7rem;min-height:44px;display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:8px}
+.vaultLink:hover{color:var(--accent)}
+.add{min-height:44px;border-radius:8px;font-weight:650}
+.toolbar{display:grid;gap:.85rem;margin-bottom:1.75rem}
+.searchRow{display:flex;align-items:center;gap:.6rem;min-width:0}
+.searchRow .search{flex:1 1 auto;min-width:0;min-height:46px;background:var(--bg)}
+.layoutSwitch{display:flex;gap:.15rem;border:1px solid var(--border);border-radius:8px;padding:.18rem;flex:none;background:var(--bg-alt)}
+.layoutSwitch button{display:flex;align-items:center;justify-content:center;gap:.35rem;border:0;background:none;color:var(--text-muted);border-radius:6px;min-height:40px;padding:.35rem .55rem;font:inherit;font-size:.8rem;cursor:pointer}
+.layoutSwitch button[aria-pressed=true]{background:var(--bg);color:var(--text);font-weight:650;box-shadow:0 1px 3px #0001}
+.layoutSwitch svg{width:18px;height:18px}
+.statusTabs{display:flex;gap:.3rem .5rem;flex-wrap:wrap;border-bottom:1px solid var(--border);padding-bottom:.35rem}
+.statusTabs button{background:none;color:var(--text-muted);border:1px solid transparent;font:inherit;font-size:.85rem;font-weight:550;padding:.4rem .65rem;cursor:pointer;border-radius:6px;min-height:40px;white-space:nowrap}
+.statusTabs button[aria-pressed=true]{color:var(--accent);background:var(--bg-alt);border-color:var(--border);font-weight:650}
+.statusTabs span{margin-left:.2rem;font-size:.74rem;font-variant-numeric:tabular-nums;color:var(--text-muted)}
+.filterRow{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem;min-width:0}
+.filterRow .sort{max-width:100%;min-height:44px;font-size:.85rem;background:var(--bg)}
+.filterRow .segmented button{min-height:42px}
+.clearFilters,.retry,.emptyState button{border:1px solid var(--border);background:var(--bg);color:var(--accent);border-radius:7px;padding:.55rem .7rem;font:inherit;font-size:.84rem;min-height:40px;cursor:pointer}
+.emptyState{padding:2.5rem 1rem;text-align:center;border-block:1px solid var(--border);color:var(--text-muted)}
+.emptyState h2{font-size:1.1rem;color:var(--text);margin:0 0 .4rem}
+.emptyState p{margin:0 0 1rem}.retry{margin-left:.7rem}
+.cardInfo{min-width:0;display:flex;flex-direction:column;gap:.3rem}
+.card .cover{box-shadow:none}
+.card .cardTitle{font-weight:600}
+.shelf h2{font-size:1.12rem;color:var(--text);font-weight:650}
+.shelf .count{color:var(--text-muted)}
+.listGrid{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+.listCard{display:flex;flex-direction:row;align-items:center;gap:.9rem;padding:.75rem 0;border-bottom:1px solid var(--border);min-width:0}
+.listCard .cover{width:58px;flex:0 0 58px;padding:.32rem}
+.listCard .coverTitle{display:none}.listCard .badge{font-size:.65rem}
+.listCard .cardInfo{flex:1;min-width:0}
+.listCard .cardTitle{font-size:1rem;min-height:0;line-height:1.3}
+.listCard .meta{flex-wrap:nowrap;gap:.55rem;align-items:center}
+.listCard .meta .bar{flex:0 1 95px;min-width:15px}
+.listCard .meta>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.listCard .offline{display:none} .more{min-width:44px;min-height:44px}
+.menu button{min-height:44px;overflow-wrap:anywhere}
+.menu{max-width:calc(100vw - 2rem)}
+.filterRow button:focus-visible,.statusTabs button:focus-visible,.layoutSwitch button:focus-visible,.vaultLink:focus-visible,.more:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(min-width:1100px){.listGrid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:1.5rem}}
+@media(max-width:600px){
+ .heading h1{font-size:1.65rem}.heading p{font-size:.78rem}
+ .headerContent{gap:.55rem}.heading{flex:1 1 100%;min-width:0}.vaultLink{font-size:.82rem}.add{margin-left:auto}
+ .layoutSwitch button span{display:none}.layoutSwitch button{min-width:40px}
+ .statusTabs{gap:.15rem .2rem}.statusTabs button{padding:.4rem .45rem;font-size:.81rem;min-height:44px}
+ .filterRow{gap:.45rem}.filterRow .sort{flex:1 1 125px}.segmented{max-width:100%}.segmented button{padding:.45rem .55rem}
+ .continueGrid{grid-template-columns:minmax(0,1fr)}.continueCard{min-width:0;gap:.65rem;padding:.7rem}.continueCard .cover{width:75px}
+ .menu{position:fixed;right:.75rem;bottom:1rem;max-height:calc(100dvh - 2rem);overflow:auto;width:min(260px,calc(100vw - 1.5rem));z-index:80}
+ .listCard .meta .bar{flex:0 1 65px}.listCard .meta{gap:.35rem}
+}
+@media(prefers-reduced-motion:reduce){.cover{transition:none}}
+
+/* A measured viewport popover stays on-screen for the first/last book of any shelf. */
+.menu{position:fixed;right:auto;bottom:auto;width:min(235px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain;z-index:80}
+
+.driveConnect{margin:0 0 .65rem}
+.error{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:0 0 1rem}
+.dismiss{color:var(--text-muted);font:inherit;font-size:.82rem;border:1px solid var(--border);background:var(--bg);padding:.35rem .6rem;border-radius:6px;min-height:40px;cursor:pointer}
+.statusTabs .clearFilters{margin-left:auto;color:var(--accent);font-weight:600}
+.filterToggle{display:none}
+@media(min-width:768px){.headerContent{padding-inline:clamp(1.25rem,3vw,2.5rem)}}
+@media(max-width:600px){
+ .filterToggle{display:flex;align-items:center;justify-content:flex-start;gap:.5rem;min-height:44px;width:100%;border:1px solid var(--border);border-radius:7px;background:var(--bg);padding:.45rem .65rem;color:var(--text);font:inherit;font-size:.84rem;font-weight:550;text-align:left;cursor:pointer}
+ .filterToggle svg{width:18px;height:18px;flex:none}
+ .filterCount{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--accent)}
+ .filterRow[data-open=false]{display:none}
+ .statusTabs .clearFilters{margin-left:0}
+ .filterToggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+}
