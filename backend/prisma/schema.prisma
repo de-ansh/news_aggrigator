@@ -13,7 +13,11 @@ model Source {
   feedUrl       String    @unique @map("feed_url")
   title         String
   section       String    @default("") // a heading the reader groups sources under; '' = none
-  lastFetchedAt DateTime? @map("last_fetched_at")
+  lastFetchedAt DateTime? @map("last_fetched_at") // last successful ingestion, even if no new entries
+  lastAttemptAt DateTime? @map("last_attempt_at")
+  lastFetchOutcome String? @map("last_fetch_outcome") // running, success or failure
+  lastFetchFailure String? @map("last_fetch_failure") // fixed safe diagnostic, never provider error payload
+  lastAddedCount Int? @map("last_added_count")
   createdAt     DateTime  @default(now()) @map("created_at")
   articles      Article[]
 
