@@ -93,7 +93,7 @@ export function Explain({ articleId, passage, initialMode = 'simpler', writerAva
               <section className={styles.explainTakeaway}>
                 <h3>Quick takeaway</h3>
                 {sections.takeaway && <p className={styles.explainPlain}>{sections.takeaway}</p>}
-                <p className={styles.lookUpMuted}>{sections.fromSource ? 'An exact excerpt from the article.' : 'Private model explanation. Verify important facts in the article.'}</p>
+                <p className={styles.lookUpMuted}>{sections.fromSource || articleResult.sourceStructured ? 'Source-led explanation using exact article wording.' : 'Private model explanation. Verify important facts in the article.'}</p>
                 {!articleResult.plain && writerAvailable && <button className={styles.explainRetry} onClick={() => setRetry(n => n + 1)}>Try the detailed explanation again</button>}
               </section>
               {sections.deepDive && (

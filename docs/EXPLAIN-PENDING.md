@@ -4,4 +4,4 @@ The reader's proxy limits a request to about 30 seconds, while private inference
 
 Job identity includes the authenticated owner, article ID and the exact versioned source fingerprint for article explanations. Passage jobs use the owner, article ID, requested mode and canonical passage from the stored source; Simplify and Explain further never share a job with different inputs. The server does not publish a late result for a changed article or write it over the newer source's cache. Outstanding jobs and uncollected results are bounded, background failures are handled, and HTTP responses are not cached by browsers or intermediaries.
 
-The richer evidence and numerical checks, pinned local model digest, owner-only routes, exact evidence jumps and source-bound passage controls are unchanged. No production configuration or credentials are changed by this reconciliation.
+The article-level explanation uses validated sentence IDs and exact source wording; passage numerical checks, pinned local model digest, owner-only routes, exact evidence jumps and source-bound passage controls remain. No production configuration or credentials are changed by this reconciliation.

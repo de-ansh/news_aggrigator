@@ -405,7 +405,7 @@ export async function lookUp(text: string): Promise<LookUpResult> {
 }
 
 export type ExplainStatus = { enabled: boolean; simpler: boolean };
-export type Explanation = { mainPoint: string[]; keyTerms: string[]; plain: string | null; evidence?: string[] };
+export type Explanation = { mainPoint: string[]; keyTerms: string[]; plain: string | null; evidence?: string[]; sourceStructured?: boolean };
 
 async function explainCall<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, { ...init, cache: 'no-store', headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
