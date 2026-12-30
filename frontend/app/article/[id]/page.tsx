@@ -594,6 +594,7 @@ export default function ArticlePage() {
                 <button className={styles.navigateAction} type="button" onClick={()=>{closeMore();setShowNavigation(true);}}>Navigate workspace <span aria-hidden="true">→</span></button><p className={styles.menuLabel}>Reading tools</p>
                 {Boolean(article.word_count)&&!episodeOnly&&<button type="button" onClick={()=>{closeMore();setReaderFocus(true);}}>Focus mode</button>}
                 <button type="button" onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)}>{article.is_starred?'Remove from saved':'Save for later'}</button>
+                {Boolean(article.is_starred)&&<button type="button" onClick={()=>router.push('/reading/saved')}>Saved articles &amp; collections</button>}
                 <button type="button" onClick={()=>{closeMore();setShowMarks({editId:null});}}>Notes{marks.length?` (${marks.length})`:''}</button>
                 {outline.length>=2&&<button type="button" onClick={()=>{closeMore();setShowOutline(true);}}>Contents ({outline.length})</button>}
                 {article.canonical_url&&<a href={article.canonical_url} target="_blank" rel="noopener noreferrer" onClick={closeMore}>Open original →</a>}

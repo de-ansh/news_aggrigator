@@ -18,6 +18,7 @@ export async function collectionRoutes(fastify: FastifyInstance, opts: { db: Pri
   const taken = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
   fastify.addHook('onRequest', async (request, reply) => {
+    reply.header('Cache-Control','no-store');
     if (!request.userEmail) return reply.status(401).send({ error: 'Not signed in' });
   });
 
@@ -59,7 +60,7 @@ export async function collectionRoutes(fastify: FastifyInstance, opts: { db: Pri
   fastify.delete<{ Params: { id: number } }>('/api/collections/:id', { schema: { params: idParams } }, async (request, reply) => {
     const c = await own(request.params.id, request.userEmail);
     if (!c) return reply.status(404).send({ error: 'Collection not found' });
-    await db.collection.delete({ where: { id: c.id } }); // its books stay on the shelf
+    await db.collection.delete({ where: { id: c.id } }); // memberships only; books and saved articles remain
     return { success: true };
   });
 

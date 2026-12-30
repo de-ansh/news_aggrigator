@@ -23,6 +23,7 @@ import { inboxRoutes } from './articles/inbox.js';
 import { editionRoutes } from './articles/edition.js';
 import { lookUpRoutes } from './lookup.js';
 import { collectionRoutes } from './books/collections.js';
+import { savedArticleRoutes } from './articles/saved-collections.js';
 import { driveRoutes, googleOAuth } from './drive/routes.js';
 import { parseKey } from './drive/crypto.js';
 import { getStats, feedRefresh } from './services/feed-service.js';
@@ -68,6 +69,7 @@ await fastify.register(inboxRoutes, { db: prisma });
 await fastify.register(editionRoutes, { db: prisma });
 await fastify.register(lookUpRoutes, {});
 await fastify.register(collectionRoutes, { db: prisma });
+await fastify.register(savedArticleRoutes, { db: prisma });
 await fastify.register(vaultRoutes, { db: prisma });
 
 // Google Drive logins kept on the server (optional): only when all four settings are present, otherwise the browser

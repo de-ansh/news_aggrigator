@@ -42,7 +42,7 @@ export default function ReadingPage(){
       <div className={styles.readingGrid}><div className={styles.readingColumn}>
       <section className={styles.section}><div className={styles.sectionHeading}><h2>Continue reading</h2><Link href="/reading/history">Reading history</Link></div>
         {ongoing.length?ongoing.map(row):<p className={styles.empty}>Start a book or article and it will appear here.</p>}</section>
-      <section className={styles.section}><div className={styles.sectionHeading}><h2>Saved articles</h2><Link href="/">Article feed</Link></div>
+      <section className={styles.section}><div className={styles.sectionHeading}><h2>Saved articles</h2><Link href="/reading/saved">All saved &amp; collections</Link></div>
         {saved.length?saved.slice(0,12).map(a=><div className={styles.row} key={a.id}><span className={styles.kind}>ARTICLE</span><div className={styles.rowInfo}>
           <Link href={`/article/${a.id}`}>{a.title}</Link><p className={styles.meta}>{a.source_title}{a.word_count?` · ${Math.ceil(a.word_count/230)} min`:''}</p>
         </div><QueueButton item={{id:a.id,title:a.title,source:a.source_title}}/></div>):<p className={styles.empty}>Save articles from your feed to return to later.</p>}</section>

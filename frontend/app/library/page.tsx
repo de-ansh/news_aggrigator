@@ -290,7 +290,7 @@ export default function LibraryPage() {
     }
   };
   const removeCollection = async () => {
-    if (!chosen || !confirm(`Delete the collection "${chosen.name}"? Its books stay in your library.`)) return;
+    if (!chosen || !confirm(`Delete the collection "${chosen.name}"? Its books and saved articles stay in your reading library.`)) return;
     try{await deleteCollection(chosen.id);}catch{setError('Could not delete the collection.');return;}
     setCollections((cs) => cs.filter((c) => c.id !== chosen.id));
     changeView({ collection: null });
