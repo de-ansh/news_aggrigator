@@ -220,13 +220,15 @@ model CollectionArticle {
   @@map("collection_articles")
 }
 
-// What a reader has muted: a word (hides articles whose title contains it) or a source (by id).
+// Owner-controlled non-destructive automatic feed mutes: title phrase, source ID or section.
 model Mute {
   id        Int      @id @default(autoincrement())
   userEmail String   @map("user_email")
-  kind      String // 'word' | 'source'
-  value     String // the word, lower-cased; or the source id
+  kind      String // 'word' | 'source' | 'section'
+  value     String // lowercase title phrase, source ID or exact section
   createdAt DateTime @default(now()) @map("created_at")
+  paused    Boolean  @default(false)
+  expiresAt DateTime? @map("expires_at")
 
   @@unique([userEmail, kind, value])
   @@map("mutes")

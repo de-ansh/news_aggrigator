@@ -161,6 +161,7 @@ export default function Home(){
             <Link href="/grouped" className={styles.sourceLink}>By source <span aria-hidden="true">→</span></Link>
           </div>
           <div className={styles.options}>
+            {me?.isAdmin&&filter!=='starred'&&!query.trim()&&<Link href="/sources#mute-filters" className={styles.sourceLink}>Mute filters</Link>}
             {sections.length>0&&<label className={styles.sectionControl}><span>Section</span><select aria-label="Filter by section" value={section} onChange={e=>changeSection(e.target.value)}><option value="">Everything</option>{sections.map(name=><option key={name} value={name}>{name}</option>)}</select></label>}
             <div className={styles.layoutSwitch} role="group" aria-label="Article layout">
               <button type="button" aria-pressed={layout==='list'} onClick={()=>changeLayout('list')} title="Compact article list"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" strokeLinecap="round"/></svg>List</button>

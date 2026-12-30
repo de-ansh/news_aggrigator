@@ -1,26 +1,29 @@
 'use client';
 
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Source,fetchSources,addSource,deleteSource,findFeed,importOpml,OPML_EXPORT_URL,fetchMutes,addMute,removeMute,setSourceSection,refreshSource,type Mute} from '@/lib/api';
+import {Source,fetchSources,addSource,deleteSource,findFeed,importOpml,OPML_EXPORT_URL,fetchMutes,addMute,updateMute,setSourceSection,refreshSource,type Mute,type MuteDuration} from '@/lib/api';
 import {SECTIONS,bySection} from '@/lib/sections';
 import {sourceHealth,sourceMatches,sourceAddress,ageLabel,retrySeconds,needsAttention,HEALTH_LABEL,type HealthFilter} from '@/lib/source-health';
 import {PRIVATE_CLEARED_EVENT} from '@/lib/reader-audio-focus';
 import {useMe} from '@/lib/useMe';
+import MuteRules from '@/components/MuteRules';
+import {MUTE_DURATIONS,muteStatus} from '@/lib/mute-rules';
 import styles from './page.module.css';
 
 function Stamp({value,now}:{value?:string|null;now:number}){
  return value&&Number.isFinite(Date.parse(value))?<time dateTime={value} title={new Date(value).toLocaleString()}>{ageLabel(value,now)}</time>:<span>Never</span>;
 }
 
-function SourceRow({source,muted,now,receivedAt,busy,onRefresh,onMute,onDelete,onSection}:{source:Source;muted:boolean;now:number;receivedAt:number;busy:boolean;onRefresh:()=>void;onMute:()=>void;onDelete:()=>void;onSection:(s:string)=>Promise<boolean>}){
+function SourceRow({source,muted,topicMuted,now,receivedAt,busy,onRefresh,onMute,onDelete,onSection}:{source:Source;muted:boolean;topicMuted:boolean;now:number;receivedAt:number;busy:boolean;onRefresh:()=>void;onMute:(duration:MuteDuration)=>void;onDelete:()=>void;onSection:(s:string)=>Promise<boolean>}){
  const health=sourceHealth(source,now),seconds=retrySeconds(source,now-receivedAt);
  const [section,setSection]=useState(source.section),[saving,setSaving]=useState(false);
+ const [duration,setDuration]=useState<MuteDuration>('forever');
  useEffect(()=>{setSection(source.section);},[source.section]);
  return <article className={styles.sourceRow} aria-label={source.title}>
    <div className={styles.sourceIdentity}>
      <h3>{source.title}</h3>
      {health!=='manual'&&<p className={styles.address}>{sourceAddress(source.feed_url)}{source.type==='scale-engineer'?' · Index cached up to 6h':''}</p>}
-     <div className={styles.stateLine}><span className={styles.health} data-health={health}><span aria-hidden="true"/>{HEALTH_LABEL[health]}</span>{muted&&<span className={styles.muted}>Muted</span>}</div>
+     <div className={styles.stateLine}><span className={styles.health} data-health={health}><span aria-hidden="true"/>{HEALTH_LABEL[health]}</span>{muted?<span className={styles.muted}>Muted</span>:topicMuted&&<span className={styles.muted}>Muted by topic</span>}</div>
      {health==='failed'&&<p className={styles.diagnostic}>{source.last_fetch_failure||'Could not read or save this feed.'}</p>}
      {health==='interrupted'&&<p className={styles.diagnostic}>The previous check did not finish. Retry when the reader is idle.</p>}
      {health==='stale'&&<p className={styles.diagnostic}>No successful check in the last 2 hours.</p>}
@@ -41,7 +44,8 @@ function SourceRow({source,muted,now,receivedAt,busy,onRefresh,onMute,onDelete,o
          <form onSubmit={async e=>{e.preventDefault();setSaving(true);try{await onSection(section.trim());}finally{setSaving(false);}}}>
            <label htmlFor={`section-${source.id}`}>Section</label><div><input id={`section-${source.id}`} list="section-names" value={section} maxLength={100} onChange={e=>setSection(e.target.value)} placeholder="Other"/><button disabled={saving||section.trim()===source.section}>Save</button></div>
          </form>
-         <div className={styles.manageActions}><button type="button" aria-pressed={muted} onClick={onMute}>{muted?'Unmute':'Mute source'}</button><button type="button" className={styles.danger} onClick={onDelete}>Delete source</button></div>
+         {health!=='manual'&&<div className={styles.muteSourceActions}>{!muted&&<label>Mute duration<select aria-label={`Mute duration for ${source.title}`} value={duration} onChange={e=>setDuration(e.target.value as MuteDuration)}>{MUTE_DURATIONS.map(([key,text])=><option key={key} value={key}>{text}</option>)}</select></label>}<button type="button" aria-pressed={muted} onClick={()=>onMute(duration)}>{muted?'Pause mute':'Mute source'}</button></div>}
+         <div className={styles.manageActions}><button type="button" className={styles.danger} onClick={onDelete}>Delete source</button></div>
        </div>
      </details>
    </div>
@@ -52,7 +56,7 @@ export default function SourcesPage(){
  const me=useMe();
  const [sources,setSources]=useState<Source[]>([]),[mutes,setMutes]=useState<Mute[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(''),[message,setMessage]=useState('');
- const [title,setTitle]=useState(''),[address,setAddress]=useState(''),[word,setWord]=useState('');
+ const [title,setTitle]=useState(''),[address,setAddress]=useState('');
  const [submitting,setSubmitting]=useState(false),[checking,setChecking]=useState<number|null>(null);
  const [query,setQuery]=useState(''),[filter,setFilter]=useState<HealthFilter>('all');
  const [now,setNow]=useState(0),[receivedAt,setReceivedAt]=useState(0);
@@ -83,28 +87,35 @@ export default function SourcesPage(){
    }catch{if(!ctrl.signal.aborted&&!closed.current)setError('Could not load source health. Check your connection and try again.');}
    finally{if(read.current===ctrl){requestBusy.current=false;read.current=null;}if(!closed.current)setLoading(false);}
  },[]);
- const loadMutes=useCallback(async()=>{try{const data=await fetchMutes();if(!closed.current)setMutes(data);}catch{if(!closed.current)setMessage('Could not load muted sources or words.');}},[]);
+ const loadMutes=useCallback(async()=>{try{const data=await fetchMutes();if(!closed.current)setMutes(data);return !closed.current;}catch{if(!closed.current)setMessage('Could not load mute filters.');return false;}},[]);
  useEffect(()=>{
    if(!me?.isAdmin||closed.current)return;
    void loadSources();void loadMutes();
-   const clear=()=>{closed.current=true;pendingCheck.current=null;read.current?.abort();setSources([]);setMutes([]);setMessage('');setError('');setQuery('');setTitle('');setAddress('');setWord('');setCleared(true);};
+   const clear=()=>{closed.current=true;pendingCheck.current=null;read.current?.abort();setSources([]);setMutes([]);setMessage('');setError('');setQuery('');setTitle('');setAddress('');setCleared(true);};
    window.addEventListener(PRIVATE_CLEARED_EVENT,clear);
    const storage=(e:StorageEvent)=>{if(e.key==='reader.offlineGeneration')clear();};
    window.addEventListener('storage',storage);
-   const update=()=>{if(document.visibilityState==='visible')void loadSources();};
+   const update=()=>{if(document.visibilityState==='visible'){void loadSources();void loadMutes();}};
    window.addEventListener('focus',update);document.addEventListener('visibilitychange',update);
    return()=>{read.current?.abort();requestBusy.current=false;window.removeEventListener(PRIVATE_CLEARED_EVENT,clear);window.removeEventListener('storage',storage);window.removeEventListener('focus',update);document.removeEventListener('visibilitychange',update);};
  },[me?.isAdmin,loadSources,loadMutes]);
+ useEffect(()=>{
+   if(!me?.isAdmin||cleared)return;
+   const openFromLink=()=>{if(window.location.hash==='#mute-filters'){const panel=document.getElementById('mute-filters');if(panel instanceof HTMLDetailsElement){panel.open=true;panel.scrollIntoView({block:'start',behavior:'instant'});}}};
+   openFromLink();window.addEventListener('hashchange',openFromLink);
+   return()=>window.removeEventListener('hashchange',openFromLink);
+ },[me?.isAdmin,cleared]);
  const refreshBusy=checking!==null||sources.some(s=>s.refresh_busy||s.refreshing);
  useEffect(()=>{
    if(!me?.isAdmin||cleared)return;
    let ticks=0;const timer=setInterval(()=>{if(document.visibilityState==='visible'){setNow(Date.now());if(refreshBusy||++ticks%12===0)void loadSources();}},5000);
    return()=>clearInterval(timer);
  },[me?.isAdmin,cleared,refreshBusy,loadSources]);
- const mutedSource=(id:number)=>mutes.find(m=>m.kind==='source'&&m.value===String(id));
+ const mutedSource=(id:number)=>mutes.find(m=>m.kind==='source'&&m.value===String(id)&&muteStatus(m,now)==='active');
+ const mutedTopic=(source:Source)=>source.type!=='manual'&&mutes.some(m=>m.kind==='section'&&m.value===source.section&&muteStatus(m,now)==='active');
  const notify=(err:unknown,fallback:string)=>{if(!closed.current)setMessage(err instanceof Error?err.message:fallback);};
- const toggleMute=async(id:number)=>{
-   try{const m=mutedSource(id);await(m?removeMute(m.id):addMute('source',String(id)));await loadMutes();}
+ const toggleMute=async(id:number,duration:MuteDuration)=>{
+   try{const m=mutedSource(id);await(m?updateMute(m.id,{paused:true}):addMute('source',String(id),duration));await loadMutes();}
    catch(e){notify(e,'Could not change muted source.');}
  };
  const submit=async(e:React.FormEvent)=>{
@@ -120,14 +131,14 @@ export default function SourcesPage(){
    catch(e){notify(e,'Could not start this feed check.');}
    finally{setChecking(null);await loadSources(true);}
  };
- const visible=sources.filter(s=>sourceMatches(s,filter,query,!!mutedSource(s.id),now||receivedAt));
+ const visible=sources.filter(s=>sourceMatches(s,filter,query,!!mutedSource(s.id)||mutedTopic(s),now||receivedAt));
  const filters:{key:HealthFilter;label:string;count:number}[]=[
    {key:'all',label:'All sources',count:sources.length},
    {key:'attention',label:'Needs attention',count:sources.filter(s=>needsAttention(sourceHealth(s,now))).length},
    {key:'recent',label:'Recent check',count:sources.filter(s=>sourceHealth(s,now)==='recent').length},
    {key:'never',label:'Not checked',count:sources.filter(s=>sourceHealth(s,now)==='never').length},
    {key:'manual',label:'Manual',count:sources.filter(s=>sourceHealth(s,now)==='manual').length},
-   {key:'muted',label:'Muted',count:sources.filter(s=>mutedSource(s.id)).length},
+   {key:'muted',label:'Muted',count:sources.filter(s=>mutedSource(s.id)||mutedTopic(s)).length},
  ];
  return <main className={styles.page}>
    <header className={styles.heading}><div><h1>Sources</h1><p>Manage your subscriptions and see which feeds need attention.</p></div>{me?.isAdmin&&!cleared&&<button type="button" onClick={()=>void loadSources(true)} className={styles.statusButton}>Refresh status</button>}</header>
@@ -146,10 +157,8 @@ export default function SourcesPage(){
        </form>
        <div className={styles.opml}><a href={OPML_EXPORT_URL} download>Export subscriptions (OPML)</a><label>Import OPML…<input type="file" accept=".opml,.xml,text/xml,text/x-opml,application/xml" onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{if(file.size>2_000_000)throw Error('OPML file is too large (maximum 2 MB).');const {added,skipped}=await importOpml(await file.text());await loadSources();notify(null,`Imported ${added} feeds; ${skipped} already followed.`);}catch(err){notify(err,'Could not import the subscriptions.');}}}/></label></div>
      </details>
-     <details className={styles.toolPanel}><summary>Muted words ({mutes.filter(m=>m.kind==='word').length})</summary>
-       <p className={styles.explainer}>Hide article titles containing these words from your feed. Search still finds them.</p>
-       <form className={styles.wordForm} onSubmit={async e=>{e.preventDefault();if(!word.trim())return;try{await addMute('word',word.trim());setWord('');await loadMutes();}catch(err){notify(err,'Could not mute this word.');}}}><input aria-label="Word to mute" value={word} maxLength={100} placeholder="e.g. crypto" onChange={e=>setWord(e.target.value)}/><button type="submit">Mute</button></form>
-       <ul className={styles.words}>{mutes.filter(m=>m.kind==='word').map(m=><li key={m.id}>{m.value}<button type="button" aria-label={`Unmute ${m.value}`} onClick={async()=>{try{await removeMute(m.id);await loadMutes();}catch(err){notify(err,'Could not unmute this word.');}}}>Remove</button></li>)}</ul>
+     <details id="mute-filters" className={styles.toolPanel}><summary>Mute filters ({mutes.filter(m=>muteStatus(m,now)==='active').length} active)</summary>
+       <MuteRules rules={mutes} sources={sources} now={now} onChanged={loadMutes} notify={notify}/>
      </details>
    </div>
    {message&&<p className={styles.message} role="status">{message}</p>}
@@ -157,8 +166,8 @@ export default function SourcesPage(){
    <section className={styles.subscriptions} aria-label="Subscriptions">
      <div className={styles.listHeading}><div><h2>Subscriptions</h2><p>{visible.length} of {sources.length} sources</p></div><label className={styles.search}><span className={styles.srOnly}>Search sources</span><input type="search" placeholder="Find a publisher or section…" value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
      <datalist id="section-names">{[...new Set([...SECTIONS,...sources.map(s=>s.section).filter(Boolean)])].map(n=><option key={n} value={n}/>)}</datalist>
-     {loading?<p role="status" className={styles.empty}>Loading your subscriptions…</p>:sources.length===0&&!error?<div className={styles.empty}><h3>No subscriptions yet</h3><p>Add a publisher above to start your feed.</p></div>:visible.length===0&&!error?<div className={styles.empty}><h3>No matching sources</h3><button type="button" onClick={()=>{setFilter('all');setQuery('');}}>Clear filters</button></div>:bySection(visible).map(({name,items})=><section key={name} aria-label={name}><h3 className={styles.sectionTitle}>{name} <span>{items.length}</span></h3>{items.map(source=><SourceRow key={source.id} source={{...source,refreshing:checking===source.id||source.refreshing}} muted={!!mutedSource(source.id)} now={now} receivedAt={receivedAt} busy={refreshBusy}
-      onRefresh={()=>void start(source)} onMute={()=>void toggleMute(source.id)} onDelete={async()=>{if(!confirm('Delete this source and all its articles?'))return;try{await deleteSource(source.id);setSources(all=>all.filter(s=>s.id!==source.id));await loadSources(true);}catch(err){notify(err,'Could not delete this source.');}}}
+     {loading?<p role="status" className={styles.empty}>Loading your subscriptions…</p>:sources.length===0&&!error?<div className={styles.empty}><h3>No subscriptions yet</h3><p>Add a publisher above to start your feed.</p></div>:visible.length===0&&!error?<div className={styles.empty}><h3>No matching sources</h3><button type="button" onClick={()=>{setFilter('all');setQuery('');}}>Clear filters</button></div>:bySection(visible).map(({name,items})=><section key={name} aria-label={name}><h3 className={styles.sectionTitle}>{name} <span>{items.length}</span></h3>{items.map(source=><SourceRow key={source.id} source={{...source,refreshing:checking===source.id||source.refreshing}} muted={!!mutedSource(source.id)} topicMuted={mutedTopic(source)} now={now} receivedAt={receivedAt} busy={refreshBusy}
+      onRefresh={()=>void start(source)} onMute={duration=>void toggleMute(source.id,duration)} onDelete={async()=>{if(!confirm('Delete this source and all its articles?'))return;try{await deleteSource(source.id);setSources(all=>all.filter(s=>s.id!==source.id));await loadSources(true);}catch(err){notify(err,'Could not delete this source.');}}}
       onSection={async section=>{try{await setSourceSection(source.id,section);setSources(all=>all.map(s=>s.id===source.id?{...s,section}:s));await loadSources(true);return true;}catch(err){notify(err,'Could not change this section.');return false;}}}/>)}</section>)}
    </section>
    </>}

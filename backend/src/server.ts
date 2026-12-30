@@ -1,7 +1,7 @@
 import { publicDestination } from './services/public-fetch.js';
 import { SCALE_ENGINEER_BLOG } from './services/scale-engineer.js';
 import { articleMedia } from './services/article-media.js';
-import { automaticFeedWhere, feedWhere } from './articles/feed-filter.js';
+import { articleFeedRoutes } from './articles/feed-routes.js';
 import { classifyUnclassifiedArticles } from './articles/language.js';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
@@ -12,11 +12,10 @@ import { articleMarkRoutes } from './articles/marks.js';
 import { listenQueueRoutes } from './articles/listen-queue.js';
 import { articleProgressRoutes } from './articles/progress.js';
 import { pastedTextRoutes } from './articles/pasted.js';
-import { muteFilter, muteRoutes } from './articles/mutes.js';
+import { muteRoutes } from './articles/mutes.js';
 import { sourceHealthRoutes } from './sources/health.js';
 import { sourceToolRoutes } from './sources/routes.js';
 import { sectionRoutes } from './sources/sections.js';
-import { excerpts } from './articles/excerpt.js';
 import { saveLinkRoutes } from './articles/save-link.js';
 import { readingHistoryRoutes } from './articles/history.js';
 import { statsRoutes } from './stats.js';
@@ -63,6 +62,7 @@ await fastify.register(articleProgressRoutes, { db: prisma });
 await fastify.register(listenQueueRoutes, { db: prisma });
 await fastify.register(pastedTextRoutes, { db: prisma });
 await fastify.register(muteRoutes, { db: prisma });
+await fastify.register(articleFeedRoutes, { db: prisma });
 await fastify.register(sourceToolRoutes, { db: prisma });
 await fastify.register(sourceHealthRoutes, { db: prisma, refresh: feedRefresh });
 await fastify.register(saveLinkRoutes, { db: prisma });
@@ -126,53 +126,6 @@ await fastify.register(speechAudioRoutes, {});
 const embed = localEmbedding(process.env);
 await fastify.register(semanticRoutes, { db: prisma, embed });
 await fastify.register(explainRoutes, { db: prisma, embed, write: localWriter(process.env) });
-
-// Articles
-fastify.get<{
-  Querystring: { since?: string; limit?: string; offset?: string; q?: string; unread?: string; section?: string };
-}>('/api/articles', async (request) => {
-  const { since, limit = '50', offset = '0', q, unread, section } = request.query;
-
-  const where=feedWhere(request.userEmail,unread==='1'?'unread':'all',q);
-
-  if (since) {
-    where.publishedAt = { gt: new Date(since) };
-  }
-  if (section) where.source = { section };
-
-  const articles = await prisma.article.findMany({
-    // Mutes tidy the list; a search still finds everything.
-    where: q ? where : { AND: [where, await muteFilter(prisma, request.userEmail)] },
-    include: {
-      source: { select: { title: true } },
-      content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
-      states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
-    },
-    orderBy: [{ publishedAt: 'desc' },{id:'desc'}],
-    take: parseInt(limit),
-    skip: parseInt(offset),
-  });
-  const said = await excerpts(prisma, articles.map((a) => a.id));
-
-  return articles.map((a) => ({
-    excerpt: said.get(a.id) ?? null,
-    id: a.id,
-    source_id: a.sourceId,
-    guid: a.guid,
-    title: a.title,
-    canonical_url: a.canonicalUrl,
-    published_at: a.publishedAt?.toISOString() ?? null,
-    status: a.status,
-    created_at: a.createdAt.toISOString(),
-    source_title: a.source.title,
-    lead_image: a.content?.leadImage ?? null,
-    author: a.content?.author ?? null,
-    word_count: a.content?.wordCount ?? null,
-    has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
-    is_read: a.states[0]?.isRead ? 1 : 0,
-    is_starred: a.states[0]?.isStarred ? 1 : 0,
-  }));
-});
 
 fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, reply) => {
   const article = await prisma.article.findUnique({
@@ -250,98 +203,6 @@ fastify.post<{ Params: { id: string } }>('/api/articles/:id/star', async (reques
 // Stats endpoint
 fastify.get('/api/stats', async () => {
   return getStats();
-});
-
-// Articles grouped by source
-fastify.get('/api/articles/grouped', async (request) => {
-  const sources = await prisma.source.findMany({
-    include: {
-      articles: {
-        where: automaticFeedWhere(),
-        include: {
-          content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
-          states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
-        },
-        orderBy: { publishedAt: 'desc' },
-        take: 10,
-      },
-      _count: {
-        select: { articles: { where: automaticFeedWhere() } },
-      },
-    },
-    // Sections first, alphabetically; sources with none ('') come first and the page shows them last.
-    orderBy: [{ section: 'asc' }, { title: 'asc' }],
-  });
-
-  return sources
-    .filter((s) => s.articles.length > 0)
-    .map((s) => ({
-      id: s.id,
-      title: s.title,
-      section: s.section,
-      feedUrl: s.feedUrl,
-      articleCount: s._count.articles,
-      articles: s.articles.map((a) => ({
-        id: a.id,
-        title: a.title,
-        canonical_url: a.canonicalUrl,
-        published_at: a.publishedAt?.toISOString() ?? null,
-        lead_image: a.content?.leadImage ?? null,
-        author: a.content?.author ?? null,
-        word_count: a.content?.wordCount ?? null,
-        has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
-        is_read: a.states[0]?.isRead ? 1 : 0,
-        is_starred: a.states[0]?.isStarred ? 1 : 0,
-      })),
-    }));
-});
-
-// Articles by source with pagination
-fastify.get<{
-  Params: { id: string };
-  Querystring: { limit?: string; offset?: string };
-}>('/api/sources/:id/articles', async (request, reply) => {
-  const sourceId = parseInt(request.params.id);
-  const { limit = '20', offset = '0' } = request.query;
-
-  const source = await prisma.source.findUnique({
-    where: { id: sourceId },
-  });
-
-  if (!source) {
-    return reply.status(404).send({ error: 'Source not found' });
-  }
-
-  const [articles, total] = await Promise.all([
-    prisma.article.findMany({
-      where: { ...automaticFeedWhere(), sourceId },
-      include: {
-        content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
-        states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
-      },
-      orderBy: { publishedAt: 'desc' },
-      take: parseInt(limit),
-      skip: parseInt(offset),
-    }),
-    prisma.article.count({ where: { ...automaticFeedWhere(), sourceId } }),
-  ]);
-
-  return {
-    source: { id: source.id, title: source.title },
-    total,
-    articles: articles.map((a) => ({
-      id: a.id,
-      title: a.title,
-      canonical_url: a.canonicalUrl,
-      published_at: a.publishedAt?.toISOString() ?? null,
-      lead_image: a.content?.leadImage ?? null,
-      author: a.content?.author ?? null,
-      word_count: a.content?.wordCount ?? null,
-      has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
-      is_read: a.states[0]?.isRead ? 1 : 0,
-      is_starred: a.states[0]?.isStarred ? 1 : 0,
-    })),
-  };
 });
 
 const PORT = parseInt(process.env.PORT || '4000');
