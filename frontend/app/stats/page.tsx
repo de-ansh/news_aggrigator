@@ -25,8 +25,7 @@ export default function StatsPage() {
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <Link href="/">← Back to articles</Link>
-        <h1>Your reading</h1>
+        <h1>Reading stats</h1>
       </header>
 
       {failed && <p className={styles.note}>Stats couldn&rsquo;t be loaded. Check your connection and try again.</p>}

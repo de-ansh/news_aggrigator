@@ -13,7 +13,6 @@ export default function EditionPage(){
   useEffect(()=>{const ac=new AbortController();setEdition(null);setFailed(false);void fetchEdition(ac.signal).then(e=>{if(!ac.signal.aborted)setEdition(e)}).catch(()=>{if(!ac.signal.aborted)setFailed(true)});return()=>ac.abort()},[attempt]);
   useEffect(()=>{if(!edition)return;try{sessionStorage.setItem(LIST_KEY,JSON.stringify(edition.sections.flatMap(s=>s.stories.map(a=>a.id))))}catch{}},[edition]);
   return <main className={styles.page}>
-    <nav className={styles.nav} aria-label="Reading navigation"><Link href="/">← Articles</Link><Link href="/inbox">Smart inbox</Link><Link href="/reading">My reading</Link></nav>
     <header className={styles.masthead}>
       <p className={styles.kicker}>THE TECHNICAL READING DESK</p>
       <h1>Daily edition</h1>

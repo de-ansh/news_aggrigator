@@ -28,3 +28,5 @@ To turn off: remove those `.env` lines (and `reader-writer` from the profiles) a
 ## Optional fictional browser regression
 
 Run the frontend locally with `NEXT_PUBLIC_API_URL=''` and an isolated port (`pnpm --filter frontend exec next dev -H 127.0.0.1 -p 43219`). With Python Playwright and a local Chromium installed, run `python tools/verify-explain-ui.py` (`READER_SMOKE_CHROMIUM` can select a local executable). This intercepts every API call with a fictional article and blocks external requests, checking phone, tablet and laptop layouts, source jumps, fallback, selection modes and keyboard behavior. It does not measure model quality or touch a real account.
+
+The article reader keeps Listen and Explain in its persistent toolbar. Contents is generated from the displayed original headings, and workspace navigation is reachable through More; these controls do not send reading content to a new service.

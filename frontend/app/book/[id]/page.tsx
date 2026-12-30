@@ -4,6 +4,7 @@ import { formatOf, readsAsEpub, withoutExtension } from '@/lib/book-formats';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import {WorkspaceMenu} from '@/components/WorkspaceNavigation';
 import { useParams, useRouter } from 'next/navigation';
 import { Book, fetchBooks, removeBook, saveProgress } from '@/lib/api';
 import { DriveAuthError, DriveBusyError, DriveMissingError, clearDriveToken, downloadBook, driveTokenExpiresAt, getDriveToken, googleConfigured, quietDriveToken } from '@/lib/google';
@@ -306,15 +307,16 @@ export default function BookPage() {
         <Link href="/library" className={styles.back}>
           ← Library
         </Link>
+        <WorkspaceMenu compact/>
         <h1>{book ? withoutExtension(book.title) : ''}</h1>
         {book && !missing && (stored || (token && (book.mimeType === 'application/pdf' || epubData))) && (
-          <button className={styles.finish} onClick={toggleOffline} disabled={offlineBusy} title="Keep a copy on this device (64 MB maximum)">
-            {offlineBusy ? 'Working…' : offlineSaved ? 'Remove download' : 'Download offline'}
+          <button className={styles.finish} onClick={toggleOffline} disabled={offlineBusy} aria-label={offlineBusy?'Working':offlineSaved?'Remove download':'Download offline'} title="Keep a copy on this device (64 MB maximum)">
+            <span className={styles.finishLong}>{offlineBusy ? 'Working…' : offlineSaved ? 'Remove download' : 'Download offline'}</span><span className={styles.finishShort} aria-hidden="true">{offlineBusy?'Working…':offlineSaved?'Offline ✓':'Offline'}</span>
           </button>
         )}
         {book && !missing && (
-          <button className={styles.finish} onClick={markFinished} disabled={finished}>
-            {finished ? 'Finished ✓' : finishFailed ? 'Not saved — try again' : 'Mark as finished'}
+          <button className={styles.finish} onClick={markFinished} disabled={finished} aria-label={finished?'Finished':finishFailed?'Not saved — try again':'Mark as finished'}>
+            <span className={styles.finishLong}>{finished ? 'Finished ✓' : finishFailed ? 'Not saved — try again' : 'Mark as finished'}</span><span className={styles.finishShort} aria-hidden="true">{finished?'Done ✓':finishFailed?'Retry':'Finish'}</span>
           </button>
         )}
       </header>

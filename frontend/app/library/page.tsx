@@ -390,9 +390,6 @@ export default function LibraryPage() {
       {editing && <EditDetails book={editing} onSaved={load} onClose={() => setEditing(null)} />}
       <header className={styles.header}>
         <div className={styles.headerContent}>
-          <Link href="/" className={styles.back}>
-            ← Articles
-          </Link>
           <h1>Library</h1>
           {googleConfigured() ? (
             <button className={styles.add} onClick={handleAdd} disabled={adding || !me}>

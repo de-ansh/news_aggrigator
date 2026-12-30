@@ -1,14 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
 import { Source, fetchSources, addSource, deleteSource, findFeed, importOpml, OPML_EXPORT_URL, fetchMutes, addMute, removeMute, setSourceSection, type Mute } from '@/lib/api';
 import { SECTIONS, bySection } from '@/lib/sections';
 import { useMe } from '@/lib/useMe';
 import styles from './page.module.css';
 
 export default function SourcesPage() {
-  const router = useRouter();
   const me = useMe();
   const [sources, setSources] = useState<Source[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,9 +76,6 @@ export default function SourcesPage() {
     <div className={styles.container}>
       <header className={styles.header}>
         <div className={styles.headerContent}>
-          <button className={styles.backBtn} onClick={() => router.push('/')}>
-            ← Back
-          </button>
           <h1>Sources</h1>
         </div>
       </header>
