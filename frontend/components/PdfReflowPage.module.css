@@ -1,0 +1,63 @@
+.view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  background: #fbfaf7;
+  color: #24231f;
+}
+.dark {
+  background: #171715;
+  color: #e7e3db;
+}
+.tools {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+  padding: .55rem clamp(.75rem, 3vw, 1.5rem);
+  border-bottom: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 14%, transparent);
+}
+.caption { display: grid; gap: .2rem; font-size: .8rem; }
+.caption span { opacity: .75; font-variant-numeric: tabular-nums; }
+.adjustments { display: flex; align-items: center; gap: .35rem; }
+.view button {
+  min-height: 44px;
+  min-width: 44px;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 6px;
+  padding: .45rem .65rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: .82rem;
+  cursor: pointer;
+}
+.view button:hover:not(:disabled), .view button[aria-pressed='true'] { background: color-mix(in srgb, currentColor 9%, transparent); }
+.view button:disabled { opacity: .45; cursor: default; }
+.view button:focus-visible, .scroll:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+  padding: clamp(.75rem, 4vw, 3rem);
+  user-select: text;
+  touch-action: pan-y pinch-zoom;
+}
+.measure { width: 100%; margin: 0 auto; overflow-wrap: anywhere; }
+.note { font: 400 .8rem/1.5 system-ui, sans-serif; margin: 0 0 1.6rem; opacity: .78; }
+.prose { font-family: var(--reader-editorial-font, Georgia, serif); line-height: 1.75; }
+.prose p { margin: 0 0 1.1em; white-space: pre-wrap; }
+.notice { min-height: 9rem; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: .45rem; }
+.notice p { font-size: 1rem; line-height: 1.55; margin: 0; }
+.pageNav { display: flex; justify-content: space-between; gap: .5rem; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); padding: 1rem 0 .5rem; margin-top: 1.5rem; flex-wrap: wrap; }
+
+/* The canvas stays mounted for the existing layout observer but releases its page drawings. */
+.hideCanvas { display: none !important; }
+.modeButton.modeButton { min-height: 44px; border-color: var(--accent); }

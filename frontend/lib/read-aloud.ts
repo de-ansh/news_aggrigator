@@ -44,7 +44,7 @@ export const VOICE_SAMPLE = 'Welcome to Clean Reader. This is a short sample of 
 
 
 /** A part of the text to read, and how to show the reader where it is (scroll to it, turn to its page). */
-export type SpeechChunk = { text: string; show?: () => void; endSection?: boolean };
+export type SpeechChunk = { text: string; show?: () => void; onNarrated?: () => void; endSection?: boolean };
 
 /**
  * Text in pieces short enough to speak: some browsers stop a long utterance part way (Chrome after about 15 s).
