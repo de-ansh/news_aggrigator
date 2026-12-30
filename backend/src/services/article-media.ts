@@ -3,7 +3,8 @@ import { isIP } from 'node:net';
 import { JSDOM } from 'jsdom';
 
 export type MediaKind = 'audio' | 'episode' | 'video';
-export type MediaLink = { url: string; kind: MediaKind; label: string };
+export type TranscriptReference = { url: string; type: 'text/vtt' | 'application/x-subrip' };
+export type MediaLink = { url: string; kind: MediaKind; label: string; transcript?: TranscriptReference };
 const MAX_LINKS = 12;
 const MAX_HTML = 500_000;
 const AUDIO = /\.(?:mp3|m4a|aac|ogg|oga|opus|wav|flac)(?:$)/i;
@@ -26,6 +27,35 @@ export function mediaUrl(value: unknown, base?: string): URL | null {
     u.hash = '';
     return u;
   } catch { return null; }
+}
+
+/** Timed transcript metadata is accepted only for a declared public HTTPS text resource.
+ * It is never requested automatically; the owner route revalidates DNS and response bounds. */
+export function transcriptReference(value: unknown, base?: string): TranscriptReference | null {
+  if (!value || typeof value !== 'object') return null;
+  const a=value as Record<string,unknown>;
+  const u=mediaUrl(a.url,base);
+  if(!u || u.protocol!=='https:' || fileKind(u) || /\.(?:m3u8|mov|m4b|ogv)$/i.test(u.pathname)) return null;
+  const type=typeof a.type==='string'?a.type.toLowerCase().split(';')[0].trim():'';
+  if(type!=='text/vtt' && type!=='application/x-subrip' && type!=='application/srt')return null;
+  return {url:u.href,type:type==='text/vtt'?'text/vtt':'application/x-subrip'};
+}
+
+/** An RSS item with more than one distinct audio enclosure is ambiguous. Do not guess
+ * which recording the transcript timestamps correspond to. Prefer explicit English or unspecified. */
+export function attachTranscript(item:Record<string,unknown>, links:MediaLink[], base:string):MediaLink[]{
+  const audio=links.filter(m=>m.kind==='audio');
+  if(audio.length!==1 || !Array.isArray(item.rawTranscripts))return links;
+  const refs=item.rawTranscripts.slice(0,8).flatMap(x=>{
+    const a=x?.$;
+    if(!a || typeof a!=='object')return [];
+    const lang=typeof a.language==='string'?a.language.trim().toLowerCase():'';
+    if(lang && !/^en(?:[-_][a-z0-9]+)*$/.test(lang))return [];
+    const ref=transcriptReference(a,base);
+    return ref?[{ref,rank:lang?0:1}]:[];
+  }).sort((a,b)=>a.rank-b.rank);
+  if(!refs.length)return links;
+  return links.map(m=>m===audio[0]?{...m,transcript:refs[0].ref}:m);
 }
 
 const audioType = (type: unknown) => typeof type === 'string' && /^audio\/[a-z0-9.+-]+(?:;|$)/i.test(type);
@@ -98,9 +128,13 @@ function anchor(value: unknown, base: string, name?: unknown): MediaLink | null 
 export function mergeMedia(...lists: (readonly (MediaLink | null)[])[]): MediaLink[] {
   const out = new Map<string, MediaLink>();
   for (const list of lists) for (const item of list) {
-    if (!item || out.has(item.url)) continue;
-    out.set(item.url, item);
-    if (out.size >= MAX_LINKS) return [...out.values()];
+    if (!item) continue;
+    const previous=out.get(item.url);
+    if(previous){
+      if(previous.kind==='audio' && item.kind==='audio' && !previous.transcript && item.transcript)out.set(item.url,{...previous,transcript:item.transcript});
+      continue;
+    }
+    if(out.size<MAX_LINKS)out.set(item.url,item);
   }
   return [...out.values()];
 }
@@ -116,7 +150,12 @@ export function decodeMedia(value: string | null | undefined): MediaLink[] {
     const parsed: unknown = JSON.parse(value);
     if (!Array.isArray(parsed)) return [];
     return mergeMedia(parsed.slice(0, MAX_LINKS).map(item =>
-      item && ['audio','video','episode'].includes(item.kind) ? link(item.url, item.kind, '', item.label) : null));
+      {
+      if(!item || !['audio','video','episode'].includes(item.kind))return null;
+      const m=link(item.url,item.kind,'',item.label);
+      const transcript=m?.kind==='audio'?transcriptReference(item.transcript):null;
+      return m&&transcript?{...m,transcript}:m;
+    }));
   } catch { return []; }
 }
 

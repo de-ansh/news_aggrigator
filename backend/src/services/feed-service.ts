@@ -9,7 +9,7 @@ import { prisma } from '../lib/prisma.js';
 import { isMediumHost, MEDIUM_PUBLICATION_HOSTS, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
 import type { PrismaClient, Source } from '@prisma/client';
 import { canonicalCapturedUrl, renderCapturedArticle } from './captured-article.js';
-import { articleMedia, decodeMedia, encodeMedia, enclosureLinks, fileKind, mediaFromDocument, mediaFromHtml, mediaUrl, mergeMedia, type MediaLink } from './article-media.js';
+import { articleMedia, attachTranscript, decodeMedia, encodeMedia, enclosureLinks, fileKind, mediaFromDocument, mediaFromHtml, mediaUrl, mergeMedia, type MediaLink } from './article-media.js';
 import { backfillStackPodcastEpisodes, isStackOverflowBlog, mergeStackPodcastMedia, stackPodcastCatalog, withStackPodcast } from './stackoverflow-podcasts.js';
 import { linksInMarkdown } from './markdown-list.js';
 import { scaleEngineerEntries } from './scale-engineer.js';
@@ -20,6 +20,7 @@ export const feedParser = new Parser({
     ['enclosure', 'rawEnclosures', { keepArray: true }],
     ['link', 'rawLinks', { keepArray: true }],
     ['media:content', 'rawMediaContent', { keepArray: true }],
+    ['podcast:transcript', 'rawTranscripts', { keepArray: true }],
   ] },
   timeout: 10000,
   headers: {
@@ -154,7 +155,7 @@ async function markdownListEntries(source: { feedUrl: string }, get: typeof publ
 
 /** Parse a single RSS/Atom item. Never queue an enclosure itself for article extraction. */
 export function rssEntry(item: Record<string, unknown>, feedUrl: string): FeedEntry | null {
-  const enclosure = enclosureLinks(item, feedUrl);
+  const enclosure = attachTranscript(item,enclosureLinks(item,feedUrl),feedUrl);
   const web = typeof item.link === 'string' ? item.link : typeof item.url === 'string' ? item.url : '';
   const url = web || enclosure[0]?.url;
   if (!url) return null;

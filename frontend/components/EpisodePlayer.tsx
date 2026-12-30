@@ -9,7 +9,7 @@ import {workspaceDestination} from '@/lib/navigation';
 
 type Track = ArticleMedia & { title: string };
 type Status = 'loading' | 'playing' | 'paused' | 'ended' | 'error';
-type Player = { track: Track | null; status: Status; start: (media: ArticleMedia, title: string) => void; pause: () => void; stop: () => void };
+type Player = { track: Track | null; status: Status; time:number; start: (media: ArticleMedia, title: string, position?:number) => void; pause: () => void; stop: () => void };
 const Context = createContext<Player | null>(null);
 export const useEpisodePlayer = () => useContext(Context);
 const SPEEDS = [0.8, 1, 1.25, 1.5, 2];
@@ -22,6 +22,7 @@ export default function EpisodePlayerProvider({ children }: { children: ReactNod
   const audio = useRef<HTMLAudioElement>(null);
   const active = useRef<Track | null>(null);
   const operation = useRef(0);
+  const pendingSeek=useRef<number|null>(null);
   const switching = useRef(false);
   const ownsSession = useRef(false);
   const rateRef = useRef(1);
@@ -52,7 +53,7 @@ export default function EpisodePlayerProvider({ children }: { children: ReactNod
   }, []);
   const stop = useCallback(() => {
     operation.current++;switching.current=false;
-    active.current=null;
+    active.current=null;pendingSeek.current=null;
     unload();
     clearSession();
     releaseAudioFocus('episode');
@@ -71,12 +72,18 @@ export default function EpisodePlayerProvider({ children }: { children: ReactNod
     if (!a || !active.current || !a.getAttribute('src')) return;
     const t=Number.isFinite(a.currentTime)?Math.max(0,a.currentTime):0;
     const d=Number.isFinite(a.duration)&&a.duration>0?a.duration:0;
-    setTime(t);setDuration(d);
-    if (d && ownsAudioFocus('episode')) try { session()?.setPositionState({duration:d,position:Math.min(t,d),playbackRate:a.playbackRate}); } catch {}
+    if(d && pendingSeek.current!==null){
+      const requested=pendingSeek.current;pendingSeek.current=null;
+      try{a.currentTime=Math.min(d,requested);}catch{pendingSeek.current=requested;}
+    }
+    setTime(Number.isFinite(a.currentTime)?Math.max(0,a.currentTime):t);setDuration(d);
+    if (d && ownsAudioFocus('episode')) try { session()?.setPositionState({duration:d,position:Math.min(Number.isFinite(a.currentTime)?a.currentTime:t,d),playbackRate:a.playbackRate}); } catch {}
   }, []);
   const seek = useCallback((position: number) => {
     const a=audio.current;
-    if (!a||!active.current||!Number.isFinite(position)||!Number.isFinite(a.duration)||a.duration<=0) return;
+    if (!a||!active.current||!Number.isFinite(position)) return;
+    pendingSeek.current=null;
+    if(!Number.isFinite(a.duration)||a.duration<=0)return;
     try { a.currentTime=Math.max(0,Math.min(position,a.duration));updatePosition(); } catch {}
   }, [updatePosition]);
   const skip = useCallback((amount:number)=>seek((audio.current?.currentTime??0)+amount),[seek]);
@@ -105,16 +112,21 @@ export default function EpisodePlayerProvider({ children }: { children: ReactNod
       if(operation.current===n){switching.current=false;setStatus('error');setProblem('Could not play this episode. Open audio at the publisher.');unload();}
     }
   }, [unload]);
-  const start = useCallback((media:ArticleMedia,title:string)=>{
+  const start = useCallback((media:ArticleMedia,title:string,position?:number)=>{
     const allowed=playableEpisode(media,location.origin);
     if(!allowed)return;
     if(active.current?.url!==allowed.url){
-      operation.current++;
+      operation.current++;pendingSeek.current=null;
       active.current={...allowed,title:title.slice(0,250)};
       setTrack(active.current);setTime(0);setDuration(0);setExpanded(false);
     }
+    if(typeof position==='number'&&Number.isFinite(position)&&position>=0&&position<=43200){
+      const a=audio.current;
+      if(a?.getAttribute('src')===allowed.url&&Number.isFinite(a.duration)&&a.duration>0)seek(position);
+      else pendingSeek.current=position;
+    }
     playActive();
-  },[playActive]);
+  },[playActive,seek]);
 
   useEffect(()=>{
     const off=onAudioFocus('episode',stop);
@@ -158,7 +170,7 @@ export default function EpisodePlayerProvider({ children }: { children: ReactNod
     updatePosition();
   };
 
-  return <Context.Provider value={{track,status,start,pause,stop}}>
+  return <Context.Provider value={{track,status,time,start,pause,stop}}>
     <div className={track?[styles.withPlayer,expanded?styles.withExpanded:''].join(' '):undefined}>{children}</div>
     <audio hidden ref={audio} crossOrigin="anonymous" preload="none" aria-hidden="true"
       onPlaying={()=>{if(active.current&&!audio.current?.paused){switching.current=false;setStatus('playing');setPlayback('playing');}}}

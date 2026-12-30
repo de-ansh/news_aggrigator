@@ -675,7 +675,7 @@ export default function ArticlePage() {
           {saveProblem&&<p className={styles.actionError} role="alert">{saveProblem}</p>}
         </header>
 
-        <EpisodeLinks links={article.media_links} title={article.title} />
+        <EpisodeLinks links={article.media_links} title={article.title} articleId={article.id} />
         {hasEpisode && (article.word_count ?? 0) < SUMMARY_WORDS ? (
           <p className={styles.feedNote}>This entry includes an episode. Only the available written notes are shown; open the episode above to listen at the publisher.</p>
         ) : article.from_feed && (article.word_count ?? 0) < SUMMARY_WORDS ? (

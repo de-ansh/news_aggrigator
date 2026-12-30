@@ -1,0 +1,19 @@
+.transcript{border-top:1px solid var(--border);margin-top:.6rem;padding-top:.35rem;}
+.toggle{width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:.3rem;justify-content:space-between;min-height:44px;text-align:left;color:var(--text);border:0;background:transparent;font:inherit;font-weight:650;cursor:pointer;}
+.muted,.hint{color:var(--text-muted);font-size:.78rem;font-weight:400;line-height:1.45;}
+.panel{padding:.3rem 0 .5rem;}
+.hint{margin:.35rem 0 .6rem;}
+.actions,.captionBar,.pager{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;}
+.actions button,.file,.captionBar button,.pager button{border:1px solid var(--border);border-radius:.4rem;background:var(--bg);color:var(--text);font:inherit;font-size:.83rem;min-height:44px;padding:.4rem .7rem;cursor:pointer;}
+.file{display:inline-flex;align-items:center;position:relative;overflow:hidden;}
+.file input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;}
+.file:focus-within,.actions button:focus-visible,.cue:focus-visible,.toggle:focus-visible,.captionBar button:focus-visible,.pager button:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+.captionBar{justify-content:space-between;color:var(--text-muted);font-size:.8rem;margin-top:.8rem;}
+.timeline{border-block:1px solid var(--border);max-height:320px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;}
+.cue{display:grid;grid-template-columns:3.8rem minmax(0,1fr);gap:.65rem;text-align:left;border:0;border-bottom:1px solid var(--border);width:100%;padding:.6rem;min-height:44px;background:transparent;color:var(--text);font:inherit;font-size:.88rem;line-height:1.5;overflow-wrap:anywhere;cursor:pointer;}
+.cue[aria-current="true"]{background:var(--bg-alt);box-shadow:inset 3px 0 var(--accent);}
+.timestamp{font-variant-numeric:tabular-nums;color:var(--accent);font-size:.8rem;font-weight:650;}
+.pager{justify-content:space-between;font-size:.75rem;color:var(--text-muted);padding-top:.35rem;}
+.error{color:var(--text);font-size:.85rem;border-left:3px solid var(--accent);padding-left:.6rem;}
+.actions button:disabled,.pager button:disabled{opacity:.55;cursor:default;}
+@media(max-width:420px){.cue{grid-template-columns:3.1rem minmax(0,1fr);gap:.35rem;padding:.55rem .3rem;}.timeline{max-height:280px;}}

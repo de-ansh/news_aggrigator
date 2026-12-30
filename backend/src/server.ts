@@ -1,6 +1,7 @@
 import { publicDestination } from './services/public-fetch.js';
 import { SCALE_ENGINEER_BLOG } from './services/scale-engineer.js';
 import { articleMedia } from './services/article-media.js';
+import { episodeTranscriptRoutes } from './services/episode-transcripts.js';
 import { automaticFeedWhere, feedWhere } from './articles/feed-filter.js';
 import { classifyUnclassifiedArticles } from './articles/language.js';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
@@ -60,6 +61,7 @@ fastify.get('/api/me', async (request) => ({ email: request.userEmail, isAdmin: 
 await fastify.register(bookRoutes, { db: prisma });
 await fastify.register(articleMarkRoutes, { db: prisma });
 await fastify.register(articleProgressRoutes, { db: prisma });
+await fastify.register(episodeTranscriptRoutes, { db: prisma });
 await fastify.register(listenQueueRoutes, { db: prisma });
 await fastify.register(pastedTextRoutes, { db: prisma });
 await fastify.register(muteRoutes, { db: prisma });
