@@ -236,3 +236,10 @@ test('bounded 100-rule automatic filtering removes noise before a real 50-item p
   assert.equal(source.json().total,602);
   assert.equal(source.json().articles.length,20);
 });
+
+test('concurrent new rules cannot cross the owner rule cap',async()=>{
+  await db.mute.createMany({data:Array.from({length:MAX_MUTE_RULES-1},(_,i)=>({userEmail:owner,kind:'word',value:`existing-rule-${i}`}))});
+  const results=await Promise.all([add({kind:'word',value:'concurrent-one',duration:'day'}),add({kind:'word',value:'concurrent-two',duration:'day'})]);
+  assert.deepEqual(results.map(r=>r.statusCode).sort(),[200,409]);
+  assert.equal(await db.mute.count({where:{userEmail:owner}}),MAX_MUTE_RULES);
+});

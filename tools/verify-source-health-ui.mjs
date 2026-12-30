@@ -93,10 +93,14 @@ try{
   await filterPanel.getByLabel('Mute duration',{exact:true}).selectOption('week');
   await filterPanel.getByRole('button',{name:'Mute',exact:true}).click();
   await filterPanel.getByRole('button',{name:'Remove mute for Engineering'}).waitFor();
+  await row('Healthy systems blog').getByText('Muted by topic',{exact:true}).waitFor();
   await filterPanel.getByRole('button',{name:'Remove mute for fixture word'}).click();
   await filterPanel.getByRole('button',{name:'Remove mute for fixture word'}).waitFor({state:'detached'});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   if(shot)await page.screenshot({path:`${shot}/mute-filters-${width}-${theme}.png`,fullPage:true});
+  await page.locator('#mute-filters > summary').click();
+  assert.equal(await page.locator('#mute-filters').evaluate(e=>e.open),false);
+  await page.evaluate(()=>{location.hash='mute-filters';});await page.locator('#mute-filters[open]').waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
   await page.evaluate(()=>window.dispatchEvent(new Event('reader:private-cleared')));await page.getByText('Sign in as the owner to manage sources.').waitFor();assert.equal(await page.getByRole('article').count(),0);
   assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
