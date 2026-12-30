@@ -1,3 +1,4 @@
+import { sqliteWrite } from './lib/sqlite-write.js';
 import { publicDestination } from './services/public-fetch.js';
 import { SCALE_ENGINEER_BLOG } from './services/scale-engineer.js';
 import { articleMedia } from './services/article-media.js';
@@ -103,11 +104,11 @@ fastify.post<{
   if (type === 'scale-engineer' && feed_url !== SCALE_ENGINEER_BLOG)
     return reply.code(400).send({ error: 'Unsupported Scale Engineer index URL' });
 
-  await prisma.source.upsert({
+  await sqliteWrite(prisma, tx => tx.source.upsert({
     where: { feedUrl: feed_url },
     update: {},
     create: { type, feedUrl: feed_url, title },
-  });
+  }));
 
   return { success: true };
 });
@@ -171,11 +172,11 @@ fastify.post<{ Params: { id: string } }>('/api/articles/:id/read', async (reques
 
   const userEmail = request.userEmail;
 
-  await prisma.userArticleState.upsert({
+  await sqliteWrite(prisma, tx => tx.userArticleState.upsert({
     where: { articleId_userEmail: { articleId, userEmail } },
     update: { isRead: true, readAt: new Date() },
     create: { articleId, userEmail, isRead: true, readAt: new Date() },
-  });
+  }));
 
   return { success: true };
 });
@@ -191,11 +192,11 @@ fastify.post<{ Params: { id: string } }>('/api/articles/:id/star', async (reques
 
   const newStarred = !current?.isStarred;
 
-  await prisma.userArticleState.upsert({
+  await sqliteWrite(prisma, tx => tx.userArticleState.upsert({
     where: { articleId_userEmail: { articleId, userEmail } },
     update: { isStarred: newStarred, starredAt: newStarred ? new Date() : null },
     create: { articleId, userEmail, isStarred: newStarred, starredAt: newStarred ? new Date() : null },
-  });
+  }));
 
   return { success: true };
 });

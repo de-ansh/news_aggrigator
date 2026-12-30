@@ -1,3 +1,4 @@
+import { sqliteWrite } from '../lib/sqlite-write.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { articleLanguage } from './language.js';
@@ -28,8 +29,11 @@ export const pastedTextRoutes: FastifyPluginAsync<{ db: PrismaClient }> = async 
       if (content.wordCount < PASTE_MIN_WORDS) return reply.code(422).send({ error: `That's only ${content.wordCount} words: paste the whole article.` });
       const mediaLinks = encodeMedia(mergeMedia(decodeMedia(article.content?.mediaLinks),decodeMedia(content.mediaLinks)));
       const data = { ...content, mediaLinks, fromFeed: false };
-      await db.articleContent.upsert({ where: { articleId: article.id }, create: { articleId: article.id, ...data }, update: data });
-      await db.article.update({ where: { id: article.id }, data: { status: 'extracted', nextTryAt: null, language: articleLanguage(article.title,content.plainText) } });
+      const language=articleLanguage(article.title,content.plainText);
+      await sqliteWrite(db, async tx => {
+        await tx.articleContent.upsert({ where: { articleId: article.id }, create: { articleId: article.id, ...data }, update: data });
+        await tx.article.update({ where: { id: article.id }, data: { status: 'extracted', nextTryAt: null, language } });
+      });
       return { wordCount: content.wordCount };
     },
   );
