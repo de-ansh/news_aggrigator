@@ -88,3 +88,8 @@
 .header{padding-block:.35rem;}
 .back{display:inline-flex;min-height:44px;align-items:center;}
 @media(max-width:600px){.finishLong{display:none;}.finishShort{display:inline;}.finish{min-height:44px;padding-inline:.45rem;}.header h1{min-width:0;}}
+
+.visitContainer{display:flex;flex-direction:column;height:100dvh;min-height:0}
+.visitContainer .header{flex-shrink:0}
+.visitBody{flex:1;min-height:0;overflow:auto}
+.visitBody>div{height:100%}

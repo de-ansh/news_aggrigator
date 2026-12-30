@@ -1,6 +1,6 @@
 'use client';
 
-import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Book, Collection, addBooks, fetchBooks, removeBook, saveProgress, clearProgress, fetchCollections, createCollection, renameCollection, deleteCollection, setInCollection } from '@/lib/api';
 import { BookCollections, NameForm } from './Collections';
@@ -9,8 +9,10 @@ import { bookCover } from '@/lib/covers';
 import { Kind, SortBy, arrange, progressLabel, searchBooks, shelves } from '@/lib/shelves';
 import { offlineBookIds, removeOfflineBook } from '@/lib/offline-books';
 import { useMe } from '@/lib/useMe';
+import { PRIVATE_CLEARED_EVENT } from '@/lib/reader-audio-focus';
 import { type Format, LABEL, formatOf, withoutExtension } from '@/lib/book-formats';
 import { EditDetails } from './EditDetails';
+import { LIBRARY_STATUSES, filterLibrary, libraryCounts, parseLibraryLayout, type LibraryLayout, type LibraryStatus } from '@/lib/library-view';
 import styles from './page.module.css';
 
 function useCover(book: Book, email: string | undefined, connected: boolean) {
@@ -40,6 +42,7 @@ type CardProps = {
   email?: string;
   connected: boolean;
   offline: boolean;
+  layout?: LibraryLayout;
   onRemove: (book: Book) => void;
   onRemoveDownload: (book: Book) => void;
   onFinish: (book: Book) => void;
@@ -54,7 +57,7 @@ function Cover({ book, cover, offline }: { book: Book; cover: string | null; off
       onClick={offlineLink}
       className={styles.cover}
       aria-label={`Open ${plainTitle(book)}`}
-      style={cover ? undefined : { background: `linear-gradient(160deg, hsl(${hue(book.title)} 35% 32%), hsl(${hue(book.title)} 30% 20%))`, color: '#f4f1ea' }}
+      style={cover ? undefined : { background: `hsl(${hue(book.title)} 28% 29%)`, color: '#f4f1ea' }}
     >
       {cover ? (
         <img src={cover} alt="" className={styles.coverImage} />
@@ -73,10 +76,27 @@ function Cover({ book, cover, offline }: { book: Book; cover: string | null; off
 function BookMenu({ book, offline, onRemove, onRemoveDownload, onFinish, onCollections, onEdit }: Pick<CardProps, 'book' | 'offline' | 'onRemove' | 'onRemoveDownload' | 'onFinish' | 'onCollections' | 'onEdit'>) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef=useRef<HTMLDivElement>(null);
+  const [placement,setPlacement]=useState<{left:number;top:number}|null>(null);
+  useLayoutEffect(()=>{
+    if(!open){setPlacement(null);return;}
+    const place=()=>{
+      const button=ref.current?.querySelector('button'),panel=panelRef.current;
+      if(!button||!panel)return;
+      const r=button.getBoundingClientRect(),box=panel.getBoundingClientRect();
+      const left=Math.max(8,Math.min(r.right-box.width,innerWidth-box.width-8));
+      const roomBelow=innerHeight-r.bottom-8;
+      const top=roomBelow>=box.height? r.bottom+4:Math.max(8,Math.min(r.top-box.height-4,innerHeight-box.height-8));
+      setPlacement({left,top});
+    };
+    place();window.addEventListener('resize',place);window.addEventListener('scroll',place,{capture:true,passive:true});
+    return()=>{window.removeEventListener('resize',place);window.removeEventListener('scroll',place,true);};
+  },[open]);
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !ref.current?.contains(e.target as Node)) setOpen(false);
+      if (e instanceof KeyboardEvent && e.key === 'Escape') { e.preventDefault(); setOpen(false); ref.current?.querySelector('button')?.focus({preventScroll:true}); }
+      else if (!(e instanceof KeyboardEvent) && !ref.current?.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', close);
     document.addEventListener('keydown', close);
@@ -91,22 +111,22 @@ function BookMenu({ book, offline, onRemove, onRemoveDownload, onFinish, onColle
         ⋯
       </button>
       {open && (
-        <div className={styles.menu} role="menu">
-          <button role="menuitem" onClick={() => (setOpen(false), onCollections(book))}>
+        <div className={styles.menu} ref={panelRef} style={placement?{left:placement.left,top:placement.top}:{visibility:'hidden'}} role="group" aria-label={`Actions for ${plainTitle(book)}`}>
+          <button onClick={() => (setOpen(false), onCollections(book))}>
             Collections…
           </button>
-          <button role="menuitem" onClick={() => (setOpen(false), onFinish(book))}>
+          <button onClick={() => (setOpen(false), onFinish(book))}>
             {book.progress?.finished ? 'Mark as unread' : 'Mark as finished'}
           </button>
-          <button role="menuitem" onClick={() => (setOpen(false), onEdit(book))}>
+          <button onClick={() => (setOpen(false), onEdit(book))}>
             Edit details…
           </button>
           {offline ? (
-            <button role="menuitem" onClick={() => (setOpen(false), onRemoveDownload(book))}>Remove offline copy</button>
+            <button onClick={() => (setOpen(false), onRemoveDownload(book))}>Remove offline copy</button>
           ) : (
-            <button role="menuitem" onClick={() => window.location.assign(`/book/${book.id}`)}>Open to download…</button>
+            <button onClick={() => window.location.assign(`/book/${book.id}`)}>Open to download…</button>
           )}
-          <button role="menuitem" className={styles.danger} onClick={() => (setOpen(false), onRemove(book))}>
+          <button className={styles.danger} onClick={() => (setOpen(false), onRemove(book))}>
             Remove from shelf
           </button>
         </div>
@@ -115,22 +135,20 @@ function BookMenu({ book, offline, onRemove, onRemoveDownload, onFinish, onColle
   );
 }
 
-function BookCard({ book, email, connected, offline, onRemove, onRemoveDownload, onFinish, onCollections, onEdit }: CardProps) {
+function BookCard({ book, email, connected, offline, layout='covers', onRemove, onRemoveDownload, onFinish, onCollections, onEdit }: CardProps) {
   const cover = useCover(book, email, connected);
   const percent = Math.round((book.progress?.percent ?? 0) * 100);
   return (
-    <div className={styles.card}>
+    <div className={`${styles.card} ${layout==='list'?styles.listCard:''}`}>
       <Cover book={book} cover={cover} offline={offline} />
-      <Link href={`/book/${book.id}`} onClick={offlineLink} className={styles.cardTitle}>
-        {plainTitle(book)}
-      </Link>
-      {book.author && <span className={styles.cardAuthor}>{book.author}</span>}
-      <div className={styles.meta}>
-        <div className={styles.bar} aria-hidden>
-          <div style={{ width: `${percent}%` }} />
+      <div className={styles.cardInfo}>
+        <Link href={`/book/${book.id}`} onClick={offlineLink} className={styles.cardTitle}>{plainTitle(book)}</Link>
+        {book.author && <span className={styles.cardAuthor}>{book.author}</span>}
+        <div className={styles.meta}>
+          <div className={styles.bar} role="progressbar" aria-label={`Reading progress: ${plainTitle(book)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><div style={{ width: `${percent}%` }} /></div>
+          <span>{layout==='list'?`${LABEL[formatOf(book.mimeType)]} · `:''}{progressLabel(book)}{layout==='list'&&offline?' · Offline':''}</span>
+          <BookMenu book={book} offline={offline} onRemoveDownload={onRemoveDownload} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} onEdit={onEdit} />
         </div>
-        <span>{progressLabel(book)}</span>
-        <BookMenu book={book} offline={offline} onRemoveDownload={onRemoveDownload} onRemove={onRemove} onFinish={onFinish} onCollections={onCollections} onEdit={onEdit} />
       </div>
     </div>
   );
@@ -149,7 +167,7 @@ function ContinueCard({ book, email, connected, offline, onRemove, onRemoveDownl
         </Link>
         {book.author && <span className={styles.cardAuthor}>{book.author}</span>}
         <span className={styles.continueWhere}>{progressLabel(book)}</span>
-        <div className={styles.bar} aria-label={`${percent}% read`}>
+        <div className={styles.bar} role="progressbar" aria-label={`Reading progress: ${plainTitle(book)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
           <div style={{ width: `${percent}%` }} />
         </div>
         <div className={styles.continueActions}>
@@ -165,7 +183,7 @@ function ContinueCard({ book, email, connected, offline, onRemove, onRemoveDownl
 
 type ShelfProps = Omit<CardProps, 'book' | 'offline'> & { title: string; books: Book[]; offlineIds: Set<string>; large?: boolean };
 
-function Shelf({ title, books, offlineIds, large, ...rest }: ShelfProps) {
+function Shelf({ title, books, offlineIds, large, layout='covers', ...rest }: ShelfProps) {
   if (books.length === 0) return null;
   const Card = large ? ContinueCard : BookCard;
   return (
@@ -173,9 +191,9 @@ function Shelf({ title, books, offlineIds, large, ...rest }: ShelfProps) {
       <h2>
         {title} <span className={styles.count}>{books.length}</span>
       </h2>
-      <div className={large ? styles.continueGrid : styles.grid}>
+      <div className={large ? styles.continueGrid : layout==='list'?styles.listGrid:styles.grid}>
         {books.map((b) => (
-          <Card key={b.id} book={b} offline={offlineIds.has(b.driveFileId)} {...rest} />
+          <Card key={b.id} book={b} offline={offlineIds.has(b.driveFileId)} layout={layout} {...rest} />
         ))}
       </div>
     </section>
@@ -184,13 +202,9 @@ function Shelf({ title, books, offlineIds, large, ...rest }: ShelfProps) {
 
 const VIEW_KEY = 'reader.library.view';
 
-function SearchResults({ books, query, ...rest }: Omit<ShelfProps, 'title'> & { query: string }) {
-  if (books.length === 0) return <p className={styles.empty} role="status">No books match “{query}”.</p>;
-  return <Shelf title={`${books.length === 1 ? 'Book' : 'Books'} found`} books={books} {...rest} />;
-}
-
 export default function LibraryPage() {
   const me = useMe();
+  const cleared=useRef(false);
   const [books, setBooks] = useState<Book[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -200,6 +214,9 @@ export default function LibraryPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [sort, setSort] = useState<SortBy>('read');
   const [kind, setKind] = useState<Kind>('all');
+  const [layout,setLayout]=useState<LibraryLayout>('covers');
+  const [status,setStatus]=useState<LibraryStatus>('all');
+  const [showFilters,setShowFilters]=useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [collectionId, setCollectionId] = useState<number | null>(null); // null: all books
   const [naming, setNaming] = useState<'new' | 'rename' | null>(null);
@@ -208,8 +225,8 @@ export default function LibraryPage() {
   const [driveLogin, setDriveLogin] = useState<'connected' | 'not-connected' | 'not-available' | null>(null);
   // A token without any popup, when the server keeps this user's Drive login: covers fill in on open.
   useEffect(() => {
-    if (!me || !googleConfigured()) return;
-    quietDriveToken(me.email).then((t) => t && setConnected(true)).catch(() => {}).finally(() => driveLoginState().then(setDriveLogin).catch(() => {}));
+    if (!me || !googleConfigured() || cleared.current) return;
+    quietDriveToken(me.email).then((t) => {if(t&&!cleared.current)setConnected(true);}).catch(() => {}).finally(() => {if(!cleared.current)void driveLoginState().then(value=>{if(!cleared.current)setDriveLogin(value);}).catch(() => {});});
   }, [me]);
   useEffect(() => {
     try {
@@ -217,21 +234,23 @@ export default function LibraryPage() {
       if (['read', 'added', 'title'].includes(v.sort)) setSort(v.sort);
       if (['all', 'pdf', 'epub', 'mobi', 'cbz'].includes(v.kind)) setKind(v.kind);
       if (typeof v.collection === 'number') setCollectionId(v.collection);
+      setLayout(parseLibraryLayout(v.layout));
     } catch {}
-    offlineBookIds().then(setOfflineIds).catch(() => {});
+    offlineBookIds().then(ids=>{if(!cleared.current)setOfflineIds(ids);}).catch(() => {});
   }, []);
-  const changeView = (next: { sort?: SortBy; kind?: Kind; collection?: number | null }) => {
-    const v = { sort, kind, collection: collectionId, ...next };
+  const changeView = (next: { sort?: SortBy; kind?: Kind; collection?: number | null; layout?:LibraryLayout }) => {
+    const v = { sort, kind, collection: collectionId, layout, ...next };
     setSort(v.sort);
     setKind(v.kind);
     setCollectionId(v.collection);
-    localStorage.setItem(VIEW_KEY, JSON.stringify(v));
+    setLayout(v.layout);
+    try{localStorage.setItem(VIEW_KEY, JSON.stringify(v));}catch{}
   };
 
   // "/" jumps to the search box from anywhere on the page, as on most sites with search.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== '/' || (e.target as HTMLElement).closest('input, textarea')) return;
+      if (e.key !== '/' || e.metaKey||e.ctrlKey||e.altKey||(e.target instanceof HTMLElement&&(e.target.isContentEditable||e.target.closest('input,textarea,select')))) return;
       e.preventDefault();
       searchRef.current?.focus();
     };
@@ -243,10 +262,10 @@ export default function LibraryPage() {
     () =>
       Promise.all([
         fetchBooks()
-          .then(setBooks)
-          .catch(() => setError('Could not load your library.')),
+          .then(rows=>{if(!cleared.current)setBooks(rows);})
+          .catch(() => {if(!cleared.current)setError('Could not load your library.');}),
         fetchCollections()
-          .then(setCollections)
+          .then(rows=>{if(!cleared.current)setCollections(rows);})
           .catch(() => {}), // without them the library still works
       ]),
     [],
@@ -272,7 +291,7 @@ export default function LibraryPage() {
   };
   const removeCollection = async () => {
     if (!chosen || !confirm(`Delete the collection "${chosen.name}"? Its books stay in your library.`)) return;
-    await deleteCollection(chosen.id).catch(() => setError('Could not delete the collection.'));
+    try{await deleteCollection(chosen.id);}catch{setError('Could not delete the collection.');return;}
     setCollections((cs) => cs.filter((c) => c.id !== chosen.id));
     changeView({ collection: null });
   };
@@ -298,7 +317,7 @@ export default function LibraryPage() {
   useEffect(() => void load(), [load]);
 
   const handleAdd = async () => {
-    if (!me) return;
+    if (!me||cleared.current) return;
     setAdding(true);
     setError(null);
     setNotice(null);
@@ -309,12 +328,14 @@ export default function LibraryPage() {
     const refusedAll: string[] = [];
     try {
       const token = await getDriveToken(me.email);
+      if(cleared.current)return;
       setConnected(true);
       driveLoginState().then(setDriveLogin).catch(() => {});
       // On touchscreens (iPad) Google's picker selects only one file per tap, so reopen it until the user cancels.
       const oneAtATime = window.matchMedia('(pointer: coarse)').matches;
       for (;;) {
         const { books: picked, refused } = await pickBooks(token);
+        if(cleared.current)return;
         restore();
         refusedAll.push(...refused);
         if (picked.length === 0) {
@@ -340,13 +361,18 @@ export default function LibraryPage() {
             : `${skippedAll.length} books were already on your shelf and were skipped.`,
         );
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not add books.');
+      if(!cleared.current)setError(e instanceof Error ? e.message : 'Could not add books.');
     } finally {
       setAdding(false);
     }
   };
 
   const [editing, setEditing] = useState<Book | null>(null);
+  useEffect(()=>{
+    const clear=()=>{cleared.current=true;setBooks([]);setCollections([]);setOfflineIds(new Set());setQuery('');setConnected(false);setDriveLogin(null);setEditing(null);setCollectionsFor(null);setNaming(null);setError(null);setNotice(null);};
+    window.addEventListener(PRIVATE_CLEARED_EVENT,clear);
+    return()=>window.removeEventListener(PRIVATE_CLEARED_EVENT,clear);
+  },[]);
 
   const handleRemove = async (book: Book) => {
     if (!confirm(`Remove "${book.title}" from your shelf? The file stays in your Google Drive.`)) return;
@@ -381,16 +407,21 @@ export default function LibraryPage() {
   // PDF and EPUB always; MOBI and CBZ once there are some (or one is the filter now).
   const kinds: ('all' | Format)[] = ['all', 'pdf', 'epub', ...(['mobi', 'cbz'] as const).filter((f) => kind === f || books?.some((b) => formatOf(b.mimeType) === f))];
   const shown = arrange(chosen ? (books ?? []).filter((b) => chosen.bookIds.includes(b.id)) : (books ?? []), sort, kind);
+  const searched=searchBooks(shown,query);
+  const counts=libraryCounts(searched,offlineIds);
+  const filtered=filterLibrary(searched,status,offlineIds);
   const s = shelves(shown);
   const continuing = new Set(s.continueReading.map((b) => b.id));
-  const card = { email: me?.email, connected, offlineIds, onRemove: handleRemove, onRemoveDownload: handleRemoveDownload, onFinish: handleFinish, onCollections: setCollectionsFor, onEdit: setEditing };
+  const card = { email: me?.email, connected, offlineIds, layout, onRemove: handleRemove, onRemoveDownload: handleRemoveDownload, onFinish: handleFinish, onCollections: setCollectionsFor, onEdit: setEditing };
 
+  const filtering=Boolean(query.trim()||status!=='all'||kind!=='all'||chosen);
+  const clearFilters=()=>{setQuery('');setStatus('all');setNaming(null);changeView({kind:'all',collection:null});};
   return (
     <div className={styles.container}>
       {editing && <EditDetails book={editing} onSaved={load} onClose={() => setEditing(null)} />}
       <header className={styles.header}>
         <div className={styles.headerContent}>
-          <h1>Library</h1>
+          <div className={styles.heading}><h1>Library</h1><p>{books? `${books.length} ${books.length===1?'book':'books'} · Your personal shelf`:'Your personal shelf'}</p></div><Link href='/vault' className={styles.vaultLink}>Knowledge Vault</Link>
           {googleConfigured() ? (
             <button className={styles.add} onClick={handleAdd} disabled={adding || !me}>
               {adding ? 'Adding…' : 'Add books'}
@@ -401,14 +432,14 @@ export default function LibraryPage() {
 
       <main className={styles.main}>
         {!googleConfigured() && <p className={styles.empty}>Book library isn&apos;t set up yet.</p>}
-        {error && <p className={styles.error}>{error}</p>}
+        {error && <div className={styles.error} role='alert'>{error}{books===null?<button className={styles.retry} onClick={()=>{setError(null);void load();}}>Try again</button>:<button className={styles.dismiss} onClick={()=>setError(null)} aria-label='Dismiss library error'>Dismiss</button>}</div>}
         {notice && (
           <p className={styles.notice} role="status">
             {notice}
           </p>
         )}
         {driveLogin === 'not-connected' && me && googleConfigured() && (
-          <p className={styles.driveLine}>
+          <p className={`${styles.driveLine} ${styles.driveConnect}`}>
             Connect once to open Drive books on all your devices without signing in again.{' '}
             <button onClick={async () => {
               setError(null);
@@ -417,23 +448,30 @@ export default function LibraryPage() {
             }}>Connect Google Drive</button>
           </p>
         )}
-        {books === null && !error && <p className={styles.empty}>Loading…</p>}
+        {books === null && !error && <p className={styles.empty} role='status'>Loading your shelf…</p>}
         {books?.length === 0 && googleConfigured() && (
           <p className={styles.empty}>No books yet. Use “Add books” to pick PDFs or EPUBs from your Google Drive.</p>
         )}
         {books && books.length > 0 && (
           <div className={styles.toolbar}>
-            <input
+            <div className={styles.searchRow}><input
               ref={searchRef}
               type="search"
               className={styles.search}
-              placeholder="Search your books"
-              aria-label="Search your books by title"
+              placeholder="Search by title or author"
+              aria-label="Search your books by title or author"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
             />
-            <div className={styles.segmented} role="group" aria-label="Show">
+            <div className={styles.layoutSwitch} role="group" aria-label="Shelf layout">
+              <button type="button" aria-label="Cover view" aria-pressed={layout==='covers'} onClick={()=>changeView({layout:'covers'})}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="3" width="7" height="8" rx="1"/><rect x="14" y="3" width="7" height="8" rx="1"/><rect x="3" y="15" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/></svg><span>Covers</span></button>
+              <button type="button" aria-label="List view" aria-pressed={layout==='list'} onClick={()=>changeView({layout:'list'})}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M3 5h2m4 0h12M3 12h2m4 0h12M3 19h2m4 0h12"/></svg><span>List</span></button>
+            </div></div>
+            <div className={styles.statusTabs} role="group" aria-label="Reading status">{LIBRARY_STATUSES.map(item=><button key={item.id} type="button" aria-pressed={status===item.id} onClick={()=>setStatus(item.id)}>{item.label} <span>{counts[item.id]}</span></button>)}{filtering&&<button className={styles.clearFilters} type="button" onClick={clearFilters}>Clear filters</button>}</div>
+            <button type="button" className={styles.filterToggle} aria-expanded={showFilters} aria-controls="library-secondary-filters" onClick={()=>setShowFilters(v=>!v)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="7" cy="7" r="2" fill="var(--bg)"/><circle cx="16" cy="12" r="2" fill="var(--bg)"/><circle cx="10" cy="17" r="2" fill="var(--bg)"/></svg><span>Format, collection &amp; sort</span><span className={styles.filterCount}>{(kind!=='all'?1:0)+(chosen?1:0)+(sort!=='read'?1:0)||''}</span></button>
+            <div className={styles.filterRow} id="library-secondary-filters" data-open={showFilters}>
+            <div className={styles.segmented} role="group" aria-label="Book format">
               {kinds.map((k) => (
                 <button key={k} aria-pressed={kind === k} onClick={() => changeView({ kind: k })}>
                   {k === 'all' ? 'All' : LABEL[k]}
@@ -478,10 +516,11 @@ export default function LibraryPage() {
               <option value="added">Recently added</option>
               <option value="title">Title</option>
             </select>
+            </div>
           </div>
         )}
-        {query.trim() && books ? (
-          <SearchResults books={searchBooks(shown, query)} query={query.trim()} {...card} />
+        {books&&(query.trim()||status!=='all') ? (
+          filtered.length?<Shelf title={query.trim()?`Search results`:LIBRARY_STATUSES.find(x=>x.id===status)!.label} books={filtered} {...card}/>:<div className={styles.emptyState} role="status"><h2>No matching books</h2><p>Try a different title, author or reading status.</p><button type="button" onClick={clearFilters}>Clear filters</button></div>
         ) : (
           <>
             <Shelf title="Continue reading" books={s.continueReading} large {...card} />

@@ -32,6 +32,9 @@ import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
 import styles from './page.module.css';
+import {useVaultVisit} from '@/lib/useVaultVisit';
+import {isMarkFragment,verifiedSpan} from '@/lib/vault-visit';
+import VaultVisitBanner from '@/components/VaultVisitBanner';
 
 const POSITIONS_KEY = 'reader.article.positions';
 const MAX_POSITIONS = 300;
@@ -53,6 +56,7 @@ export default function ArticlePage() {
   const params = useParams();
   const router = useRouter();
   const id = parseInt(params.id as string);
+  const visit=useVaultVisit(`articles/${id}`);
   const [article, setArticle] = useState<Article | null>(null);
   const [loading, setLoading] = useState(true);
   const [saveProblem,setSaveProblem]=useState('');
@@ -241,7 +245,7 @@ export default function ArticlePage() {
   }, []);
 
   const restoreSynced=useCallback((position:ArticlePosition)=>{
-    const root=contentRef.current;if(!root)return;
+    const root=contentRef.current;if(!root||isMarkFragment(location.hash))return;
     suppressReadUntil.current=Date.now()+1800;
     requestAnimationFrame(()=>{
       if(!root.isConnected)return;
@@ -250,7 +254,7 @@ export default function ArticlePage() {
       try{localStorage.setItem(POSITIONS_KEY,JSON.stringify(rememberPosition(readPositions(),id,position.fraction,MAX_POSITIONS)));}catch{}
     });
   },[id]);
-  const eligible=Boolean(article&&article.id===id&&!episodeOnly&&article.word_count);
+  const eligible=Boolean(visit.ready&&!visit.active&&article&&article.id===id&&!episodeOnly&&article.word_count);
   const synced=useArticleProgress({id,enabled:eligible,title:article?.title??'',source:article?.source_title??'',onRestore:restoreSynced});
   const {record:recordSynced,flush:flushSynced}=synced;
 
@@ -260,7 +264,7 @@ export default function ArticlePage() {
     const save=debounce((f:number)=>{try{localStorage.setItem(POSITIONS_KEY,JSON.stringify(rememberPosition(readPositions(),id,f,MAX_POSITIONS)));}catch{}},500);
     let frame=0;let lastRecord=0;
     const capture=()=>{
-      if(!eligible||Date.now()<Math.max(suppressReadUntil.current,layoutSuppressUntil.current))return;
+      if(!eligible||isMarkFragment(location.hash)||Date.now()<Math.max(suppressReadUntil.current,layoutSuppressUntil.current))return;
       const f=Math.round(measure()*10000)/10000;
       recordSynced(captureArticlePosition(contentRef.current,f,contentHash.current));
     };
@@ -269,7 +273,7 @@ export default function ArticlePage() {
       cancelAnimationFrame(frame);
       frame=requestAnimationFrame(()=>{
         const f=measure();setFraction(f);
-        const allowed=Date.now()>=Math.max(suppressReadUntil.current,layoutSuppressUntil.current);
+        const allowed=visit.ready&&!visit.active&&!isMarkFragment(location.hash)&&Date.now()>=Math.max(suppressReadUntil.current,layoutSuppressUntil.current);
         if(movement&&allowed&&!episodeOnly){
           save.call(f);
           if(Date.now()-lastRecord>=400){lastRecord=Date.now();capture();}
@@ -289,7 +293,7 @@ export default function ArticlePage() {
     const onVisibility=()=>{if(document.visibilityState==='hidden')persist();};
     document.addEventListener('visibilitychange',onVisibility);window.addEventListener('pagehide',persist);
     return()=>{document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',persist);cancelAnimationFrame(frame);save.flush();trailing.flush();window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onResize);};
-  },[id,article?.id,eligible,measure,episodeOnly,recordSynced,flushSynced]);
+  },[id,article?.id,eligible,measure,episodeOnly,recordSynced,flushSynced,visit.ready,visit.active]);
 
   const handleStar = useCallback(async () => {
     if (!article||savingArticle.current) return;
@@ -354,14 +358,14 @@ export default function ArticlePage() {
     // One highlight set per colour (::highlight(reader-mark-<colour>) in globals.css).
     for (const c of Object.keys(COLOURS) as Colour[]) {
       const ranges = marks.flatMap((m) => {
-        const span = colourOf(m) === c ? parseSpan(m.position) : null;
+        const span = m.id!==visit.mark?.id&&colourOf(m) === c ? parseSpan(m.position) : null;
         const r = span && rangeIn(root, span.start, span.end);
         return r ? [r] : [];
       });
       CSS.highlights.set(`reader-mark-${c}`, new Highlight(...ranges));
     }
     return () => (Object.keys(COLOURS) as Colour[]).forEach((c) => CSS.highlights.delete(`reader-mark-${c}`));
-  }, [marks, article]);
+  }, [marks, article,visit.mark]);
 
   const highlightPicked = async (color: Colour, withNote: boolean) => {
     if (!picked) return;
@@ -415,6 +419,25 @@ export default function ArticlePage() {
     setShowMarks(null);
     if(moreRef.current)moreRef.current.open=false;
   }, [id]);
+
+  // Visit an owner-resolved mark after the actual article DOM is in place. Keep all progress writes disabled
+  // for the whole visit, including scrolling, focus changes, pagehide and delayed initialization.
+  useEffect(()=>{
+    if(!visit.active||!visit.mark||loading||article?.id!==id)return;
+    const root=contentRef.current,span=parseSpan(visit.mark.position);
+    const at=root&&span?verifiedSpan(root.textContent??'',span.start,span.end,visit.mark.excerpt):null;
+    const range=root&&at?rangeIn(root,at.start,at.end):null;
+    if(!root||!range||!range.getClientRects().length){visit.report('changed');return;}
+    const frame=requestAnimationFrame(()=>{
+      if(!root.isConnected)return;
+      window.scrollBy({top:range.getBoundingClientRect().top-window.innerHeight*.44,behavior:'instant'});
+      if(typeof CSS!=='undefined'&&'highlights' in CSS)CSS.highlights.set('reader-vault-visit',new Highlight(range));
+      visit.report('found');
+    });
+    return()=>{cancelAnimationFrame(frame);if(typeof CSS!=='undefined'&&'highlights' in CSS)CSS.highlights.delete('reader-vault-visit');};
+    // report is tied to the current visit; do not jump repeatedly when status or scroll changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[visit.active,visit.mark,loading,article?.id,html,id]);
 
   const goToMark = (position: string) => {
     const span = parseSpan(position);
@@ -494,7 +517,7 @@ export default function ArticlePage() {
           </button>
           <div className={styles.chromeContext}>
             <span className={styles.chromeTitle}>{article.title}</span>
-            {!episodeOnly&&left!==null&&<span className={styles.chromeProgress}>{Math.round(fraction*100)}% read · {left>0?`${left} min left`:'At the end'}{synced.status==='local'?' · saved on this device':''}</span>}
+            {!episodeOnly&&left!==null&&<span className={styles.chromeProgress}>{Math.round(fraction*100)}% {visit.active?'through article':'read'} · {left>0?`${left} min left`:'At the end'}{synced.status==='local'?' · saved on this device':''}</span>}
           </div>
           <div className={styles.chromeTools}>
             {Boolean(article.word_count)&&<button type="button" className={styles.listenAction} disabled={naturalVoice===null} aria-pressed={listening} title={listening?'Stop listening':naturalVoice===null?'Checking available voices':naturalVoice?'Listen with the private natural neural voice':speechOk?'Read aloud with an installed device voice':'Listen with the private basic voice'} onClick={()=>listening?stopListening():setListeningMode(naturalVoice?'natural':speechOk?'device':'basic')}>
@@ -520,7 +543,8 @@ export default function ArticlePage() {
             {focusMode&&<button type="button" ref={focusExit} className={styles.focusExit} onClick={()=>setReaderFocus(false)} aria-label="Exit focus mode" title="Exit focus (Esc)"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3v6H3m12-6v6h6M3 15h6v6m12-6h-6v6"/></svg><span>Exit focus</span></button>}
           </div>
         </div>
-        {synced.conflict&&<div className={styles.syncConflict} role="status">
+        {visit.active&&<VaultVisitBanner status={visit.status} retry={visit.retry}/>}
+        {!visit.active&&synced.conflict&&<div className={styles.syncConflict} role="status">
           <span>Reading position changed on another device{synced.conflict.remote?` (${Math.round(synced.conflict.remote.fraction*100)}% read)`:''}.</span>
           <div><button type="button" onClick={()=>synced.resolve(true)}>Go there</button><button type="button" onClick={()=>synced.resolve(false)}>Keep this spot</button></div>
         </div>}
@@ -686,7 +710,7 @@ export default function ArticlePage() {
           {problem}
         </div>
       )}
-      {resumed && fraction < 0.97 && (
+      {!visit.active && resumed && fraction < 0.97 && (
         <button className={styles.resumed} onClick={()=>{synced.record(initialPosition,true);restoreSynced(initialPosition);setResumed(false);}}>
           Continued where you left off · Start over
         </button>

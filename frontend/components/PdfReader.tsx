@@ -18,6 +18,10 @@ import { ContentsEntry, flattenContents } from '@/lib/contents';
 import { Contents, Scrubber, useContentsPanel } from './Contents';
 import { Marks } from './Marks';
 import { useMarks } from '@/lib/useMarks';
+import type {Mark} from '@/lib/api';
+import type {VisitStatus} from '@/lib/useVaultVisit';
+import {verifiedSpan} from '@/lib/vault-visit';
+import {rangeIn} from '@/lib/text-search';
 import { findMatches, parsePdfMark, pdfMarkPosition, snippet } from '@/lib/text-search';
 import { BookSearch, type SearchRun } from './BookSearch';
 
@@ -32,6 +36,8 @@ type Props = {
   token: string | null;
   data: ArrayBuffer | null;
   startPosition: string | null;
+  visitMark?:Mark|null;
+  onVisitResult?:(status:VisitStatus)=>void;
   onLocation: (position: string, percent: number) => void;
   onMissing: () => void;
   onAuthError: () => void;
@@ -43,7 +49,7 @@ const ZOOMS = [1, 1.25, 1.5, 2, 3];
 const KEEP_RENDERED = 8; // drawn pages kept for instant turns (this view, 2 ahead, 1 behind); each can take tens of MB
 const DOUBLE_TAP_MS = 280;
 
-export default function PdfReader({ bookId, title, fileId, token, data, startPosition, onLocation, onMissing, onAuthError }: Props) {
+export default function PdfReader({ bookId, title, fileId, token, data, startPosition, onLocation, onMissing, onAuthError, visitMark, onVisitResult }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [page, setPage] = useState(() => Math.max(1, Number(startPosition) || 1));
   const pageRef = useRef(page);
@@ -352,6 +358,7 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
     if (created && withNote) setShowMarks({ editId: created.id });
   };
 
+  const [visitMatch,setVisitMatch]=useState<{id:number;page:number;start:number;end:number}|null>(null);
   // Draw highlights, and the words of the last search, over the pages on the stage.
   useEffect(() => {
     for (const box of Array.from(stageRef.current?.querySelectorAll<HTMLElement>(`.${styles.pdfPage}`) ?? [])) {
@@ -361,13 +368,45 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
       if (!layer || !paint) continue;
       const ranges: { start: number; end: number; cls: string; bg?: string }[] = [];
       for (const m of marks) {
+        if(m.id===visitMark?.id)continue; // the linked mark is painted only after verification
         const at = m.kind === 'highlight' ? parsePdfMark(m.position) : null;
         if (at?.page === n && at.start !== null && at.end !== null) ranges.push({ start: at.start, end: at.end, cls: styles.pageHighlight, bg: COLOURS[colourOf(m)].css });
       }
+      if(visitMark&&visitMatch?.id===visitMark.id&&visitMatch.page===n)ranges.push({...visitMatch,cls:styles.pageFound});
       if (found) for (const f of findMatches(layer.textContent ?? '', found)) ranges.push({ ...f, cls: styles.pageFound });
       paintRanges(box, layer, paint, ranges);
     }
-  }, [marks, found, shown]);
+  }, [marks, found, shown,visitMark,visitMatch]);
+
+  const visitPdf=useRef<{mark:Mark;done:boolean}|null>(null);
+  useEffect(()=>{
+    if(!pdf||!visitMark){visitPdf.current=null;setVisitMatch(null);return;}
+    if(visitPdf.current?.mark===visitMark)return;
+    visitPdf.current={mark:visitMark,done:false};
+    const at=parsePdfMark(visitMark.position);
+    if(!at||!Number.isSafeInteger(at.page)||at.page<1||at.page>pdf.numPages){visitPdf.current.done=true;onVisitResult?.('changed');return;}
+    setPage(at.page);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[pdf,visitMark]);
+  useEffect(()=>{
+    const pending=visitPdf.current;
+    if(!pdf||!visitMark||!pending||pending.done||pending.mark!==visitMark)return;
+    const at=parsePdfMark(visitMark.position);
+    if(!at||at.page!==page)return;
+    const box=stageRef.current?.querySelector<HTMLElement>(`[data-page="${page}"]`);
+    const layer=box?.querySelector('.textLayer');
+    if(!box||!layer)return;
+    pending.done=true;
+    if(visitMark.kind==='bookmark'&&at.start===null){onVisitResult?.('found');return;}
+    const span=at.start!==null&&at.end!==null?verifiedSpan(layer.textContent??'',at.start,at.end,visitMark.excerpt):null;
+    const range=span&&rangeIn(layer,span.start,span.end);
+    if(!range||!range.getClientRects().length){onVisitResult?.('changed');return;}
+    if(span)setVisitMatch({id:visitMark.id,page,...span});
+    const stage=stageRef.current;
+    if(stage)stage.scrollBy({top:range.getBoundingClientRect().top-stage.getBoundingClientRect().top-stage.clientHeight/2,behavior:'instant'});
+    onVisitResult?.('found');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[pdf,visitMark,page,shown]);
 
   // Search: page by page through the text, results as they come.
   const runSearch = useCallback<SearchRun<number>>(

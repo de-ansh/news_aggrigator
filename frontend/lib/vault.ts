@@ -2,7 +2,13 @@ export type VaultItem = {
   key:string; kind:'book'|'article'; title:string; source:string; excerpt:string; note:string;
   position:string; tags:string[]; type:string; id:number; date:string;
 };
-export function vaultLink(item:VaultItem){return '/' + item.kind + '/' + item.id;}
+export function vaultLink(item:VaultItem){
+  const root = '/' + item.kind + '/' + item.id;
+  const prefix = item.kind === 'article' ? 'a' : 'm';
+  const mark = /^(?:a|m)([1-9]\d{0,14})$/.exec(item.key);
+  if(item.position && (item.type==='highlight'||item.type==='bookmark') && item.key.startsWith(prefix) && mark) return root+'#mark-'+mark[1];
+  return root;
+}
 const escaped = (s:string) => s.replace(/[\\`*_{}\[\]()<>#+.!|~]/g, '\\$&').replace(/\r?\n/g, ' ');
 export function vaultMarkdown(items:VaultItem[], origin:string):string {
   const root = new URL(origin); if(!['http:','https:'].includes(root.protocol))throw new Error('Invalid origin');
