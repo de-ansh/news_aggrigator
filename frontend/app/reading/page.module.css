@@ -36,3 +36,21 @@
 }
 @media(min-width:768px) and (max-width:999px){.readingPage {padding:2rem 2.5rem;}}
 @media(pointer:coarse){.nav a,.page button {min-height:44px;display:inline-flex;align-items:center;}}
+
+/* Private sync status lives next to the listening list, not over the article view. */
+.queueSync{display:flex;align-items:flex-start;justify-content:space-between;gap:.65rem 1rem;flex-wrap:wrap;border:1px solid var(--border);border-radius:8px;padding:.75rem .9rem;margin:0 0 1rem;background:var(--bg-alt);font-size:.86rem}
+.queueSync>div:first-child{flex:1 1 190px;min-width:0}
+.queueSync strong{font-weight:650}
+.queueSync p{line-height:1.45;color:var(--text-muted);margin:.3rem 0;font-size:.82rem}
+.queueConflict{flex-basis:100%;min-width:0}
+.queueCompare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;margin:.65rem 0}
+.queueCompare>div{border:1px solid var(--border);border-radius:6px;background:var(--bg);padding:.55rem;min-width:0}
+.queueCompare ol{padding-left:1.2rem;margin:.4rem 0;color:var(--text-muted);font-size:.78rem;overflow-wrap:anywhere}
+@media(max-width:480px){.queueCompare{grid-template-columns:1fr}}
+
+.queueStart {display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin:1.25rem 0;padding:1rem 0;border-bottom:1px solid var(--border);}
+.queueStart > div {flex:1 1 220px;min-width:0;}
+.queueStart strong {font-size:.95rem;}
+.queueStart p {margin:.3rem 0 0;color:var(--text-muted);font-size:.83rem;line-height:1.4;}
+.queueStart label {display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;font-size:.8rem;min-width:0;}
+.queueStart select {color:var(--text);background:var(--bg-alt);border:1px solid var(--border);border-radius:4px;padding:.55rem;max-width:100%;font:inherit;}

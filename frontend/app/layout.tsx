@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import EpisodePlayerProvider from '@/components/EpisodePlayer';
+import {ListenQueueProvider} from '@/components/ListenQueueProvider';
 import OfflineSupport from '@/components/OfflineSupport';
 import WorkspaceNavigation from '@/components/WorkspaceNavigation';
 import { THEME_SCRIPT } from '@/lib/theme';
@@ -28,10 +29,10 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>
-        <OfflineSupport><EpisodePlayerProvider><div className="layoutContainer">
+        <OfflineSupport><ListenQueueProvider><EpisodePlayerProvider><div className="layoutContainer">
           <WorkspaceNavigation/>
           {children}
-        </div></EpisodePlayerProvider></OfflineSupport>
+        </div></EpisodePlayerProvider></ListenQueueProvider></OfflineSupport>
       </body>
     </html>
   );

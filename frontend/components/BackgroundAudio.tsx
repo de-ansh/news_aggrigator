@@ -6,10 +6,11 @@ import {SpeechBatcher,SectionLookahead,sectionIndex} from '@/lib/background-audi
 import type {SpeechChunk} from '@/lib/read-aloud';
 import styles from './Reader.module.css';
 
-type Props={source:()=>AsyncIterator<SpeechChunk>;title:string;rate:number;onClose:()=>void;continuous?:boolean;initialVoice?:'neural-ljspeech'|'en-us';prepareOnOpen?:boolean};
+export type BackgroundVoice='neural-ljspeech'|'en-us'|'en-us+m3'|'en-us+f3'|'en-gb'|'en-gb+f3'|'en-in';
+type Props={source:()=>AsyncIterator<SpeechChunk>;title:string;rate:number;onClose:()=>void;continuous?:boolean;initialVoice?:BackgroundVoice;prepareOnOpen?:boolean;inline?:boolean;onFinished?:()=>void;onVoiceChange?:(voice:BackgroundVoice)=>void;onSpeedChange?:(speed:number)=>void};
 
 /** Opt-in server-local speech, delivered as standard media for background/lock-screen controls. */
-export function BackgroundAudio({source,title,rate,onClose,continuous=false,initialVoice,prepareOnOpen=false}:Props){
+export function BackgroundAudio({source,title,rate,onClose,continuous=false,initialVoice,prepareOnOpen=false,inline=false,onFinished,onVoiceChange,onSpeedChange}:Props){
   const audio=useRef<HTMLAudioElement>(null);
   const queue=useRef<SectionLookahead|null>(null);
   const retry=useRef<SpeechChunk[]|null>(null);
@@ -76,7 +77,7 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
       const retryParts=retry.current;
       const section=retryParts?{parts:retryParts,...await prepareBackgroundAudio(retryParts.map(p=>p.text),controller.signal,voice)}:await queue.current.take(voice);
       if(!alive.current||controller.signal.aborted)return;
-      if(!section){setStatus('finished');return;}
+      if(!section){setStatus('finished');onFinished?.();return;}
       const {parts,blob,offsets:times}=section;
       switching.current=true;
       audio.current?.pause();
@@ -105,21 +106,23 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
       try{navigator.mediaSession.setPositionState({duration:a.duration,playbackRate:a.playbackRate,position:Math.min(a.duration,a.currentTime)});}catch{}
     }
   };
-  return <div className={styles.backgroundAudio} role="region" aria-label="Background playback">
-    <p>{voice==='neural-ljspeech'?'Natural neural voice · private Clean Reader server. Listen with the screen off on supported browsers; no third-party service or stored audio.':'Listen with the screen off. Your private Clean Reader server prepares an audio section; no third-party service or stored audio.'}</p>
-    <label>Background voice <select aria-label="Background voice" value={voice} disabled={status==='preparing'||status==='playing'||status==='ready'||status==='paused'} onChange={e=>{queue.current?.cancel();setVoice(e.target.value);try{localStorage.setItem('reader-background-voice',e.target.value);}catch{}}}>
-      {(neural||voice==='neural-ljspeech')&&<option value="neural-ljspeech">{neural?'US English · Natural neural voice':'Natural neural voice (unavailable)'}</option>}<option value="en-us">US English</option><option value="en-us+m3">US English · deeper</option><option value="en-us+f3">US English · female</option><option value="en-gb">UK English</option><option value="en-gb+f3">UK English · female</option><option value="en-in">Indian English</option>
-    </select></label>
-    {voice==='neural-ljspeech'&&<p>Natural audio is prepared in short sections, with the next section prefetched while you listen. If preparation fails, retry or explicitly choose a basic voice.</p>}
-    <label>Speed <select aria-label="Background speed" value={speed} onChange={e=>setSpeed(Number(e.target.value))}>{[0.8,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}</select></label>
-    <label><input type="checkbox" checked={autoContinue} onChange={e=>{autoContinueRef.current=e.target.checked;setAutoContinue(e.target.checked);}}/> Continue automatically</label>
-    {url&&<audio ref={audio} src={url} controls preload="metadata" aria-label={`Background audio for ${title}`}
+  const media=url&&<audio ref={audio} src={url} controls preload="metadata" aria-label={`Background audio for ${title}`}
       onPlay={()=>{claimAudioFocus('speech');setStatus('playing');playback('playing');sync();}}
       onPause={()=>{if(switching.current||!audio.current?.paused)return;setStatus(s=>s==='ended'||s==='finished'||s==='preparing'||s==='error'?s:'paused');playback('paused');}}
       onEnded={()=>{sync();setStatus('ended');playback('paused');if(autoContinue)void prepare(true);}}
       onTimeUpdate={updatePosition}
       onLoadedMetadata={()=>{switching.current=false;updatePosition();if(autoplayNext.current){autoplayNext.current=false;if(autoContinueRef.current)void audio.current?.play().catch(()=>setStatus('ready'));}}}
-      onError={()=>{if(switching.current&&audio.current?.src!==urlRef.current)return;switching.current=false;queue.current?.cancel();retry.current=current.current;setError('The device could not play this audio. Retry the same section.');setStatus('error');}}/>}
+      onError={()=>{if(switching.current&&audio.current?.src!==urlRef.current)return;switching.current=false;queue.current?.cancel();retry.current=current.current;setError('The device could not play this audio. Retry the same section.');setStatus('error');}}/>;
+  return <div className={inline?styles.inlineAudio:styles.backgroundAudio} role="region" aria-label="Background playback">
+    {inline&&media}
+    {inline?<p>{voice==='neural-ljspeech'?'Natural narration · private server':'Basic narration · private server'} · Screen-off playback on supported devices.</p>:<p>{voice==='neural-ljspeech'?'Natural neural voice · private Clean Reader server. Listen with the screen off on supported browsers; no third-party service or stored audio.':'Listen with the screen off. Your private Clean Reader server prepares an audio section; no third-party service or stored audio.'}</p>}
+    <label>Background voice <select aria-label="Background voice" value={voice} disabled={status==='preparing'||status==='playing'||status==='ready'||status==='paused'} onChange={e=>{queue.current?.cancel();setVoice(e.target.value);onVoiceChange?.(e.target.value as BackgroundVoice);try{localStorage.setItem('reader-background-voice',e.target.value);}catch{}}}>
+      {(neural||voice==='neural-ljspeech')&&<option value="neural-ljspeech">{neural?'US English · Natural neural voice':'Natural neural voice (unavailable)'}</option>}<option value="en-us">US English</option><option value="en-us+m3">US English · deeper</option><option value="en-us+f3">US English · female</option><option value="en-gb">UK English</option><option value="en-gb+f3">UK English · female</option><option value="en-in">Indian English</option>
+    </select></label>
+    {!inline&&voice==='neural-ljspeech'&&<p>Natural audio is prepared in short sections, with the next section prefetched while you listen. If preparation fails, retry or explicitly choose a basic voice.</p>}
+    <label>Speed <select aria-label="Background speed" value={speed} onChange={e=>{const next=Number(e.target.value);setSpeed(next);onSpeedChange?.(next);}}>{[0.8,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}</select></label>
+    <label><input type="checkbox" checked={autoContinue} onChange={e=>{autoContinueRef.current=e.target.checked;setAutoContinue(e.target.checked);}}/> Continue automatically</label>
+    {!inline&&media}
     {(status==='idle'||status==='error'||status==='ended')&&<button onClick={()=>void prepare()}>{status==='ended'?'Prepare next section':status==='error'?'Retry audio':'Prepare background audio'}</button>}
     <span role="status">{status==='preparing'?'Preparing listening section…':status==='ready'?'Ready. Tap play, then lock the screen if you like.':status==='ended'?'Section finished. Prepare the next section to continue.':status==='finished'?'Finished':error}</span>
     <button onClick={onClose} aria-label="Stop background playback">Stop</button>
