@@ -1,5 +1,8 @@
 'use client';
 
+import ArticleFind, {FindIcon} from '@/components/ArticleFind';
+import {findOrigin,restoreFindOrigin,type FindOrigin} from '@/lib/article-find';
+import {PRIVATE_CLEARED_EVENT} from '@/lib/reader-audio-focus';
 import OfflineArticleButton from '@/components/OfflineArticleButton';
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -126,6 +129,12 @@ export default function ArticlePage() {
   },[]);
   const contentRef = useRef<HTMLElement>(null);
   const contentHash=useRef<string|null>(null);
+  const chromeRef=useRef<HTMLDivElement>(null);
+  const findButton=useRef<HTMLButtonElement>(null);
+  const [findOpen,setFindOpen]=useState(false);
+  const [findFocus,setFindFocus]=useState(0);
+  const findSession=useRef<{origin:FindOrigin;opening:boolean;deferred?:ArticlePosition}|null>(null);
+  const findClosing=useRef<{origin:FindOrigin;deferred?:ArticlePosition;back:boolean}|null>(null);
 
   // The article's HTML is put in once per article, not on every render: re-inserting it (as dangerouslySetInnerHTML
   // did on each state change, e.g. scroll progress) replaced the text under a selection and lost it.
@@ -209,6 +218,7 @@ export default function ArticlePage() {
   }, [id]);
 
   useEffect(() => {
+    findSession.current=null;findClosing.current=null;setFindOpen(false);
     markedRead.current = false;
     suppressReadUntil.current = 0;
     setResumed(false);
@@ -245,6 +255,7 @@ export default function ArticlePage() {
     suppressReadUntil.current=Date.now()+1800;
     requestAnimationFrame(()=>{
       if(!root.isConnected)return;
+      if(findSession.current){findSession.current.deferred=position;return;}
       restoreArticlePosition(root,position,contentHash.current);
       setResumed(canResume(position));
       try{localStorage.setItem(POSITIONS_KEY,JSON.stringify(rememberPosition(readPositions(),id,position.fraction,MAX_POSITIONS)));}catch{}
@@ -262,12 +273,14 @@ export default function ArticlePage() {
     const capture=()=>{
       if(!eligible||Date.now()<Math.max(suppressReadUntil.current,layoutSuppressUntil.current))return;
       const f=Math.round(measure()*10000)/10000;
+      if(findSession.current)return; // search movement never updates the saved cursor
       recordSynced(captureArticlePosition(contentRef.current,f,contentHash.current));
     };
     const trailing=debounce(capture,350);
     const update=(movement:boolean,initial=false)=>{
       cancelAnimationFrame(frame);
       frame=requestAnimationFrame(()=>{
+        if(findSession.current)return; // freeze progress display and prevent automatic read marking while searching
         const f=measure();setFraction(f);
         const allowed=Date.now()>=Math.max(suppressReadUntil.current,layoutSuppressUntil.current);
         if(movement&&allowed&&!episodeOnly){
@@ -291,6 +304,48 @@ export default function ArticlePage() {
     return()=>{document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',persist);cancelAnimationFrame(frame);save.flush();trailing.flush();window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onResize);};
   },[id,article?.id,eligible,measure,episodeOnly,recordSynced,flushSynced]);
 
+  const openFind=useCallback(()=>{
+    const root=contentRef.current;
+    if(!root||!root.textContent?.trim()||loading||article?.id!==id)return;
+    if(!findSession.current){
+      findSession.current={origin:findOrigin(root,chromeRef.current?.getBoundingClientRect().bottom??0),opening:true};
+      setFindOpen(true);
+    }
+    setFindFocus(n=>n+1);
+  },[loading,article?.id,id]);
+  const closeFind=useCallback((back:boolean)=>{
+    const session=findSession.current,root=contentRef.current;
+    if(!session||!root)return;
+    findClosing.current={origin:back?session.origin:findOrigin(root,chromeRef.current?.getBoundingClientRect().bottom??0),deferred:session.deferred,back};
+    suppressReadUntil.current=Date.now()+2000;
+    setFindOpen(false);
+  },[]);
+  const jumpFind=useCallback((range:Range)=>{
+    const root=contentRef.current;
+    if(!findSession.current||!root?.contains(range.startContainer)||!range.getClientRects().length)return;
+    const chrome=chromeRef.current?.getBoundingClientRect().bottom??0;
+    const target=Math.min(window.innerHeight-36,Math.max(chrome+22,window.innerHeight*.46));
+    window.scrollBy({top:range.getBoundingClientRect().top-target,behavior:'instant'});
+  },[]);
+  useLayoutEffect(()=>{
+    const session=findSession.current;
+    if(findOpen&&session?.opening){
+      session.opening=false;restoreFindOrigin(session.origin,(chromeRef.current?.getBoundingClientRect().bottom??0)+18);
+    }else if(!findOpen&&findClosing.current){
+      const closing=findClosing.current;findClosing.current=null;findSession.current=null;
+      if(closing.back&&closing.deferred)restoreSynced(closing.deferred);
+      else restoreFindOrigin(closing.origin);
+      findButton.current?.focus({preventScroll:true});
+    }
+  },[findOpen,restoreSynced]);
+  useEffect(()=>{
+    const clear=()=>{suppressReadUntil.current=Date.now()+2000;findSession.current=null;findClosing.current=null;setFindOpen(false);};
+    window.addEventListener(PRIVATE_CLEARED_EVENT,clear);
+    const storage=(event:StorageEvent)=>{if(event.key==='reader.offlineGeneration')clear();};
+    window.addEventListener('storage',storage);
+    return()=>{window.removeEventListener(PRIVATE_CLEARED_EVENT,clear);window.removeEventListener('storage',storage);};
+  },[]);
+
   const handleStar = useCallback(async () => {
     if (!article||savingArticle.current) return;
     savingArticle.current=true;setSaveBusy(true);setSaveProblem('');
@@ -303,10 +358,17 @@ export default function ArticlePage() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if(e.defaultPrevented)return;
       const t = e.target;
+      const otherPanel=showMarks||showOutline||showNavigation||explaining||lookingUp||footnote||zoom||!!moreRef.current?.open||!!document.querySelector('[role="dialog"]');
+      if(!otherPanel&&!episodeOnly&&!loading&&(e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='f'){
+        if(!(t instanceof HTMLElement&&t.matches('textarea,[contenteditable="true"],input:not([type="search"])'))){e.preventDefault();openFind();return;}
+      }
+      if(!otherPanel&&findSession.current&&e.key==='Escape'){e.preventDefault();closeFind(true);return;}
       if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.closest('[role="textbox"]'))) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (showMarks || showOutline || showNavigation || explaining || lookingUp) return; // an open panel has the keyboard (Escape closes it, not the article)
+      if(findSession.current)return; // don't navigate away via single-letter shortcuts while searching
       if (e.key === 'Escape') {
         e.preventDefault();
         if(focusMode)setReaderFocus(false);else router.push('/');
@@ -321,7 +383,7 @@ export default function ArticlePage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [article, router, handleStar, next, showMarks, showOutline, showNavigation, explaining, lookingUp,focusMode,setReaderFocus]);
+  }, [article, router, handleStar, next, showMarks, showOutline, showNavigation, explaining, lookingUp,focusMode,setReaderFocus,openFind,closeFind,footnote,zoom,episodeOnly,loading]);
 
   // Selected text in the article: where it is in the article's text, for a highlight.
   useEffect(() => {
@@ -486,8 +548,8 @@ export default function ArticlePage() {
   const left = article.word_count ? minutesLeft(article.word_count, fraction) : null;
 
   return (
-    <div className={`${styles.container} ${focusMode?styles.focusMode:''}`}>
-      <div className={styles.readerChrome}>
+    <div className={`${styles.container} ${focusMode?styles.focusMode:''}`} data-find-active={findOpen}>
+      <div className={styles.readerChrome} ref={chromeRef}>
         <div className={styles.chromeInner}>
           <button className={styles.backBtn} onClick={() => router.push('/')} aria-label="Back to the article list">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m14 6-6 6 6 6M8 12h12" strokeLinecap="round" strokeLinejoin="round"/></svg><span>Articles</span>
@@ -501,6 +563,7 @@ export default function ArticlePage() {
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">{listening?<rect x="6" y="6" width="12" height="12" rx="1.5"/>:<path d="m9 5 11 7-11 7Z"/>}</svg><span>{listening?'Stop':'Listen'}</span>
             </button>}
             {explainOn.enabled&&Boolean(article.word_count)&&<button type="button" className={styles.explainAction} onClick={()=>setExplaining({})} title="Quick takeaway, technical details and source evidence from your private models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3h5"/></svg><span>Explain</span></button>}
+            {Boolean(article.word_count)&&!episodeOnly&&<button ref={findButton} type="button" className={styles.findAction} aria-label="Find in article" aria-keyshortcuts="Control+F Meta+F" aria-expanded={findOpen} title="Find in article (Ctrl/⌘+F)" onClick={openFind}><FindIcon/></button>}
             <div className={styles.settingsWrap}><ReadingSettings settings={settings} change={changeReadingLayout}/></div>
             <details ref={moreRef} className={styles.more}>
               <summary aria-label="More actions" title="More reading actions">⋯</summary>
@@ -524,6 +587,7 @@ export default function ArticlePage() {
           <span>Reading position changed on another device{synced.conflict.remote?` (${Math.round(synced.conflict.remote.fraction*100)}% read)`:''}.</span>
           <div><button type="button" onClick={()=>synced.resolve(true)}>Go there</button><button type="button" onClick={()=>synced.resolve(false)}>Keep this spot</button></div>
         </div>}
+        {findOpen&&<ArticleFind root={contentRef} revision={html} focusRequest={findFocus} onJump={jumpFind} onClose={closeFind}/>}
         {!episodeOnly&&<div className={styles.progress} role="progressbar" aria-label="Reading progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction*100)}><div style={{width:`${fraction*100}%`}}/></div>}
       </div>
       <main className={styles.main} style={{maxWidth:WIDTH_PX[settings.width]}}>
@@ -652,7 +716,7 @@ export default function ArticlePage() {
       {listeningMode==='device' && <ReadAloud source={speechSource} onClose={stopListening} title={article?.title} />}
       {(listeningMode==='natural'||listeningMode==='basic')&&<BackgroundAudio key={listeningMode} source={speechSource} onClose={stopListening} title={article.title} rate={1}
         initialVoice={listeningMode==='natural'?'neural-ljspeech':'en-us'} continuous={listeningMode==='natural'} prepareOnOpen={listeningMode==='natural'} />}
-      {back !== null && !picked && !explaining && !showOutline && !showNavigation && (
+      {back !== null && !findOpen && !picked && !explaining && !showOutline && !showNavigation && (
         <div className={readerStyles.backPill} role="group" aria-label="Back after a jump">
           <button
             onClick={() => {
