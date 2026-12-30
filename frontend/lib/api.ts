@@ -413,9 +413,10 @@ async function explainCall<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json();
 }
 export const explainStatus = () => explainCall<ExplainStatus>('/api/explain/status');
-export const explainArticle = (id: number) => explainCall<Explanation>(`/api/articles/${id}/explain`, { method: 'POST' });
+export type Pending = { pending: true };
+export const explainArticle = (id: number) => explainCall<Explanation | Pending>(`/api/articles/${id}/explain`, { method: 'POST' });
 export const explainPassage = (id: number, text: string) =>
-  explainCall<{ simpler: string }>(`/api/articles/${id}/explain-passage`, { method: 'POST', body: JSON.stringify({ text }) });
+  explainCall<{ simpler: string } | Pending>(`/api/articles/${id}/explain-passage`, { method: 'POST', body: JSON.stringify({ text }) });
 
 export interface Collection {
   id: number;

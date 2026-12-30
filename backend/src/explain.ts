@@ -40,7 +40,7 @@ export function sentences(text: string): string[] {
 export function tidy(text: string): string {
   const kept: string[] = [];
   for (const s of flat(text).split(/(?<=[.!?])\s+/)) {
-    if (/\b(?:it'?s|it is|that'?s|this is) (?:just )?like\b/i.test(s) || kept.includes(s)) continue;
+    if (/\b(?:(?:it'?s|it is|that'?s|this is) (?:just )?like|just like|like how|similar to how)\b/i.test(s) || kept.includes(s)) continue;
     kept.push(s);
   }
   return kept.length ? kept.join(' ') : flat(text);
@@ -100,7 +100,44 @@ export function localWriter(env: NodeJS.ProcessEnv, transport: typeof fetch = fe
 type Saved = { mainPoint: string[]; keyTerms: string[]; plain: string | null };
 type Refusal = { code: 404 | 503; error: string };
 
-export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null; savedWriteMs?: number }> = async (fastify, { db, embed, write, savedWriteMs = 20_000 }) => {
+/**
+ * Model work can outlast the 30 s the sign-in proxy and Next's /api forwarding allow, so a request waits at
+ * most `within` ms and otherwise answers "pending"; the page asks again, joining the same job or collecting
+ * its result. One job per key; a result nobody was waiting for is handed to the next ask, once.
+ */
+function jobs<K, T>(within: number) {
+  const running = new Map<K, { done: Promise<T>; collected: boolean }>();
+  const uncollected = new Map<K, T>();
+  return async (key: K, start: () => Promise<T>): Promise<T | 'pending'> => {
+    if (uncollected.has(key)) {
+      const result = uncollected.get(key)!;
+      uncollected.delete(key);
+      return result;
+    }
+    let job = running.get(key);
+    if (!job) {
+      const created = { done: start(), collected: false };
+      created.done.then((result) => {
+        running.delete(key);
+        if (created.collected) return;
+        if (uncollected.size >= 200) uncollected.delete(uncollected.keys().next().value!);
+        uncollected.set(key, result);
+      });
+      running.set(key, created);
+      job = created;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const result = await Promise.race([job.done, new Promise<'pending'>((r) => (timer = setTimeout(() => r('pending'), within)))]);
+    clearTimeout(timer);
+    if (result !== 'pending') {
+      job.collected = true;
+      uncollected.delete(key);
+    }
+    return result;
+  };
+}
+
+export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null; savedWriteMs?: number; answerWithinMs?: number }> = async (fastify, { db, embed, write, savedWriteMs = 20_000, answerWithinMs = 20_000 }) => {
   const passages = new Map<string, string>();
   const plainWords = (title: string, points: string[], ms: number) =>
     write!(SYSTEM, `This is the main point of an article titled "${title}". Say it again in simpler words, in 3 to 4 short sentences. Text:\n\n${points.join(' ')}`, AbortSignal.timeout(ms));
@@ -110,8 +147,9 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     return { enabled: Boolean(embed), simpler: Boolean(write) };
   });
 
-  // One job per article at a time: a double tap or a second tab waits for the first instead of redoing it.
-  const running = new Map<number, Promise<Saved | Refusal>>();
+  // One job per article (or passage) at a time: a double tap, a second tab or the page asking again joins it.
+  const articleJobs = jobs<number, Saved | Refusal>(answerWithinMs);
+  const passageJobs = jobs<string, { simpler: string } | Refusal>(answerWithinMs);
   async function explainOne(id: number): Promise<Saved | Refusal> {
     const article = await db.article.findUnique({ where: { id }, select: { title: true, content: { select: { plainText: true } }, explanation: true } });
     const text = article?.content?.plainText?.trim();
@@ -149,12 +187,8 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     if (!embed) return reply.code(503).send({ error: 'Explain is off on this server' });
     const id = Number(request.params.id);
     if (!Number.isSafeInteger(id)) return reply.code(404).send({ error: 'Nothing to explain' });
-    let job = running.get(id);
-    if (!job) {
-      job = explainOne(id).finally(() => running.delete(id));
-      running.set(id, job);
-    }
-    const result = await job;
+    const result = await articleJobs(id, () => explainOne(id));
+    if (result === 'pending') return reply.code(202).send({ pending: true });
     return 'code' in result ? reply.code(result.code).send({ error: result.error }) : result;
   });
 
@@ -172,13 +206,17 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     if (!content?.plainText || wanted.length < 10 || !letters(content.plainText).includes(wanted)) return reply.code(400).send({ error: 'Select text from this article' });
     const hit = passages.get(passage);
     if (hit) return { simpler: hit };
-    try {
-      const simpler = await write(SYSTEM, `Rewrite this in simpler words, in 3 to 5 short sentences. Text:\n\n${passage}`, AbortSignal.timeout(DEADLINE_MS));
-      if (passages.size >= PASSAGE_CACHE) passages.delete(passages.keys().next().value!);
-      passages.set(passage, simpler);
-      return { simpler };
-    } catch {
-      return reply.code(503).send({ error: 'The private model is unavailable. Try again later.' });
-    }
+    const result = await passageJobs(passage, async () => {
+      try {
+        const simpler = await write(SYSTEM, `Rewrite this in simpler words, in 3 to 5 short sentences. Text:\n\n${passage}`, AbortSignal.timeout(DEADLINE_MS));
+        if (passages.size >= PASSAGE_CACHE) passages.delete(passages.keys().next().value!);
+        passages.set(passage, simpler);
+        return { simpler };
+      } catch {
+        return { code: 503 as const, error: 'The private model is unavailable. Try again later.' };
+      }
+    });
+    if (result === 'pending') return reply.code(202).send({ pending: true });
+    return 'code' in result ? reply.code(result.code).send({ error: result.error }) : result;
   });
 };
