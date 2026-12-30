@@ -107,7 +107,7 @@ export function tidy(text: string): string {
   for (const line of text.split(/\r?\n/)) {
     const kept: string[] = [];
     for (const sentence of flat(line).split(/(?<=[.!?])\s+/)) {
-      if (!sentence || /\b(?:it'?s|it is|that'?s|this is) (?:just )?like\b/i.test(sentence) || seen.has(sentence)) continue;
+      if (!sentence || /\b(?:(?:it'?s|it is|that'?s|this is) (?:just )?like|just like|like how|similar to how)\b/i.test(sentence) || seen.has(sentence)) continue;
       seen.add(sentence); kept.push(sentence);
     }
     if (kept.length) lines.push(kept.join(' '));
@@ -192,9 +192,50 @@ function sourceExcerpts(candidates: string[], points: string[], evidence: string
   }
   return candidates.filter((sentence, i) => chosen.has(sentence) && candidates.indexOf(sentence) === i).slice(0, 8);
 }
-type Refusal = { code: 404 | 503; error: string };
+type Refusal = { code: 404 | 409 | 503; error: string };
+const unavailable = (): Refusal => ({ code: 503, error: 'The private model is unavailable. Try again later.' });
+const changed = (): Refusal => ({ code: 409, error: 'The article changed while explaining it. Try again.' });
 
-export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null; savedWriteMs?: number }> = async (fastify, { db, embed, write, savedWriteMs = 20_000 }) => {
+/**
+ * Model work can outlast the 30 s the sign-in proxy and Next's /api forwarding allow, so a request waits at
+ * most `within` ms and otherwise answers "pending"; the page asks again, joining the same job or collecting
+ * its result. One job per key; a result nobody was waiting for is handed to the next ask, once.
+ */
+function jobs<K, T>(within: number) {
+  const running = new Map<K, { done: Promise<T | Refusal>; collected: boolean }>();
+  const uncollected = new Map<K, T | Refusal>();
+  return async (key: K, start: () => Promise<T>): Promise<T | Refusal | 'pending'> => {
+    if (uncollected.has(key)) {
+      const result = uncollected.get(key)!;
+      uncollected.delete(key);
+      return result;
+    }
+    let job = running.get(key);
+    if (!job) {
+      if (running.size >= 8) return unavailable();
+      // Convert unexpected failures to a bounded refusal, so background work cannot reject unobserved.
+      const created = { done: Promise.resolve().then(start).catch(unavailable), collected: false };
+      created.done.then((result) => {
+        running.delete(key);
+        if (created.collected) return;
+        if (uncollected.size >= 200) uncollected.delete(uncollected.keys().next().value!);
+        uncollected.set(key, result);
+      });
+      running.set(key, created);
+      job = created;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const result = await Promise.race([job.done, new Promise<'pending'>((r) => (timer = setTimeout(() => r('pending'), within)))]);
+    clearTimeout(timer);
+    if (result !== 'pending') {
+      job.collected = true;
+      uncollected.delete(key);
+    }
+    return result;
+  };
+}
+
+export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null; savedWriteMs?: number; answerWithinMs?: number }> = async (fastify, { db, embed, write, savedWriteMs = 20_000, answerWithinMs = 20_000 }) => {
   const passages = new Map<string, string>();
   const plainWords = async (title: string, evidence: string, ms: number) => {
     const boundedTitle = flat(title).slice(0, 300);
@@ -209,14 +250,12 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     return { enabled: Boolean(embed), simpler: Boolean(write) };
   });
 
-  // One job per article at a time: a double tap or a second tab waits for the first instead of redoing it.
-  const running = new Map<number, Promise<Explanation | Refusal>>();
-  async function explainOne(id: number): Promise<Explanation | Refusal> {
-    const article = await db.article.findUnique({ where: { id }, select: { title: true, content: { select: { plainText: true } }, explanation: true } });
-    const text = article?.content?.plainText?.trim();
-    if (!article || !text) return { code: 404, error: 'Nothing to explain' };
-
-    const inputHash = fingerprint(article.title, text);
+  // Pending jobs are keyed by owner and source fingerprint, not only the article ID.
+  const articleJobs = jobs<string, Explanation | Refusal>(answerWithinMs);
+  const passageJobs = jobs<string, { simpler: string } | Refusal>(answerWithinMs);
+  const readSource = (id: number) => db.article.findUnique({ where: { id }, select: { title: true, content: { select: { plainText: true } }, explanation: true } });
+  type Source = NonNullable<Awaited<ReturnType<typeof readSource>>>;
+  async function explainOne(id: number, article: Source, text: string, inputHash: string): Promise<Explanation | Refusal> {
     const cached = article.explanation?.inputHash === inputHash ? article.explanation : null;
     const list = sentences(text);
     let saved: Saved;
@@ -241,7 +280,13 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     }
     if (!cached || cached.plain !== saved.plain) {
       const data = { mainPoint: JSON.stringify(saved.mainPoint), keyTerms: JSON.stringify(saved.keyTerms), plain: saved.plain, inputHash };
-      await db.articleExplanation.upsert({ where: { articleId: id }, create: { articleId: id, ...data }, update: data });
+      const stored = await db.$transaction(async tx => {
+        const current = await tx.article.findUnique({ where: { id }, select: { title: true, content: { select: { plainText: true } } } });
+        if (!current?.content?.plainText || fingerprint(current.title, current.content.plainText.trim()) !== inputHash) return false;
+        await tx.articleExplanation.upsert({ where: { articleId: id }, create: { articleId: id, ...data }, update: data });
+        return true;
+      });
+      if (!stored) return changed();
     }
     return { ...saved, evidence: sourceExcerpts(list, saved.mainPoint, evidence) };
   }
@@ -252,13 +297,18 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     if (!embed) return reply.code(503).send({ error: 'Explain is off on this server' });
     const id = Number(request.params.id);
     if (!Number.isSafeInteger(id)) return reply.code(404).send({ error: 'Nothing to explain' });
-    let job = running.get(id);
-    if (!job) {
-      job = explainOne(id).finally(() => running.delete(id));
-      running.set(id, job);
-    }
-    const result = await job;
-    return 'code' in result ? reply.code(result.code).send({ error: result.error }) : result;
+    const article = await readSource(id);
+    const text = article?.content?.plainText?.trim();
+    if (!article || !text) return reply.code(404).send({ error: 'Nothing to explain' });
+    const inputHash = fingerprint(article.title, text);
+    const key = JSON.stringify([request.userEmail, id, inputHash]);
+    const result = await articleJobs(key, () => explainOne(id, article, text, inputHash));
+    if (result === 'pending') return reply.code(202).send({ pending: true });
+    if ('code' in result) return reply.code(result.code).send({ error: result.error });
+    // An earlier in-flight job cannot serve evidence for a subsequently replaced article.
+    const current = await readSource(id);
+    if (!current?.content?.plainText || fingerprint(current.title, current.content.plainText.trim()) !== inputHash) return reply.code(409).send({ error: changed().error });
+    return result;
   });
 
   fastify.post<{ Params: { id: string }; Body: { text: string; mode?: PassageMode } }>('/api/articles/:id/explain-passage', {
@@ -275,20 +325,24 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     const original = content?.plainText && canonicalPassage(content.plainText, passage);
     if (!original) return reply.code(400).send({ error: 'Select text from this article' });
     const mode = request.body.mode ?? 'simpler';
-    const cacheKey = mode + '\n' + original;
+    const cacheKey = JSON.stringify([request.userEmail, id, mode, original]);
     const hit = passages.get(cacheKey);
     if (hit) return { simpler: hit };
-    try {
-      const instruction = mode === 'detail'
-        ? 'Explain this passage for a software engineer: break down the mechanism or reasoning step by step. Explain why each step matters and preserve every important technical term and quantity. Include an example only if the passage gives one. Use 3–6 concise points; do not invent missing context.'
-        : 'Explain this passage in 3 to 5 clear sentences. Explain the specific mechanism or argument in plain words, keeping technical terms and quantities. Do not supply missing context or facts.';
-      const simpler = await write(SYSTEM, `${instruction}\n\nSource passage:\n${original}`, AbortSignal.timeout(DEADLINE_MS));
-      if (!groundedNumbers(simpler, original)) throw new Error('Unsupported numerical detail');
-      if (passages.size >= PASSAGE_CACHE) passages.delete(passages.keys().next().value!);
-      passages.set(cacheKey, simpler);
-      return { simpler };
-    } catch {
-      return reply.code(503).send({ error: 'The private model is unavailable. Try again later.' });
-    }
+    const result = await passageJobs(cacheKey, async () => {
+      try {
+        const instruction = mode === 'detail'
+          ? 'Explain this passage for a software engineer: break down the mechanism or reasoning step by step. Explain why each step matters and preserve every important technical term and quantity. Include an example only if the passage gives one. Use 3–6 concise points; do not invent missing context.'
+          : 'Explain this passage in 3 to 5 clear sentences. Explain the specific mechanism or argument in plain words, keeping technical terms and quantities. Do not supply missing context or facts.';
+        const simpler = await write(SYSTEM, `${instruction}\n\nSource passage:\n${original}`, AbortSignal.timeout(DEADLINE_MS));
+        if (!groundedNumbers(simpler, original)) throw new Error('Unsupported numerical detail');
+        if (passages.size >= PASSAGE_CACHE) passages.delete(passages.keys().next().value!);
+        passages.set(cacheKey, simpler);
+        return { simpler };
+      } catch {
+        return unavailable();
+      }
+    });
+    if (result === 'pending') return reply.code(202).send({ pending: true });
+    return 'code' in result ? reply.code(result.code).send({ error: result.error }) : result;
   });
 };

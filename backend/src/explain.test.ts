@@ -130,6 +130,7 @@ test('the writer refuses an unapproved model before sending any text', async () 
 test('tidy drops comparisons and repeated sentences from the small model', () => {
   assert.equal(tidy("The DNS got simpler. It's like moving house. This makes it reliable. It is like a club. This makes it reliable."), 'The DNS got simpler. This makes it reliable.');
   assert.equal(tidy("It's like a toy."), "It's like a toy.", 'never empties the answer');
+  assert.equal(tidy('Names are copied to storage. This helps, just like how you remember where a friend lives. It is similar to how a map works.'), 'Names are copied to storage.');
 });
 
 test('a stalled writer does not hold back a saved main point', async () => {
@@ -289,4 +290,87 @@ test('simplify and explain further are separate source-bound modes and caches', 
   assert.deepEqual((await post(a, url, { text, mode: 'detail' })).json(), { simpler: 'More technical detail.' });
   assert.equal(prompts.length, 2);
   assert.equal((await post(a, url, { text, mode: 'anything' })).statusCode, 400);
+});
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function slowApp(opts: { embed?: typeof embed; write?: Write }) {
+  const a = Fastify();
+  installOwnerAuth(a, owner);
+  await a.register(explainRoutes, { db: temp.db, embed: opts.embed ?? embed, write: opts.write ?? write, answerWithinMs: 50 });
+  return a;
+}
+
+test('slow work answers "pending" quickly, and the next ask gets the result (proxies cut requests at 30 s)', async () => {
+  const { id } = await article(TEXT);
+  let embeds = 0;
+  const a = await slowApp({ embed: async (inputs) => { embeds++; await sleep(200); return embed(inputs); } });
+  const first = await post(a, `/api/articles/${id}/explain`);
+  assert.equal(first.statusCode, 202);
+  assert.deepEqual(first.json(), { pending: true });
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).statusCode, 202, 'still working: joins the same job');
+  await sleep(300);
+  const done = await post(a, `/api/articles/${id}/explain`);
+  assert.equal(done.statusCode, 200);
+  assert.equal(done.json().mainPoint.length, 3);
+  assert.equal(embeds, 1);
+});
+
+test('a failure that happened while nobody was waiting is reported once, then a new ask tries again', async () => {
+  const { id } = await article(TEXT);
+  let tries = 0;
+  const a = await slowApp({ embed: async () => { tries++; await sleep(100); throw new Error('Local model unavailable'); } });
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).statusCode, 202);
+  await sleep(200);
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).statusCode, 503);
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).statusCode, 202);
+  assert.equal(tries, 2);
+});
+
+test('a slow passage also answers "pending", then the simpler words', async () => {
+  const { id } = await article(TEXT);
+  const a = await slowApp({ write: async () => { await sleep(200); return 'Simpler, slowly.'; } });
+  const text = 'The database ran out of file descriptors when the pool grew that large.';
+  assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text })).statusCode, 202);
+  await sleep(300);
+  assert.deepEqual((await post(a, `/api/articles/${id}/explain-passage`, { text })).json(), { simpler: 'Simpler, slowly.' });
+});
+
+test('pending simplify and technical detail jobs remain separate and owner/source-bound', async () => {
+  const { id } = await article(TEXT);
+  const prompts: string[] = [];
+  const a = await slowApp({ write: async (_s, u) => { prompts.push(u); await sleep(250); return u.includes('step by step') ? 'The ceiling became 4096.' : 'The ceiling was raised from 512.'; } });
+  const url = `/api/articles/${id}/explain-passage`;
+  const text = 'The connection pool ceiling was raised from 512 to 4096 on every node.';
+  const [simple, detail] = await Promise.all([post(a,url,{text}),post(a,url,{text,mode:'detail'})]);
+  assert.equal(simple.statusCode,202); assert.equal(detail.statusCode,202);
+  assert.equal((await a.inject({method:'POST',url,payload:{text},headers:{'x-forwarded-email':'other@example.test'}})).statusCode,403);
+  assert.equal((await post(a,url,{text:text.replace('4096','9999'),mode:'detail'})).statusCode,400);
+  await sleep(350);
+  assert.deepEqual((await post(a,url,{text})).json(),{simpler:'The ceiling was raised from 512.'});
+  assert.deepEqual((await post(a,url,{text,mode:'detail'})).json(),{simpler:'The ceiling became 4096.'});
+  assert.equal(prompts.length,2); assert.ok(prompts.every(x=>x.includes(text)));
+});
+
+test('late background explanation cannot overwrite or return evidence for a replaced article', async () => {
+  const { id } = await article(TEXT);
+  let release!:()=>void; let began!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{began=resolve;});
+  const a=await slowApp({write:async (_s,u)=>{if(u.includes('38 minutes')){began();await gate;return 'Recovery took 38 minutes.';}return 'Recovery took 73 minutes.';}});
+  const url=`/api/articles/${id}/explain`;
+  try {
+    assert.equal((await post(a,url)).statusCode,202); await started;
+    await temp.db.articleContent.update({where:{articleId:id},data:{plainText:TEXT.replace('38 minutes','73 minutes')}});
+    let current=await post(a,url);
+    for(let i=0;current.statusCode===202&&i<8;i++){await sleep(60);current=await post(a,url);}
+    assert.equal(current.statusCode,200);assert.equal(current.json().plain,'Recovery took 73 minutes.');
+    assert.ok(current.json().evidence.every((x:string)=>!x.includes('38 minutes')));
+    release();await sleep(150);
+    const after=await post(a,url);assert.equal(after.statusCode,200);assert.equal(after.json().plain,'Recovery took 73 minutes.');
+    const cached=await temp.db.articleExplanation.findUniqueOrThrow({where:{articleId:id}});assert.equal(cached.plain,'Recovery took 73 minutes.');
+  } finally {release();}
+});
+
+test('tidy retains headings and removes all comparison forms', () => {
+  assert.equal(tidy('HOW IT WORKS\n- The system queues work. Just like a shop.\n- It handles retries. Similar to how a person waits.\n- The queue bounds load.'),'HOW IT WORKS\n- The system queues work.\n- It handles retries.\n- The queue bounds load.');
 });
