@@ -17,7 +17,7 @@ export default function ReadingPage(){
   const recent=useResumeArticles().map(a=>({id:a.id,kind:'article' as const,title:a.title,meta:a.source+(a.local?' · On this device':''),fraction:a.fraction}));
   const [loading,setLoading]=useState(true);
   const [partial,setPartial]=useState(false);
-  const {items}=useListenQueue();
+  const {items,status}=useListenQueue();
   useEffect(()=>{
     let living=true;
     void Promise.allSettled([fetchBooks(),fetchStarredArticles()]).then(([b,a])=>{
@@ -36,7 +36,7 @@ export default function ReadingPage(){
     <Link href={`/${x.kind}/${x.id}`}>{x.title}</Link><p className={styles.meta}>{x.meta} · {Math.round(x.fraction*100)}% read</p>
     <div className={styles.progress} aria-hidden><div style={{width:`${Math.min(100,Math.max(0,x.fraction*100))}%`}}/></div></div></div>;
   return <main className={`${styles.page} ${styles.readingPage}`}>
-    <h1 className={styles.title}>My reading</h1><p><Link href="/semantic">Find by meaning →</Link>{items.length>0&&<> · <Link href="/listen">Listening queue ({items.length})</Link></>}</p><p className={styles.subtitle}>Pick up where you left off. Your books, saved articles and listening list, together.</p>
+    <h1 className={styles.title}>My reading</h1><p><Link href="/semantic">Find by meaning →</Link><> · <Link href="/listen">Listening queue ({items.length}){status==='conflict'?' · review changes':''}</Link></></p><p className={styles.subtitle}>Pick up where you left off. Your books, saved articles and listening list, together.</p>
     {loading?<p>Loading…</p>:<>
       {partial&&<p className={styles.empty} role="status">Some items could not be loaded. Showing the available library.</p>}
       <div className={styles.readingGrid}><div className={styles.readingColumn}>

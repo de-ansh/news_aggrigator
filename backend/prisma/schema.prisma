@@ -245,3 +245,13 @@ model ArticleExplanation {
 
   @@map("article_explanations")
 }
+
+// One bounded, ordered list of article IDs per authorized reader. Revision protects edits across devices.
+model ListenQueue {
+  userEmail  String   @id @map("user_email")
+  articleIds String   @map("article_ids")
+  revision   Int      @default(1)
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("listen_queues")
+}

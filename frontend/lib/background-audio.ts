@@ -21,7 +21,7 @@ export class SpeechBatcher {
       }
       const p=this.pending;
       if(!p.text){this.pending=null;continue;}
-      if(p.text.length<=remaining){out.push(p);remaining-=p.text.length;this.pending=null;continue;}
+      if(p.text.length<=remaining){out.push(p);remaining-=p.text.length;this.pending=null;if(p.endSection)break;continue;}
       // End at a word boundary when possible; keep the remainder for the next track.
       const split=p.text.lastIndexOf(' ',remaining);
       if(split<=0 && out.length) break;
@@ -29,7 +29,7 @@ export class SpeechBatcher {
       // Avoid splitting a paired surrogate.
       if(cut>0 && /[\uD800-\uDBFF]/.test(p.text[cut-1]))cut--;
       if(cut<=0)break;
-      out.push({...p,text:p.text.slice(0,cut)});
+      out.push({...p,text:p.text.slice(0,cut),endSection:false});
       this.pending={...p,text:p.text.slice(cut).trimStart()};
       break;
     }

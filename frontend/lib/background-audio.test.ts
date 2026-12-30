@@ -103,3 +103,28 @@ test('basic voices do not generate speculative audio',async()=>{
  await Promise.resolve();
  assert.equal(calls,0);
 });
+
+test('queue article boundaries do not mix articles or fetch the next article prematurely',async()=>{
+  let advanced=false;
+  const b=new SpeechBatcher((async function*(){
+    yield {text:'First title.'};yield {text:'First body.',endSection:true};
+    advanced=true;yield {text:'Second title.'};yield {text:'Second body.',endSection:true};
+  })());
+  assert.deepEqual((await b.next()).map(p=>p.text),['First title.','First body.']);
+  assert.equal(advanced,false);
+  assert.deepEqual((await b.next()).map(p=>p.text),['Second title.','Second body.']);
+  assert.equal(advanced,true);
+  assert.deepEqual(await b.next(),[]);
+});
+
+test('an oversized final paragraph retains its boundary after splitting',async()=>{
+  const text='word '.repeat(300).trim();
+  const b=new SpeechBatcher((async function*(){yield {text,endSection:true};yield {text:'Next article.'};})());
+  const parts:SpeechChunk[]=[];
+  for(let i=0;i<10;i++){
+    const next=await b.next(500,8);parts.push(...next);
+    if(parts.at(-1)?.endSection)break;
+  }
+  assert.equal(parts.map(p=>p.text).join(' '),text);
+  assert.equal((await b.next(500,8))[0].text,'Next article.');
+});
