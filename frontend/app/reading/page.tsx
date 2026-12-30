@@ -4,6 +4,7 @@ import Link from 'next/link';
 import {fetchBooks,fetchStarredArticles,type Article,type Book} from '@/lib/api';
 import {withoutExtension,formatOf,LABEL} from '@/lib/book-formats';
 import {QueueButton,useListenQueue} from '@/components/QueueButton';
+import ReadingHistoryPreview from '@/components/ReadingHistoryPreview';
 import {useResumeArticles} from '@/lib/useResumeArticles';
 import styles from './page.module.css';
 
@@ -39,12 +40,13 @@ export default function ReadingPage(){
     {loading?<p>Loading…</p>:<>
       {partial&&<p className={styles.empty} role="status">Some items could not be loaded. Showing the available library.</p>}
       <div className={styles.readingGrid}><div className={styles.readingColumn}>
-      <section className={styles.section}><div className={styles.sectionHeading}><h2>Continue reading</h2></div>
+      <section className={styles.section}><div className={styles.sectionHeading}><h2>Continue reading</h2><Link href="/reading/history">Reading history</Link></div>
         {ongoing.length?ongoing.map(row):<p className={styles.empty}>Start a book or article and it will appear here.</p>}</section>
       <section className={styles.section}><div className={styles.sectionHeading}><h2>Saved articles</h2><Link href="/">Article feed</Link></div>
         {saved.length?saved.slice(0,12).map(a=><div className={styles.row} key={a.id}><span className={styles.kind}>ARTICLE</span><div className={styles.rowInfo}>
           <Link href={`/article/${a.id}`}>{a.title}</Link><p className={styles.meta}>{a.source_title}{a.word_count?` · ${Math.ceil(a.word_count/230)} min`:''}</p>
         </div><QueueButton item={{id:a.id,title:a.title,source:a.source_title}}/></div>):<p className={styles.empty}>Save articles from your feed to return to later.</p>}</section>
+      <ReadingHistoryPreview/>
       </div><section className={`${styles.section} ${styles.bookColumn}`}><div className={styles.sectionHeading}><h2>{ongoingBooks.size?'More books':'Books'}</h2><Link href="/library">All books · {books.length}</Link></div>
         {moreBooks.length?moreBooks.slice(0,8).map(b=>row(bookCard(b))):<p className={styles.empty}>{books.length?'Your current books are listed in Continue reading.':'Add books from Google Drive in your book library.'}</p>}</section>
       </div>
