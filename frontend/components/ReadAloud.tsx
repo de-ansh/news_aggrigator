@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { type SpeechChunk, rankLocalVoices, selectLocalVoice, readingVoiceLocales, VOICE_SAMPLE, splitForSpeech, waitForSpeech } from '@/lib/read-aloud';
 import styles from './Reader.module.css';
 import { claimAudioFocus, onAudioFocus, releaseAudioFocus, PRIVATE_CLEARED_EVENT } from '@/lib/reader-audio-focus';
@@ -24,10 +24,12 @@ type Props = {
   source: () => AsyncIterator<SpeechChunk>;
   onClose: () => void;
   title?: string;
+  continuity?: ReactNode;
+  onSwitchToBackground?:()=>void;
 };
 
 /** A small player that reads the text aloud, chunk by chunk, and shows each chunk as it starts. */
-export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
+export function ReadAloud({ source, onClose, title='Reading aloud', continuity, onSwitchToBackground }: Props) {
   const [playing, setPlaying] = useState(false);
   const [settingsOpen,setSettingsOpen]=useState(false);
   const settingsId=useId();
@@ -42,6 +44,7 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
   const nextPending=useRef<Promise<IteratorResult<SpeechChunk>>|null>(null);
   const settleUtterance=useRef<(()=>void)|null>(null);
   const pieces = useRef<string[]>([]);
+  const announce=useRef<(()=>void)|undefined>(undefined);
   const at = useRef(0);
   const run = useRef(0); // bumped on pause and stop, so a finished utterance from before doesn't carry on
   const utterance = useRef<SpeechSynthesisUtterance | null>(null); // kept: Chrome drops onend for collected utterances
@@ -79,6 +82,7 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
         }
         pieces.current = splitForSpeech(next.value.text,MAX_UTTERANCE_CHARS);
         at.current = 0;
+        announce.current=next.value.onNarrated;
         next.value.show?.();
         continue;
       }
@@ -88,12 +92,15 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
       u.rate = rateRef.current;
       u.voice=local;u.lang=local.lang;
       utterance.current = u;
+      const began=()=>{if(run.current===myRun&&utterance.current===u){const notify=announce.current;announce.current=undefined;notify?.();}};
+      u.onstart=began;
       const task=waitForSpeech(u,()=>speechSynthesis.speak(u),Math.max(25_000,u.text.length*200/rateRef.current));
       settleUtterance.current=task.cancel;
       const finished=await task.result;
       if(settleUtterance.current===task.cancel)settleUtterance.current=null;
       if (run.current !== myRun) return;
-      utterance.current=null;
+      if(finished)began(); // a completed utterance proves it played, even if onstart was omitted
+      u.onstart=null;utterance.current=null;
       if (!finished) {
         speechSynthesis.cancel();
         if(!retried&&document.visibilityState==='visible'){retried=true;continue;}
@@ -104,7 +111,7 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
       at.current++;
     }
     } catch {
-      if(run.current===myRun){utterance.current=null;nextPending.current=null;iterator.current=null;pieces.current=[];at.current=0;setMessage('Could not continue reading. Tap Play to retry from this page.');setPlaying(false);}
+      if(run.current===myRun){utterance.current=null;announce.current=undefined;nextPending.current=null;iterator.current=null;pieces.current=[];at.current=0;setMessage('Could not continue reading. Tap Play to retry from this page.');setPlaying(false);}
     }
   }, []);
 
@@ -123,6 +130,7 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
       iterator.current = source();
       nextPending.current=null;
       pieces.current = [];
+      announce.current=undefined;
       at.current = 0;
       setDone(false);
     }
@@ -215,7 +223,7 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
     }
   };
 
-  if(background)return <BackgroundAudio source={source} title={title} rate={rate} onClose={close}/>;
+  if(background)return <BackgroundAudio source={source} title={title} rate={rate} onClose={close} continuity={continuity}/>;
   return (
     <div className={styles.backgroundAudio} role="region" aria-label="Read aloud">
       {settingsOpen&&<div className={`${styles.backgroundAudioSettings} ${styles.deviceVoiceSettings}`} id={settingsId} role="group" aria-label="Device voice settings">
@@ -225,8 +233,9 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
         </select></label>
         <div className={styles.deviceVoiceActions}>
           <button onClick={previewing?pause:audition} disabled={!activeVoice} aria-label={previewing?'Stop voice sample':'Preview voice'} title="Play a short English sample with the selected local voice">{previewing?'Stop sample':'Preview voice'}</button>
-          <button onClick={()=>{pause();setBackground(true);}} aria-label="Background playback">Background playback</button>
+          <button onClick={()=>{pause();onSwitchToBackground?.();setBackground(true);}} aria-label="Background playback">Background playback</button>
         </div>
+        {continuity}
         <p>Use an installed voice, or choose private server audio for screen-off listening on supported devices.</p>
         {message===localVoiceHelp&&<p>{activeVoice?'Local voices are ready. Tap Play or preview a voice.':localVoiceHelp}</p>}
       </div>}
