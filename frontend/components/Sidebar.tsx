@@ -61,7 +61,7 @@ export default function Sidebar({
       if(!isMobile||!isOpen)return;
       if(e.key==='Escape'){e.preventDefault();setIsOpen(false);return;}
       if(e.key==='Tab'&&panel.current){
-        const focusable=[...panel.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled])')].filter(el=>el.getClientRects().length>0);
+        const focusable=[...panel.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),summary')].filter(el=>el.getClientRects().length>0);
         const first=focusable[0],last=focusable.at(-1);
         if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}
         else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
@@ -107,7 +107,7 @@ export default function Sidebar({
       )}
 
       {/* Sidebar */}
-      <aside ref={panel} id="reader-sidebar" aria-label="Reader navigation" role={isMobile&&isOpen?'dialog':undefined} aria-modal={isMobile&&isOpen?true:undefined} className={`${styles.sidebar} ${isOpen ? styles.open : ''}`}>
+      <aside ref={panel} id="reader-sidebar" aria-label="Reader navigation" role={isMobile&&isOpen?'dialog':undefined} aria-modal={isMobile&&isOpen?true:undefined} inert={isMobile&&!isOpen} className={`${styles.sidebar} ${isOpen ? styles.open : ''}`}>
         <div className={styles.sidebarContent}>
           {/* Header */}
           <div className={styles.header}>
@@ -125,17 +125,19 @@ export default function Sidebar({
           </div>
 
           {/* Quick Filters */}
-          <nav className={styles.filters}>
-            <h3>Filters</h3>
+          <nav className={styles.filters} aria-label="Browse articles">
+            <h3>Browse</h3>
             <div className={styles.filterButtons}>
               <button 
                 className={`${styles.filterBtn} ${activeFilter === 'all' ? styles.active : ''}`}
+                aria-pressed={activeFilter === 'all'}
                 onClick={() => handleFilterClick('all')}
               >
-                All
+                All articles
               </button>
               <button 
                 className={`${styles.filterBtn} ${activeFilter === 'unread' ? styles.active : ''}`}
+                aria-pressed={activeFilter === 'unread'}
                 onClick={() => handleFilterClick('unread')}
               >
                 Unread
@@ -143,17 +145,22 @@ export default function Sidebar({
               </button>
               <button 
                 className={`${styles.filterBtn} ${activeFilter === 'starred' ? styles.active : ''}`}
+                aria-pressed={activeFilter === 'starred'}
                 onClick={() => handleFilterClick('starred')}
                 title="Articles saved for later, readable offline"
               >
                 Saved
               </button>
             </div>
+            <Link href="/edition" className={styles.quickLink}>Daily edition</Link>
+            <Link href="/inbox" className={styles.quickLink}>Smart inbox</Link>
+            <Link href="/grouped" className={styles.quickLink}>By source</Link>
           </nav>
 
           {sections.length > 0 && (
-            <nav className={styles.filters} aria-label="Sections">
-              <h3>Sections</h3>
+            <details className={styles.sectionDisclosure} open={activeSection ? true : undefined}>
+              <summary>Sections <span>{sections.length}</span></summary>
+              <nav className={styles.filters} aria-label="Sections">
               <div className={styles.filterButtons}>
                 {['', ...sections].map((name) => (
                   <button
@@ -166,7 +173,8 @@ export default function Sidebar({
                   </button>
                 ))}
               </div>
-            </nav>
+              </nav>
+            </details>
           )}
 
           {/* Sources Section */}
@@ -191,35 +199,25 @@ export default function Sidebar({
             </nav>
           )}
 
-          {/* Quick Links */}
-          <nav className={styles.quickLinks}>
-            <h3>Pages</h3>
+          <nav className={styles.quickLinks} aria-label="Your reading">
+            <h3>Your reading</h3>
             <Link href="/reading" className={styles.quickLink}>My reading</Link>
-            <Link href="/edition" className={styles.quickLink}>Daily edition</Link>
-            <Link href="/inbox" className={styles.quickLink}>Smart inbox</Link>
-            <Link href="/vault" className={styles.quickLink}>Knowledge Vault</Link>
+            <Link href="/library" className={styles.quickLink}>Book library</Link>
             <Link href="/listen" className={styles.quickLink}>Listening queue</Link>
-            <Link href="/library" className={styles.quickLink}>
-              Library
-            </Link>
-            <Link href="/grouped" className={styles.quickLink}>
-              By Source
-            </Link>
-            <Link href="/stats" className={styles.quickLink}>
-              Reading stats
-            </Link>
-            {me?.isAdmin && (
-              <Link href="/sources" className={styles.quickLink}>
-                Manage Sources
-              </Link>
-            )}
+            <Link href="/vault" className={styles.quickLink}>Knowledge Vault</Link>
+            <Link href="/semantic" className={styles.quickLink}>Find by meaning</Link>
+          </nav>
+          <nav className={styles.quickLinks} aria-label="Reading settings and management">
+            <h3>Manage</h3>
+            <Link href="/stats" className={styles.quickLink}>Reading stats</Link>
+            {me?.isAdmin && <Link href="/sources" className={styles.quickLink}>Manage sources</Link>}
           </nav>
         </div>
 
         {/* Footer Info */}
         <div className={styles.footer}>
           <p className={styles.hint}>
-            <kbd>j</kbd>/<kbd>k</kbd> navigate • <kbd>s</kbd> star
+            <kbd>/</kbd> search · <kbd>j</kbd>/<kbd>k</kbd> navigate · <kbd>s</kbd> save
           </p>
           {me && me.email !== 'local' && (
             <p className={styles.hint}>

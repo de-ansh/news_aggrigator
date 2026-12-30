@@ -12,6 +12,7 @@ import Link from 'next/link';
 import {LIST_KEY} from '@/lib/reading';
 import FeedAside from '@/components/FeedAside';
 import {QueueButton} from '@/components/QueueButton';
+import {FEED_LAYOUT_KEY,parseFeedLayout,type FeedLayout} from '@/lib/feed-layout';
 
 const PAGE_SIZE=50;
 const FILTERS=[['all','All'],['unread','Unread'],['starred','Saved']] as const;
@@ -28,6 +29,10 @@ export default function Home(){
   const changeFilter=(value:Filter)=>{if(value==='starred')setSection('');setFilter(value);};
   const changeSection=(value:string)=>{setSection(value);if(value&&filter==='starred')setFilter('all');};
   const [query,setQuery]=useState('');
+  const [layout,setLayout]=useState<FeedLayout>('list');
+  const searchRef=useRef<HTMLInputElement>(null);
+  useEffect(()=>{try{setLayout(parseFeedLayout(localStorage.getItem(FEED_LAYOUT_KEY)));}catch{}},[]);
+  const changeLayout=(value:FeedLayout)=>{setLayout(value);try{localStorage.setItem(FEED_LAYOUT_KEY,value);}catch{}};
   const [drawerOpen,setDrawerOpen]=useState(false);
   const [loading,setLoading]=useState(true);
   const [loadingMore,setLoadingMore]=useState(false);
@@ -37,6 +42,7 @@ export default function Home(){
   const [reload,setReload]=useState(0);
   const [selected,setSelected]=useState(-1);
   const [saving,setSaving]=useState<Set<number>>(new Set());
+  const [savedRevision,setSavedRevision]=useState(0);
   const savingRef=useRef(new Set<number>());
   const generation=useRef(0);
   const more=useRef<AbortController|null>(null);
@@ -97,6 +103,7 @@ export default function Home(){
     const id=generation.current;
     try{
       await toggleArticleStar(a.id);
+      setSavedRevision(n=>n+1);
       if(id===generation.current)setArticles(prev=>filter==='starred'?prev.filter(x=>x.id!==a.id):prev.map(x=>x.id===a.id?{...x,is_starred:x.is_starred?0:1}:x));
       else setReload(x=>x+1);
     }catch{if(id===generation.current)setActionError('Could not update saved articles. Try again.');}
@@ -104,8 +111,10 @@ export default function Home(){
   };
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
-      if(drawerOpen||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!articles.length)return;
+      if(drawerOpen||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey)return;
       if(e.target instanceof Element&&e.target.closest('input,textarea,select,button,a,[contenteditable],[role="textbox"]'))return;
+      if(e.key==='/'){e.preventDefault();searchRef.current?.focus();return;}
+      if(!articles.length)return;
       if(e.key==='j'||e.key==='ArrowDown'||e.key==='k'||e.key==='ArrowUp'){
         e.preventDefault();
         const index=e.key==='j'||e.key==='ArrowDown'?Math.min(selected+1,articles.length-1):Math.max(selected-1,0);
@@ -116,32 +125,48 @@ export default function Home(){
     window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
   },[articles,selected,filter,drawerOpen]);
 
-  const title=filter==='starred'?'Saved articles':section?(filter==='unread'?`Unread · ${section}`:section):filter==='unread'?'Unread articles':'Latest articles';
+  const feedTitle=filter==='starred'?'Saved articles':section?(filter==='unread'?`Unread · ${section}`:section):filter==='unread'?'Unread articles':'Latest articles';
+  const title=query.trim()?'Search results':feedTitle;
   return <div className={styles.pageWrapper}>
     <Sidebar activeFilter={filter} onFilterChange={changeFilter} onDrawerChange={setDrawerOpen} sections={sections} activeSection={section} onSectionChange={changeSection}/>
     <div className={styles.container} inert={drawerOpen}>
-      <header className={styles.header}>
-        <h1>Articles</h1>
-        <nav aria-label="Reading shortcuts" className={styles.shortcuts}>
-          <Link href="/edition">Daily edition</Link><Link href="/reading">My reading</Link><Link href="/library">Library</Link><Link href="/listen">Listen</Link>
-        </nav>
+      <header className={styles.mobileHeader}>
+        <span className={styles.mobileBrand}>Clean Reader</span>
+        <Link href="/edition" className={styles.mobileEdition}>Daily edition <span aria-hidden="true">→</span></Link>
       </header>
       <main className={styles.main}>
+        <nav aria-label="Reading shortcuts" className={styles.shortcuts}>
+          <Link href="/reading">My reading</Link><Link href="/library">Library</Link><Link href="/listen">Listen</Link><Link href="/inbox">Smart inbox</Link>
+        </nav>
+        <header className={styles.feedHeading}>
+          <div className={styles.titleBlock}>
+            <p className={styles.eyebrow}>Reading desk</p>
+            <h1>{title}</h1>
+            <p className={styles.feedContext}>{query.trim()?`${feedTitle} · `:''}{loading?'Loading feed…':error?'Feed unavailable':`${articles.length} ${articles.length===1?'article':'articles'} shown`}</p>
+          </div>
+          {me?.isAdmin&&<details className={styles.importDetails}><summary><span aria-hidden="true">＋</span> Add article</summary><div className={styles.imports}><SaveLink/><MediumImport/><NewsletterImport/></div></details>}
+        </header>
         <div className={styles.toolbar}>
           <div className={styles.search}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4" strokeLinecap="round"/></svg>
-            <input type="search" aria-label="Search articles" placeholder="Search articles" value={query} onChange={e=>setQuery(e.target.value)}/>
+            <input ref={searchRef} type="search" aria-label="Search articles" placeholder="Search your articles" value={query} onChange={e=>setQuery(e.target.value)}/>
+            {!query&&<kbd className={styles.searchKey} aria-hidden="true">/</kbd>}
           </div>
           <div className={styles.toolbarRow}>
             <div className={styles.filters} role="group" aria-label="Article filter">{FILTERS.map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>changeFilter(value)}>{label}</button>)}</div>
-            <Link href="/grouped" className={styles.sourceLink}>By source</Link>
+            <Link href="/grouped" className={styles.sourceLink}>By source <span aria-hidden="true">→</span></Link>
           </div>
-          {sections.length>0&&<label className={styles.sectionControl}>Section<select aria-label="Filter by section" value={section} onChange={e=>changeSection(e.target.value)}><option value="">Everything</option>{sections.map(name=><option key={name} value={name}>{name}</option>)}</select></label>}
-          <div className={styles.secondary}><Link href="/inbox">Smart inbox</Link>{me?.isAdmin&&<details className={styles.importDetails}><summary>Import articles</summary><div className={styles.imports}><SaveLink/><MediumImport/><NewsletterImport/></div></details>}</div>
+          <div className={styles.options}>
+            {sections.length>0&&<label className={styles.sectionControl}><span>Section</span><select aria-label="Filter by section" value={section} onChange={e=>changeSection(e.target.value)}><option value="">Everything</option>{sections.map(name=><option key={name} value={name}>{name}</option>)}</select></label>}
+            <div className={styles.layoutSwitch} role="group" aria-label="Article layout">
+              <button type="button" aria-pressed={layout==='list'} onClick={()=>changeLayout('list')} title="Compact article list"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" strokeLinecap="round"/></svg>List</button>
+              <button type="button" aria-pressed={layout==='cards'} onClick={()=>changeLayout('cards')} title="Expanded article cards"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/></svg>Cards</button>
+            </div>
+          </div>
         </div>
         <section aria-label={title} aria-busy={loading} className={styles.feed}>
-          <div className={styles.feedHeading}>
-            <h2>{title}</h2>
+          <div className={styles.resultsBar}>
+            <span role="status">{loading?'Loading articles…':error?'Feed unavailable':query.trim()?`${articles.length} matching ${articles.length===1?'article':'articles'} shown`:`${filter==='unread'?'Unread':filter==='starred'?'Saved':'All'} · ${layout==='list'?'List':'Cards'}`}</span>
             {me?.isAdmin&&!loading&&!query.trim()&&filter!=='starred'&&articles.some(a=>!a.is_read)&&<button type="button" className={styles.markAll} disabled={marking||loadingMore} onClick={()=>void markAll()}>{marking?'Marking…':'Mark all as read'}</button>}
           </div>
           {actionError&&<p role="alert" className={styles.actionError}>{actionError}</p>}
@@ -149,11 +174,13 @@ export default function Home(){
             <p>{query.trim()?'No matching articles.':filter==='starred'?'Nothing saved yet.':filter==='unread'?'You’re all caught up.':'No articles yet.'}</p>
             {query.trim()?<button onClick={()=>setQuery('')}>Clear search</button>:filter!=='all'?<button onClick={()=>setFilter('all')}>Browse all articles</button>:me?.isAdmin?<Link href="/sources">Add sources</Link>:null}
           </div>:<>
-            <ul className={styles.articleList}>{articles.map((a,i)=><li key={a.id} className={`${styles.articleItem} ${selected===i?styles.selected:''}`}>
+            <ul className={styles.articleList} data-layout={layout}>{articles.map((a,i)=><li key={a.id} className={`${styles.articleItem} ${selected===i?styles.selected:''}`}>
               <Link ref={el=>{if(el)articleRefs.current.set(a.id,el);else articleRefs.current.delete(a.id);}} href={`/article/${a.id}`} onClick={e=>{if(!navigator.onLine){e.preventDefault();window.location.assign(e.currentTarget.href);}}} className={styles.articleLink}>
-                <div className={styles.articleMeta}><span>{a.source_title}</span>{a.published_at&&<span>{formatDate(a.published_at)}</span>}{a.word_count? <span>{getReadingTime(a.word_count)}</span>:null}{a.has_media&&<span className={styles.episodeBadge}>Episode available</span>}</div>
-                <div className={`${styles.articleTitle} ${a.is_read?styles.read:''}`}>{a.title}</div>
-                {a.excerpt&&<p className={styles.excerpt}>{a.excerpt}</p>}
+                <div className={styles.articleCopy}>
+                  <div className={styles.articleMeta}><span className={styles.sourceName}>{!a.is_read&&<><span className={styles.unreadDot} aria-hidden="true"/><span className={styles.srOnly}>Unread: </span></>}{a.source_title}</span>{a.published_at?<span>{formatDate(a.published_at)}</span>:<span>Undated</span>}{a.word_count?<span>{getReadingTime(a.word_count)}</span>:null}{a.has_media&&<span className={styles.episodeBadge}>Episode</span>}</div>
+                  <h2 className={`${styles.articleTitle} ${a.is_read?styles.read:''}`}>{a.title}</h2>
+                  {a.excerpt&&<p className={styles.excerpt}>{a.excerpt}</p>}
+                </div>
                 {/* Pictures stay on their own sites; one that fails to load is hidden rather than shown broken. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 {a.lead_image&&<img className={styles.cardImage} src={a.lead_image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.hidden=true;}}/>}
@@ -166,7 +193,7 @@ export default function Home(){
             {hasMore?<button type="button" className={styles.loadMore} disabled={loadingMore||marking} onClick={()=>void loadMore()}>{loadingMore?'Loading…':'Load more articles'}</button>:<p className={styles.end}>You’ve reached the end.</p>}
           </>}
         </section>
-        <FeedAside sections={sectionList} active={section} onSection={changeSection}/>
+        <FeedAside savedRevision={savedRevision}/>
       </main>
     </div>
   </div>;
