@@ -1,3 +1,4 @@
+import { sqliteWrite } from '../lib/sqlite-write.js';
 import type { FastifyInstance } from 'fastify';
 import { Prisma, type PrismaClient } from '@prisma/client';
 
@@ -71,7 +72,7 @@ export async function collectionRoutes(fastify: FastifyInstance, opts: { db: Pri
   fastify.put<{ Params: { id: number; bookId: number } }>('/api/collections/:id/books/:bookId', { schema: { params: bookParams } }, async (request, reply) => {
     const { id, bookId } = request.params;
     if (!(await both(id, bookId, request.userEmail))) return reply.status(404).send({ error: 'Collection or book not found' });
-    await db.collectionBook.upsert({ where: { collectionId_bookId: { collectionId: id, bookId } }, create: { collectionId: id, bookId }, update: {} });
+    await sqliteWrite(db, tx => tx.collectionBook.upsert({ where: { collectionId_bookId: { collectionId: id, bookId } }, create: { collectionId: id, bookId }, update: {} }));
     return { success: true };
   });
 

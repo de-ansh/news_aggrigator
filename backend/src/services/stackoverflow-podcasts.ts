@@ -1,3 +1,4 @@
+import { sqliteWrite } from '../lib/sqlite-write.js';
 /**
  * Stack Overflow's general blog feed omits podcast enclosures. Its official podcast
  * feed publishes them via ART19, including for already imported blog articles.
@@ -112,7 +113,7 @@ export async function backfillStackPodcastEpisodes(db:PrismaClient,sourceId:numb
       // Only the feed metadata is written; a previous page-level episode stays intact.
       const next=encodeMedia(mergeStackPodcastMedia(previous,incoming));
       if(next===row.feedMediaLinks)continue;
-      const result=await db.article.updateMany({where:{id:row.id,sourceId,canonicalUrl:row.canonicalUrl,feedMediaLinks:row.feedMediaLinks},data:{feedMediaLinks:next}});
+      const result=await sqliteWrite(db, tx => tx.article.updateMany({where:{id:row.id,sourceId,canonicalUrl:row.canonicalUrl,feedMediaLinks:row.feedMediaLinks},data:{feedMediaLinks:next}}));
       updated+=result.count;
     }
   }
