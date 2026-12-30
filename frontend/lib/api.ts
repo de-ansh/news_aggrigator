@@ -124,11 +124,18 @@ export async function fetchArticles(query?: string, limit = 50, offset = 0, opti
   return res.json();
 }
 
-export async function fetchStarredArticles(query?:string, signal?:AbortSignal): Promise<Article[]> {
-  const params=new URLSearchParams();if(query)params.set('q',query);
-  const res = await fetch(`${API_BASE}/api/articles/starred?${params}`,{signal});
-  if (!res.ok) throw new Error('Failed to fetch starred articles');
-  return res.json();
+export async function fetchStarredPage(query?:string,limit=50,cursor?:string|null,signal?:AbortSignal):Promise<{items:Article[];next:string|null}>{
+  const params=new URLSearchParams({limit:String(limit)});if(query)params.set('q',query);if(cursor)params.set('cursor',cursor);
+  const res=await fetch(`${API_BASE}/api/articles/starred?${params}`,{signal});
+  if(!res.ok||res.redirected)throw new Error('Failed to fetch saved articles');
+  const next=res.headers.get('X-Reader-Saved-Cursor');
+  if(next&&(!/^[a-zA-Z0-9_-]+$/.test(next)||next.length>120))throw new Error('Invalid saved article cursor');
+  const items:Article[]=await res.json();
+  if(!Array.isArray(items)||items.length>limit)throw new Error('Invalid saved article page');
+  return {items,next};
+}
+export async function fetchStarredArticles(query?:string,signal?:AbortSignal,limit=50):Promise<Article[]>{
+  return (await fetchStarredPage(query,limit,null,signal)).items;
 }
 
 export async function fetchArticle(id: number, signal?: AbortSignal): Promise<Article> {

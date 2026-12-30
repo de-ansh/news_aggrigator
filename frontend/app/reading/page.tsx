@@ -19,14 +19,14 @@ export default function ReadingPage(){
   const [partial,setPartial]=useState(false);
   const {items,status}=useListenQueue();
   useEffect(()=>{
-    let living=true;
-    void Promise.allSettled([fetchBooks(),fetchStarredArticles()]).then(([b,a])=>{
+    let living=true;const controller=new AbortController();
+    void Promise.allSettled([fetchBooks(),fetchStarredArticles(undefined, controller.signal, 12)]).then(([b,a])=>{
       if(!living)return;
       if(b.status==='fulfilled')setBooks(b.value);else setPartial(true);
       if(a.status==='fulfilled')setSaved(a.value);else setPartial(true);
       setLoading(false);
     });
-    return()=>{living=false;};
+    return()=>{living=false;controller.abort();};
   },[]);
   const ongoing=[...books.filter(b=>b.progress&&!b.progress.finished&&b.progress.percent>0&&b.progress.percent<1).sort((a,b)=>Date.parse(b.progress!.updatedAt)-Date.parse(a.progress!.updatedAt)).slice(0,4).map(bookCard),...recent];
   const ongoingBooks=new Set(ongoing.filter(x=>x.kind==='book').map(x=>x.id));
