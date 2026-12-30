@@ -1,7 +1,7 @@
 /* A single, persistent reading toolbar; a quiet canvas beneath it. */
 .container { min-height:100vh; min-height:100dvh; }
 .main { max-width:var(--max-width); margin:0 auto; padding:2.75rem clamp(1rem,3vw,1.75rem) 1rem; }
-.container[data-background-listening="true"] .main { padding-bottom:calc(6.5rem + env(safe-area-inset-bottom)); }
+.container[data-background-listening="true"] .main { padding-bottom:var(--reader-dock-pad,calc(6.5rem + env(safe-area-inset-bottom))); }
 .loading { text-align:center; padding:3rem; color:var(--text-muted); }
 .linkButton { background:none; border:0; color:var(--accent); font:inherit; cursor:pointer; }
 .readerChrome { position:sticky; top:0; z-index:45; background:var(--bg); border-bottom:1px solid var(--border); }

@@ -110,3 +110,18 @@ input {
 /* Find-in-article highlights are temporary and independent of saved marks and source evidence. */
 ::highlight(reader-find-all) { background-color: #f5df88; color: #241a00; }
 ::highlight(reader-find-current) { background-color: #f4b64e; color: #241a00; text-decoration:underline; }
+
+/* A playback card fits the *unused* left gutter of the desktop article spread.
+   Match its three reading measures (560 / 900 / 1120px), right rail (220px)
+   and desktop gap (56px max). Leave 24px between card and spread; account
+   for a scrollbar. Outside these bounds / in Focus it stays a bottom player.
+   Styling only: an active media element is never moved or recreated. */
+@media (min-height: 540px) and (min-width:1440px) {
+  body:has([data-reader-audio-dock="narrow"]) { --reader-dock-left:max(1rem,calc((100vw - 836px)/2 - 272px)); --reader-dock-width:248px; --reader-dock-top:90px; --reader-dock-clearance:90px; --reader-dock-bottom:auto; --reader-dock-transform:none; --reader-dock-pad:0px; }
+}
+@media (min-height: 540px) and (min-width:1760px) {
+  body:has([data-reader-audio-dock="normal"]) { --reader-dock-left:max(1rem,calc((100vw - 1176px)/2 - 272px)); --reader-dock-width:248px; --reader-dock-top:90px; --reader-dock-clearance:90px; --reader-dock-bottom:auto; --reader-dock-transform:none; --reader-dock-pad:0px; }
+}
+@media (min-height: 540px) and (min-width:1980px) {
+  body:has([data-reader-audio-dock="wide"]) { --reader-dock-left:max(1rem,calc((100vw - 1396px)/2 - 272px)); --reader-dock-width:248px; --reader-dock-top:90px; --reader-dock-clearance:90px; --reader-dock-bottom:auto; --reader-dock-transform:none; --reader-dock-pad:0px; }
+}

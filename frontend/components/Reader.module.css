@@ -799,8 +799,8 @@
 }
 
 .backgroundAudio {
-  position:fixed;z-index:60;left:50%;bottom:calc(.5rem + env(safe-area-inset-bottom));transform:translateX(-50%);
-  width:min(520px,calc(100vw - 1rem));box-sizing:border-box;max-height:65dvh;overflow:auto;
+  position:fixed;z-index:60;left:var(--reader-dock-left,50%);top:var(--reader-dock-top,auto);bottom:var(--reader-dock-bottom,calc(.5rem + env(safe-area-inset-bottom)));transform:var(--reader-dock-transform,translateX(-50%));
+  width:var(--reader-dock-width,min(520px,calc(100vw - 1rem)));box-sizing:border-box;max-height:min(65dvh,calc(100dvh - var(--reader-dock-clearance,0px) - 18px));overflow:auto;container-type:inline-size;container-name:reading-audio;
   display:grid;gap:.15rem;padding:.45rem .55rem .3rem;background:var(--bg);color:var(--text);
   box-shadow:0 3px 16px #0003;border:1px solid var(--border);border-radius:.8rem;font-size:.85rem;
 }
@@ -827,7 +827,7 @@
 .backgroundAudioSettings input {accent-color:var(--accent);width:18px;height:18px;}
 .backgroundAudioError {padding:.3rem .2rem;border-bottom:1px solid var(--border);}
 @media(min-width:768px){
-  .backgroundAudio {width:min(640px,calc(100vw - 2rem));}
+  .backgroundAudio {width:var(--reader-dock-width,min(640px,calc(100vw - 2rem)));}
   .backgroundAudioControls {gap:.55rem;}
 }
 
@@ -911,3 +911,14 @@
 .narrationControls button[aria-pressed="true"] {border-color:var(--accent);color:var(--accent);font-weight:600;}
 .narrationControls button:disabled {opacity:.5;cursor:default;}
 .narrationControls button:focus-visible {outline:2px solid var(--accent);outline-offset:2px;}
+
+/* Compact vertical controls when this same player occupies the left gutter. */
+@container reading-audio (max-width: 272px) {
+ .backgroundAudioControls{flex-wrap:wrap;gap:.3rem;justify-content:space-between;}
+ .backgroundAudioControls .backgroundAudioState{flex:1 0 100%;order:-1;min-height:36px;padding:.15rem .2rem .35rem;}
+ .nowPlayingToggle strong{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+ .nowPlaying h2{font-size:1.08rem;}
+ .nowPlayingTransport{gap:.55rem;}
+ .nowPlayingTransport .backgroundAudioPrimary{width:54px;height:54px;}
+ .backgroundAudioSettings{max-height:32dvh;}
+}

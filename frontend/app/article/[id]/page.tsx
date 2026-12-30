@@ -706,7 +706,7 @@ export default function ArticlePage() {
   const continuity=<ArticleNarrationControls follow={followingNarration} hasPosition={hasNarration} onFollow={followAudio} onRead={readFromNarration}/>;
 
   return (
-    <div className={`${styles.container} ${focusMode?styles.focusMode:''}`} data-find-active={findOpen} data-background-listening={listening}>
+    <div className={`${styles.container} ${focusMode?styles.focusMode:''}`} data-find-active={findOpen} data-background-listening={listening} data-reader-audio-dock={!focusMode&&!episodeOnly&&article.word_count?settings.width:undefined}>
       <div className={styles.readerChrome} ref={chromeRef}>
         <div className={styles.chromeInner}>
           <button className={styles.backBtn} onClick={() => router.push('/')} aria-label="Back to the article list">
