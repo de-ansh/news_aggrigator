@@ -1,0 +1,7 @@
+.banner{display:flex;align-items:center;justify-content:space-between;gap:.65rem 1rem;flex-wrap:wrap;padding:.5rem max(1rem,calc((100% - 1100px)/2));background:var(--bg-alt);color:var(--text);border-bottom:1px solid var(--border);font-size:.82rem}
+.banner strong,.banner span{display:block;line-height:1.45}
+.banner span{color:var(--text-muted)}
+.actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.actions a,.actions button{display:inline-flex;align-items:center;min-height:36px;padding:.3rem .7rem;border:1px solid var(--border);border-radius:6px;color:var(--text);background:var(--bg);text-decoration:none;font:inherit;cursor:pointer}
+.actions button:last-child{color:var(--accent);font-weight:600}
+@media(max-width:520px){.banner{gap:.3rem;padding:.4rem .75rem}.actions a,.actions button{min-height:40px}}
