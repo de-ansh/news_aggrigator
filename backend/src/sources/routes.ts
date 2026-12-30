@@ -1,3 +1,4 @@
+import { sqliteWrite } from '../lib/sqlite-write.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { FeedProblem, findFeed, opmlFor, sourcesInOpml } from './find-feed.js';
@@ -30,7 +31,7 @@ export const sourceToolRoutes: FastifyPluginAsync<{ db: PrismaClient; get?: Para
       const found = sourcesInOpml(request.body.opml);
       const known = new Set((await db.source.findMany({ where: { feedUrl: { in: found.map((f) => f.feed_url) } }, select: { feedUrl: true } })).map((s) => s.feedUrl));
       const fresh = found.filter((f) => !known.has(f.feed_url));
-      if (fresh.length) await db.source.createMany({ data: fresh.map((f) => ({ type: 'rss', feedUrl: f.feed_url, title: f.title, section: f.section })) });
+      if (fresh.length) await sqliteWrite(db, tx => tx.source.createMany({ data: fresh.map((f) => ({ type: 'rss', feedUrl: f.feed_url, title: f.title, section: f.section })) }));
       return { added: fresh.length, skipped: found.length - fresh.length };
     },
   );

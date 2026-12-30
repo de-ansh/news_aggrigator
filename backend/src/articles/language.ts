@@ -1,6 +1,6 @@
 import type { MaintenanceQueue } from '../lib/maintenance.js';
 import { francAll } from 'franc-min';
-import type { PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 
 /** Keep uncertain articles in the database, but out of the automatic English feed. */
 export type ArticleLanguage = 'eng' | 'other' | 'und';
@@ -92,11 +92,21 @@ export async function classifyUnclassifiedArticles(db: PrismaClient, requested =
     classified.push({ id: row.id, language: articleLanguage(row.title, row.body ?? '') });
     if (classified.length % 20 === 0) await new Promise<void>(resolve => setImmediate(resolve));
   }
-  // Avoid a long writer transaction and never overwrite a newer classification.
+  // Classifications are independent and restartable. Use bounded standalone
+  // statements, not Prisma's array transaction: when a rollback-journal
+  // COMMIT is blocked by an external reader, Prisma 6's array transaction
+  // can leave the pooled connection holding an uncommitted write transaction.
+  // Group by the computed value, preserving the conditional null/status guard.
   for (let i=0; i<classified.length; i+=50) {
-    await db.$transaction(classified.slice(i,i+50).map(({id,language}) => db.article.updateMany({
-      where: { id, status:'extracted', language:null }, data:{language},
-    })));
+    const group=classified.slice(i,i+50);
+    for (const language of ['eng','other','und'] as const) {
+      const ids=group.filter(row=>row.language===language).map(row=>row.id);
+      // Prisma updateMany itself can use an internal transaction, so issue
+      // a single parameter-bound SQL statement (all values are bound).
+      if (ids.length) await db.$executeRaw`
+        UPDATE articles SET language=${language}
+        WHERE id IN (${Prisma.join(ids)}) AND status='extracted' AND language IS NULL`;
+    }
   }
   return rows.length;
 }
