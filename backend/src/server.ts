@@ -12,6 +12,7 @@ import { articleMarkRoutes } from './articles/marks.js';
 import { articleProgressRoutes } from './articles/progress.js';
 import { pastedTextRoutes } from './articles/pasted.js';
 import { muteFilter, muteRoutes } from './articles/mutes.js';
+import { sourceHealthRoutes } from './sources/health.js';
 import { sourceToolRoutes } from './sources/routes.js';
 import { sectionRoutes } from './sources/sections.js';
 import { excerpts } from './articles/excerpt.js';
@@ -23,7 +24,7 @@ import { lookUpRoutes } from './lookup.js';
 import { collectionRoutes } from './books/collections.js';
 import { driveRoutes, googleOAuth } from './drive/routes.js';
 import { parseKey } from './drive/crypto.js';
-import { getStats, fetchAllFeeds } from './services/feed-service.js';
+import { getStats, feedRefresh } from './services/feed-service.js';
 import { installOwnerAuth } from './owner-auth.js';
 import { mediumRoutes } from './services/medium-routes.js';
 import { vaultRoutes } from './vault.js';
@@ -58,6 +59,7 @@ await fastify.register(articleProgressRoutes, { db: prisma });
 await fastify.register(pastedTextRoutes, { db: prisma });
 await fastify.register(muteRoutes, { db: prisma });
 await fastify.register(sourceToolRoutes, { db: prisma });
+await fastify.register(sourceHealthRoutes, { db: prisma, refresh: feedRefresh });
 await fastify.register(saveLinkRoutes, { db: prisma });
 await fastify.register(statsRoutes, { db: prisma });
 await fastify.register(inboxRoutes, { db: prisma });
@@ -80,12 +82,6 @@ await fastify.register(vaultRoutes, { db: prisma });
 }
 
 // Sources (admin only)
-fastify.get('/api/sources', { preHandler: requireAdmin }, async () => {
-  return prisma.source.findMany({
-    orderBy: { createdAt: 'desc' },
-  });
-});
-
 fastify.post<{
   Body: { type?: string; feed_url: string; title: string };
 }>('/api/sources', { preHandler: requireAdmin }, async (request, reply) => {
@@ -280,16 +276,6 @@ fastify.post<{ Params: { id: string } }>('/api/articles/:id/star', async (reques
 // Stats endpoint
 fastify.get('/api/stats', async () => {
   return getStats();
-});
-
-// Check which sources are failing
-fastify.get('/api/sources/check', { preHandler: requireAdmin }, async () => {
-  const result = await fetchAllFeeds(false);
-  return {
-    added: result.added,
-    failed: result.failed,
-    errors: result.errors,
-  };
 });
 
 // Articles grouped by source

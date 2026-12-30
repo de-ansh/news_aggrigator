@@ -6,7 +6,7 @@ import { Readability } from '@mozilla/readability';
 import sanitizeHtml from 'sanitize-html';
 import { prisma } from '../lib/prisma.js';
 import { isMediumHost, MEDIUM_PUBLICATION_HOSTS, mediumUrl, MediumProblem, readMediumPage } from './medium.js';
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient, Source } from '@prisma/client';
 import { canonicalCapturedUrl, renderCapturedArticle } from './captured-article.js';
 import { articleMedia, decodeMedia, encodeMedia, enclosureLinks, fileKind, mediaFromDocument, mediaFromHtml, mediaUrl, mergeMedia, type MediaLink } from './article-media.js';
 import { backfillStackPodcastEpisodes, isStackOverflowBlog, mergeStackPodcastMedia, stackPodcastCatalog, withStackPodcast } from './stackoverflow-podcasts.js';
@@ -228,19 +228,44 @@ export interface FetchResult {
   errors: Array<{ source: string; error: string }>;
 }
 
-export async function fetchAllFeeds(logErrors = false, readEntries = feedEntries): Promise<FetchResult> {
-  const sources = await prisma.source.findMany({ where: { type: { not: 'manual' } } });
-  let added = 0;
-  let failed = 0;
-  const errors: Array<{ source: string; error: string }> = [];
+/** Fixed diagnostics only: never persist a publisher URL, authorization value, parser body or Prisma error. */
+export function feedFailure(error: unknown): string {
+  const msg=error instanceof Error?error.message:'';
+  const http=/^(?:Feed|Article list|Markdown list|Edition): HTTP ([1-5][0-9]{2})$/.exec(msg);
+  if(http){
+    const code=Number(http[1]);
+    if(code===429)return 'Publisher rate limited the request (HTTP 429).';
+    if(code===401||code===403)return 'Publisher refused access (HTTP '+code+').';
+    if(code===404||code===410)return 'Feed address no longer available (HTTP '+code+').';
+    return 'Publisher returned HTTP '+code+'.';
+  }
+  if(error instanceof PublicFetchProblem){
+    if(/timed out|timeout/i.test(msg))return 'Publisher request timed out.';
+    if(/unsafe|downgrade|unsupported publisher request|direct media/i.test(msg))return 'Publisher address or redirect blocked by safety checks.';
+    if(/too large/i.test(msg))return 'Publisher response exceeded the size limit.';
+    if(/DNS/i.test(msg))return 'Publisher DNS lookup failed.';
+    if(/redirect/i.test(msg))return 'Publisher redirect could not be followed safely.';
+    return 'Publisher connection or response failed.';
+  }
+  if(error instanceof Error && ['TimeoutError','AbortError'].includes(error.name))return 'Publisher request timed out.';
+  if(msg.startsWith('Not an article list:'))return 'Publisher response is not a valid article list.';
+  if(/^(?:Invalid RSS\/Atom feed|Markdown list: no links|No stories found in edition page|No verified Scale Engineer blog entries|Invalid Scale Engineer index response)/.test(msg))return 'Publisher response is no longer in the expected feed format.';
+  if (/^P[0-9]{4}$/.test(String((error as {code?:unknown}|null)?.code??'')))return 'Could not save feed entries.';
+  return 'Could not read or save this feed.';
+}
 
-  for (const source of sources) {
-    try {
+/** One existing source only. Retain the last good timestamp on errors and count even partial inserts honestly. */
+async function ingestSource(db: PrismaClient, source:Source, readEntries:typeof feedEntries, now:()=>Date):Promise<{added:number;error?:string}> {
+  let added=0;
+  const attempt=new Date(Math.max(now().getTime(),(source.lastAttemptAt?.getTime()??0)+1));
+  const claimed=await db.source.updateMany({where:{id:source.id,type:{not:'manual'},lastAttemptAt:source.lastAttemptAt},data:{lastAttemptAt:attempt,lastFetchOutcome:'running',lastFetchFailure:null,lastAddedCount:null}});
+  if(!claimed.count)return {added};
+  try {
       for (const { guid, title, url, publishedAt, feedHtml = null, ready = false, mediaLinks = [] } of await readEntries(source)) {
         try {
           const own = ready ? clean(feedHtml ?? '', url) : null;
           const feedMediaLinks = encodeMedia(mediaLinks);
-          await prisma.article.create({
+          await db.article.create({
             data: {
               sourceId: source.id,
               guid,
@@ -259,21 +284,21 @@ export async function fetchAllFeeds(logErrors = false, readEntries = feedEntries
           // Only a duplicate guid is expected; anything else fails this source so it is reported and retried next run.
           if ((err as { code?: string }).code !== 'P2002') throw err;
           // Articles saved before feed copies were kept get one, while the feed still lists them.
-          if (feedHtml) await prisma.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url, feedHtml: null }, data: { feedHtml } });
+          if (feedHtml) await db.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url, feedHtml: null }, data: { feedHtml } });
           const feedMediaLinks = encodeMedia(mediaLinks);
           if (feedMediaLinks) {
             if(isStackOverflowBlog(source.feedUrl)){
-              const existing=await prisma.article.findFirst({where:{guid,sourceId:source.id,canonicalUrl:url},select:{id:true,feedMediaLinks:true}});
+              const existing=await db.article.findFirst({where:{guid,sourceId:source.id,canonicalUrl:url},select:{id:true,feedMediaLinks:true}});
               if(existing){
                 const merged=encodeMedia(mergeStackPodcastMedia(decodeMedia(existing.feedMediaLinks),mediaLinks));
-                if(merged!==existing.feedMediaLinks)await prisma.article.updateMany({where:{id:existing.id,feedMediaLinks:existing.feedMediaLinks},data:{feedMediaLinks:merged}});
+                if(merged!==existing.feedMediaLinks)await db.article.updateMany({where:{id:existing.id,feedMediaLinks:existing.feedMediaLinks},data:{feedMediaLinks:merged}});
               }
-            }else await prisma.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url }, data: { feedMediaLinks } });
+            }else await db.article.updateMany({ where: { guid, sourceId: source.id, canonicalUrl: url }, data: { feedMediaLinks } });
             // Revive previously failed podcast-only items using only their stored feed metadata.
-            const old = await prisma.article.findFirst({ where: { guid, sourceId: source.id, canonicalUrl: url, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] } }, include: { content: true } });
+            const old = await db.article.findFirst({ where: { guid, sourceId: source.id, canonicalUrl: url, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] } }, include: { content: true } });
             if (old && !old.content) {
               const fromFeed = clean(old.feedHtml ?? feedHtml ?? '', url);
-              await prisma.$transaction(async tx => {
+              await db.$transaction(async tx => {
                 // Recheck state: do not race with a user's text import or overwrite existing content.
                 const revived = await tx.article.updateMany({ where: { id: old.id, status: { in: ready ? ['pending','fetch_failed','extract_failed'] : ['fetch_failed','extract_failed'] }, content: { is: null } }, data: { status: 'extracted', nextTryAt: null, language: articleLanguage(old.title, fromFeed.plainText) } });
                 if (revived.count) await tx.articleContent.create({ data: { articleId: old.id, ...fromFeed, author: null, fromFeed: true } });
@@ -283,23 +308,62 @@ export async function fetchAllFeeds(logErrors = false, readEntries = feedEntries
         }
       }
 
-      await prisma.source.update({
-        where: { id: source.id },
-        data: { lastFetchedAt: new Date() },
-      });
-    } catch (err) {
-      failed++;
-      const errorMsg = err instanceof Error ? err.message : 'Unknown error';
-      errors.push({ source: source.title, error: errorMsg });
-      
-      if (logErrors) {
-        console.log(`  ✗ ${source.title}: ${errorMsg}`);
-      }
-    }
+    await db.source.updateMany({where:{id:source.id,lastAttemptAt:attempt},data:{lastFetchedAt:now(),lastFetchOutcome:'success',lastFetchFailure:null,lastAddedCount:added}});
+    return {added};
+  }catch(error){
+    const failure=feedFailure(error);
+    await db.source.updateMany({where:{id:source.id,lastAttemptAt:attempt},data:{lastFetchOutcome:'failure',lastFetchFailure:failure,lastAddedCount:added}});
+    return {added,error:failure};
   }
-
-  return { added, failed, errors };
 }
+
+export const SOURCE_RETRY_MS=60_000;
+export type RefreshAdmission={kind:'accepted'}|{kind:'busy'}|{kind:'missing'}|{kind:'manual'}|{kind:'cooldown';retryAfterMs:number};
+
+/** The production scheduler, startup refresh and owner-initiated retry share one bounded job slot.
+ * A request carries only the persisted source ID; the existing SSRF-safe ingestion path is unchanged. */
+export class FeedRefreshCoordinator {
+  private busy=false;
+  private activeId:number|null=null;
+  constructor(private readonly db:PrismaClient,private readonly readEntries=feedEntries,private readonly now=()=>new Date()){}
+  status(){return {busy:this.busy,activeId:this.activeId};}
+  private release(){this.activeId=null;this.busy=false;}
+  async all(logErrors=false,readEntries=this.readEntries):Promise<FetchResult>{
+    if(this.busy){if(logErrors)console.log('[Feeds] Refresh already running; skipped.');return {added:0,failed:0,errors:[]};}
+    this.busy=true;
+    const result:FetchResult={added:0,failed:0,errors:[]};
+    try{
+      const sources=await this.db.source.findMany({where:{type:{not:'manual'}}});
+      for(const source of sources){
+        this.activeId=source.id;
+        try {
+          const one=await ingestSource(this.db,source,readEntries,this.now);
+          result.added+=one.added;
+          if(one.error){result.failed++;result.errors.push({source:source.title,error:one.error});if(logErrors)console.log('[Feeds] Source check failed: '+one.error);}
+        }catch{result.failed++;result.errors.push({source:source.title,error:'Could not record feed check.'});}
+      }
+      return result;
+    }finally{this.release();}
+  }
+  async enqueue(id:number):Promise<RefreshAdmission>{
+    if(this.busy)return {kind:'busy'};
+    this.busy=true;
+    let launched=false;
+    try{
+      const source=await this.db.source.findUnique({where:{id}});
+      if(!source)return {kind:'missing'};
+      if(source.type==='manual')return {kind:'manual'};
+      const elapsed=source.lastAttemptAt?this.now().getTime()-source.lastAttemptAt.getTime():Infinity;
+      if(elapsed<SOURCE_RETRY_MS)return {kind:'cooldown',retryAfterMs:SOURCE_RETRY_MS-Math.max(0,elapsed)};
+      this.activeId=id;launched=true;
+      void ingestSource(this.db,source,this.readEntries,this.now)
+        .catch(()=>{console.warn('[Feeds] Could not record manual feed check.');}).finally(()=>this.release());
+      return {kind:'accepted'};
+    }finally{if(!launched)this.release();}
+  }
+}
+export const feedRefresh=new FeedRefreshCoordinator(prisma);
+export const fetchAllFeeds=(logErrors=false,readEntries=feedEntries)=>feedRefresh.all(logErrors,readEntries);
 
 // Page fetches that may work later are retried this many times in all, waiting 30 min, 2 h, then 8 h.
 const MAX_TRIES = 4;
