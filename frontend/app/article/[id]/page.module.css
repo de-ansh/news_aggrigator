@@ -343,10 +343,17 @@
 .findAction:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 [data-find-active=true] .syncConflict,[data-find-active=true] .resumed{display:none}
 
-/* Wide-screen companion: retain the selected measure, use spare space for tools,
-   and keep Focus mode and smaller screens as the original single reading column. */
+/* Article width is independent of EPUB settings. Keep the selected phone/tablet
+   measure, and give desktop technical articles more room without obscuring tools. */
+.readingSpread{--article-column:var(--article-base-column);}
+.readingSpread .main{max-width:var(--article-column);}
 .readingRail{display:none;}
 @media(min-width:1200px){
+ .readingSpread[data-reading-width="normal"]{--article-column:860px;}
+ .readingSpread[data-reading-width="wide"]{--article-column:1060px;}
+ .readingSpread .main{padding-top:1.75rem;}
+ .readerHeader{padding-bottom:.95rem;margin-bottom:1.1rem;}
+ .title[data-long-title="true"]{font-size:clamp(1.8rem,2vw,1.95rem);line-height:1.18;text-wrap:pretty;margin-bottom:.85rem;}
  .container:not(.focusMode) .readingSpread[data-reading-rail="true"]{
    display:grid;grid-template-columns:minmax(0,var(--article-column)) minmax(0,220px);
    gap:clamp(2.25rem,3.5vw,3.5rem);align-items:start;
@@ -357,7 +364,7 @@
  .container:not(.focusMode) .readingRail{
    display:block;position:sticky;top:calc(var(--reader-chrome-height,60px) + 1.2rem);align-self:start;max-height:calc(100dvh - var(--reader-chrome-height,60px) - 2.5rem);
    overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 0 .4rem 1.15rem;
-   margin-top:3rem;border-left:1px solid var(--border);color:var(--text);
+   margin-top:1.85rem;border-left:1px solid var(--border);color:var(--text);
  }
  .container:not(.focusMode) .readingRail:has(button:focus-visible){overflow:auto;}
  .container:not(.focusMode):has(.readingSpread[data-reading-rail="true"]) .chromeSource{display:block;}
@@ -385,6 +392,10 @@
  .railNotes button,.railNext button{color:var(--accent);padding-inline:0;}
  .railNext button{font-family:var(--reader-editorial-font,Georgia,serif);font-size:.9rem;align-items:baseline;color:var(--text);}
  .railNext button span,.railNotes button span{flex:none;}
+}
+@media(min-width:1600px){
+ .readingSpread[data-reading-width="normal"]{--article-column:900px;}
+ .readingSpread[data-reading-width="wide"]{--article-column:1120px;}
 }
 @media(min-width:1200px) and (pointer:coarse){
  .railOutline button,.railNotes button,.railNext button{min-height:44px;}

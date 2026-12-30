@@ -755,10 +755,10 @@ export default function ArticlePage() {
         {findOpen&&<ArticleFind root={contentRef} revision={html} focusRequest={findFocus} onJump={jumpFind} onClose={closeFind}/>}
         {!episodeOnly&&<div className={styles.progress} role="progressbar" aria-label="Reading progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction*100)}><div style={{width:`${fraction*100}%`}}/></div>}
       </div>
-      <div className={styles.readingSpread} data-reading-rail={!episodeOnly&&Boolean(article.word_count)} style={{'--article-column': `${WIDTH_PX[settings.width]}px`} as CSSProperties}>
-      <main className={styles.main} style={{maxWidth:WIDTH_PX[settings.width]}}>
+      <div className={styles.readingSpread} data-reading-rail={!episodeOnly&&Boolean(article.word_count)} data-reading-width={settings.width} style={{'--article-base-column': `${WIDTH_PX[settings.width]}px`} as CSSProperties}>
+      <main className={styles.main}>
         <header className={styles.readerHeader}>
-          <h1 className={styles.title} style={{fontFamily:FONTS[settings.font]}}>{article.title}</h1>
+          <h1 className={styles.title} data-long-title={article.title.length > 120} style={{fontFamily:FONTS[settings.font]}}>{article.title}</h1>
           <div className={styles.byline}>
             <span className={styles.sourceChip}>{article.source_title}</span>
             {article.author&&<span className={styles.bylineAuthor}>By {article.author}</span>}
