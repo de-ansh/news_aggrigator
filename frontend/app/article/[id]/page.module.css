@@ -1,7 +1,7 @@
 /* A single, persistent reading toolbar; a quiet canvas beneath it. */
 .container { min-height:100vh; min-height:100dvh; }
 .main { max-width:var(--max-width); margin:0 auto; padding:2.75rem clamp(1rem,3vw,1.75rem) 1rem; }
-.container[data-background-listening="true"] .main { padding-bottom:calc(6.5rem + env(safe-area-inset-bottom)); }
+.container[data-background-listening="true"] .main { padding-bottom:var(--reader-dock-pad,calc(6.5rem + env(safe-area-inset-bottom))); }
 .loading { text-align:center; padding:3rem; color:var(--text-muted); }
 .linkButton { background:none; border:0; color:var(--accent); font:inherit; cursor:pointer; }
 .readerChrome { position:sticky; top:0; z-index:45; background:var(--bg); border-bottom:1px solid var(--border); }
@@ -346,7 +346,7 @@
 /* Article width is independent of EPUB settings. Keep the selected phone/tablet
    measure, and give desktop technical articles more room without obscuring tools. */
 .readingSpread{--article-column:var(--article-base-column);}
-.readingSpread .main{max-width:var(--article-column);}
+.readingSpread .main{max-width:var(--reader-dock-article-max,var(--article-column));}
 .readingRail{display:none;}
 @media(min-width:1200px){
  .readingSpread[data-reading-width="normal"]{--article-column:860px;}
@@ -355,17 +355,18 @@
  .readerHeader{padding-bottom:.95rem;margin-bottom:1.1rem;}
  .title[data-long-title="true"]{font-size:clamp(1.8rem,2vw,1.95rem);line-height:1.18;text-wrap:pretty;margin-bottom:.85rem;}
  .container:not(.focusMode) .readingSpread[data-reading-rail="true"]{
-   display:grid;grid-template-columns:minmax(0,var(--article-column)) minmax(0,220px);
-   gap:clamp(2.25rem,3.5vw,3.5rem);align-items:start;
-   width:min(calc(100% - 3rem),calc(var(--article-column) + 220px + clamp(2.25rem,3.5vw,3.5rem)));
+   display:grid;grid-template-columns:var(--reader-dock-columns,minmax(0,var(--article-column)) minmax(0,220px));
+   gap:var(--reader-dock-gap,clamp(2.25rem,3.5vw,3.5rem));align-items:start;
+   width:var(--reader-dock-spread-width,min(calc(100% - 3rem),calc(var(--article-column) + 220px + clamp(2.25rem,3.5vw,3.5rem))));
    margin-inline:auto;
  }
- .container:not(.focusMode) .readingSpread[data-reading-rail="true"] .main{width:100%;min-width:0;}
+ .container:not(.focusMode) .readingSpread[data-reading-rail="true"] .main{width:100%;min-width:0;grid-column:var(--reader-dock-article-column,auto);}
  .container:not(.focusMode) .readingRail{
-   display:block;position:sticky;top:calc(var(--reader-chrome-height,60px) + 1.2rem);align-self:start;max-height:calc(100dvh - var(--reader-chrome-height,60px) - 2.5rem);
+   display:block;grid-column:var(--reader-dock-rail-column,auto);position:sticky;top:calc(var(--reader-chrome-height,60px) + 1.2rem);align-self:start;max-height:calc(100dvh - var(--reader-chrome-height,60px) - 2.5rem);
    overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 0 .4rem 1.15rem;
    margin-top:1.85rem;border-left:1px solid var(--border);color:var(--text);
  }
+ .container:not(.focusMode) .chromeInner{max-width:var(--reader-dock-spread-width,1000px);}
  .container:not(.focusMode) .readingRail:has(button:focus-visible){overflow:auto;}
  .container:not(.focusMode):has(.readingSpread[data-reading-rail="true"]) .chromeSource{display:block;}
  .container:not(.focusMode):has(.readingSpread[data-reading-rail="true"]) .chromeTitle,

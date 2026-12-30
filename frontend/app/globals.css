@@ -110,3 +110,19 @@ input {
 /* Find-in-article highlights are temporary and independent of saved marks and source evidence. */
 ::highlight(reader-find-all) { background-color: #f5df88; color: #241a00; }
 ::highlight(reader-find-current) { background-color: #f4b64e; color: #241a00; text-decoration:underline; }
+
+/* Share desktop space between player, article, and contents. On normal/wide
+   article measures the spread uses 92%/94% of the viewport; after two gutters
+   and article padding, roughly 85–90% is usable. Reserve the player column so
+   starting audio never changes line breaks or reading position. Explicit Narrow
+   preserves the small measure. Focus, short and smaller windows keep the
+   original bottom player. No media element is recreated. */
+@media (min-height:540px) and (min-width:1440px) {
+  body:has([data-reader-audio-dock="narrow"]) { --reader-dock-left:max(1rem,calc((100vw - 836px)/2 - 272px)); --reader-dock-width:248px; --reader-dock-top:90px; --reader-dock-clearance:90px; --reader-dock-bottom:auto; --reader-dock-transform:none; --reader-dock-pad:0px; }
+}
+@media (min-height:540px) and (min-width:1600px) {
+  body:has([data-reader-audio-dock="normal"]) { --reader-dock-left:4vw; --reader-dock-width:248px; --reader-dock-top:90px; --reader-dock-clearance:90px; --reader-dock-bottom:auto; --reader-dock-transform:none; --reader-dock-pad:0px; --reader-dock-spread-width:92vw; --reader-dock-columns:248px minmax(0,1fr) 240px; --reader-dock-gap:24px; --reader-dock-article-column:2; --reader-dock-rail-column:3; --reader-dock-article-max:none; }
+}
+@media (min-height:540px) and (min-width:1760px) {
+  body:has([data-reader-audio-dock="wide"]) { --reader-dock-left:3vw; --reader-dock-width:248px; --reader-dock-top:90px; --reader-dock-clearance:90px; --reader-dock-bottom:auto; --reader-dock-transform:none; --reader-dock-pad:0px; --reader-dock-spread-width:94vw; --reader-dock-columns:248px minmax(0,1fr) 240px; --reader-dock-gap:24px; --reader-dock-article-column:2; --reader-dock-rail-column:3; --reader-dock-article-max:none; }
+}

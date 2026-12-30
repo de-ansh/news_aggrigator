@@ -17,7 +17,7 @@ async function align(page,idx){
   },idx);
 }
 try{
-  for(const [width,height,theme] of [[320,640,'light'],[390,850,'dark'],[768,900,'light'],[1440,900,'light']]){
+  for(const [width,height,theme] of [[320,640,'light'],[390,850,'dark'],[768,900,'light'],[1440,900,'light'],[2048,1080,'light']]){
     const context=await browser.newContext({viewport:{width,height},colorScheme:theme,serviceWorkers:'block',reducedMotion:'reduce'});
     const page=await context.newPage(),requests=[],writes=[],external=[],errors=[];
     let progress=null,revision=0,readWrites=0;
@@ -69,7 +69,9 @@ try{
     await player.getByRole('button',{name:'Play',exact:true}).waitFor();
     assert.equal(await marked(page).count(),0,'preparation must not look like actual narration');
     assert.ok(requests[0].parts[0].startsWith('Fictional paragraph 13.'),`began at wrong block: ${requests[0].parts[0]}`);
-    const compact=await player.boundingBox();assert.ok(compact.height<=108);
+    const compact=await player.boundingBox();
+    if(width>=1760){const articleBox=await page.locator('article').boundingBox();assert.ok(compact.x+compact.width<=articleBox.x-12&&compact.width<260&&compact.y>=70,'desktop audio dock overlaps article');}
+    else assert.ok(compact.height<=108);
     await player.getByRole('button',{name:'Play',exact:true}).click();
     await marked(page).waitFor();assert.match(await marked(page).textContent(),/^Fictional paragraph 13\./);
     assert.ok(Math.abs(await page.evaluate(()=>scrollY)-startY)<4,'did not opt into following');
@@ -77,6 +79,15 @@ try{
     await player.getByRole('button',{name:'Expand now playing'}).click();
     const expanded=player.getByRole('group',{name:'Now playing'});
     await expanded.waitFor();
+    if(width>=1760){
+      const dock=await player.boundingBox();const articleBox=await page.locator('article').boundingBox();assert.ok(dock.x+dock.width<articleBox.x-12,'expanded dock overlaps article');
+      await player.locator('audio').evaluate(a=>{window.__dockAudio=a;});
+      await page.setViewportSize({width:1280,height});await page.waitForFunction(()=>document.querySelector('[aria-label="Background playback"]').getBoundingClientRect().width>300);
+      assert.equal(await player.locator('audio').evaluate(a=>a===window.__dockAudio),true,'resize replaced active audio');
+      await page.setViewportSize({width,height});await page.waitForFunction(()=>document.querySelector('[aria-label="Background playback"]').getBoundingClientRect().width<260);
+      assert.equal(await player.locator('audio').evaluate(a=>a===window.__dockAudio),true);
+    }
+
     const follow=expanded.getByRole('button',{name:'Follow audio',exact:true});
     assert.equal(await follow.getAttribute('aria-pressed'),'false');
     await follow.click();
