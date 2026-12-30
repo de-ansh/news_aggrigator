@@ -144,7 +144,6 @@ export default function Home(){
         </nav>
         <header className={styles.feedHeading}>
           <div className={styles.titleBlock}>
-            <p className={styles.eyebrow}>Reading desk</p>
             <h1>{title}</h1>
             <p className={styles.feedContext}>{query.trim()?`${feedTitle} · `:''}{loading?'Loading feed…':error?'Feed unavailable':`${articles.length} ${articles.length===1?'article':'articles'} shown`}</p>
           </div>

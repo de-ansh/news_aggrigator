@@ -48,13 +48,18 @@ try{
   if(await play.isVisible())await play.click();
   await pause.waitFor();
   await page.waitForFunction(()=>document.querySelector('[aria-label="Background playback"] audio').currentTime>0.2);
+  const originalSrc=await player.locator('audio').getAttribute('src');
+  await player.getByRole('button',{name:'Expand now playing'}).click();
+  const expanded=player.getByRole('group',{name:'Now playing'});await expanded.waitFor();
+  await expanded.getByRole('heading',{name:article.title,exact:true}).waitFor();
+  assert.equal(await player.locator('audio').getAttribute('src'),originalSrc);
   if(width===390){
-    const originalSrc=await player.locator('audio').getAttribute('src');
-    const sectionSeek=player.getByRole('slider',{name:'Seek within listening section'});
-    await sectionSeek.focus();await page.keyboard.press('End');
+    await expanded.getByRole('button',{name:'Skip forward 30 seconds'}).click();
     await page.waitForFunction(src=>{const a=document.querySelector('[aria-label="Background playback"] audio');return a&&a.getAttribute('src')!==src&&!a.paused&&a.readyState>=1;},originalSrc,{timeout:10000});
     assert.ok(requests.length>=2);await pause.waitFor();
+    if(shots)await page.screenshot({path:shots+'/article-now-playing.png'});
   }
+  await expanded.getByRole('button',{name:'Collapse now playing'}).click();await expanded.waitFor({state:'hidden'});
   await pause.click();await play.waitFor();assert.equal(await player.locator('audio').evaluate(a=>a.paused),true);
   await player.getByLabel('Background speed',{exact:true}).selectOption('1.5');assert.equal(await player.locator('audio').evaluate(a=>a.playbackRate),1.5);
   const seek=player.getByRole('slider',{name:'Seek within listening section'});await seek.focus();await page.keyboard.press('Home');await page.keyboard.press('ArrowRight');

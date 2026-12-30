@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { type SpeechChunk, rankLocalVoices, selectLocalVoice, readingVoiceLocales, VOICE_SAMPLE, splitForSpeech, waitForSpeech } from '@/lib/read-aloud';
 import styles from './Reader.module.css';
-import { claimAudioFocus, onAudioFocus, releaseAudioFocus } from '@/lib/reader-audio-focus';
+import { claimAudioFocus, onAudioFocus, releaseAudioFocus, PRIVATE_CLEARED_EVENT } from '@/lib/reader-audio-focus';
+import {ReaderGlyph} from './ReaderGlyph';
 import { BackgroundAudio } from './BackgroundAudio';
 
 const RATE_KEY = 'reader-speech-rate';
@@ -28,6 +29,8 @@ type Props = {
 /** A small player that reads the text aloud, chunk by chunk, and shows each chunk as it starts. */
 export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
   const [playing, setPlaying] = useState(false);
+  const [settingsOpen,setSettingsOpen]=useState(false);
+  const settingsId=useId();
   const [background,setBackground]=useState(false);
   const [done, setDone] = useState(false);
   const [message,setMessage]=useState('');
@@ -155,17 +158,24 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- starts once, when opened
   }, []);
 
-  useEffect(() => onAudioFocus('speech',close), [close]);
+  useEffect(()=>{
+    const off=onAudioFocus('speech',close);
+    const storage=(event:StorageEvent)=>{if(event.key==='reader.offlineGeneration')close();};
+    window.addEventListener(PRIVATE_CLEARED_EVENT,close);
+    window.addEventListener('storage',storage);
+    return()=>{off();window.removeEventListener(PRIVATE_CLEARED_EVENT,close);window.removeEventListener('storage',storage);};
+  },[close]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
+      if(settingsOpen){setSettingsOpen(false);return;}
       close();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [close]);
+  }, [close,settingsOpen]);
 
   const changeVoice=(uri:string)=>{
     setVoice(uri);preferredVoice.current=uri;
@@ -207,34 +217,27 @@ export function ReadAloud({ source, onClose, title='Reading aloud' }: Props) {
 
   if(background)return <BackgroundAudio source={source} title={title} rate={rate} onClose={close}/>;
   return (
-    <div className={styles.readAloud} role="region" aria-label="Read aloud">
-      {playing ? (
-        <button onClick={pause} aria-label="Pause">
-          ⏸
-        </button>
-      ) : (
-        <button onClick={play} aria-label={done ? 'Read again' : 'Play'}>
-          ▶
-        </button>
-      )}
-      <span className={styles.readAloudState}>{previewing ? 'Voice sample' : done ? 'Finished' : playing ? 'Reading aloud' : 'Paused'}</span>
-      <select value={voices.some(v=>v.voiceURI===voice)?voice:''} onChange={e=>changeVoice(e.target.value)} aria-label="Voice" disabled={!voices.length}>
-        <option value="">{recommendedVoice?`Recommended · ${recommendedVoice.name}`:voices.length?'Choose an installed voice':'No local voices'}</option>
-        {voices.map(v=><option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>)}
-      </select>
-      <button onClick={previewing?pause:audition} disabled={!activeVoice} aria-label={previewing?'Stop voice sample':'Preview voice'} title="Play a short English sample with the selected local voice">{previewing?'Stop sample':'Preview voice'}</button>
-      <select value={rate} onChange={(e) => changeRate(Number(e.target.value))} aria-label="Speed">
-        {RATES.map((r) => (
-          <option key={r} value={r}>
-            {r}×
-          </option>
-        ))}
-      </select>
-      <button onClick={()=>{pause();setBackground(true);}} aria-label="Background playback">Background</button>
-      {message&&<span role="status">{message===localVoiceHelp&&activeVoice?'Local voices are ready. Tap Play or preview a voice.':message}</span>}
-      <button onClick={close} aria-label="Stop reading aloud">
-        ✕
-      </button>
+    <div className={styles.backgroundAudio} role="region" aria-label="Read aloud">
+      {settingsOpen&&<div className={`${styles.backgroundAudioSettings} ${styles.deviceVoiceSettings}`} id={settingsId} role="group" aria-label="Device voice settings">
+        <label>Voice <select value={voices.some(v=>v.voiceURI===voice)?voice:''} onChange={e=>changeVoice(e.target.value)} aria-label="Voice" disabled={!voices.length}>
+          <option value="">{recommendedVoice?`Recommended · ${recommendedVoice.name}`:voices.length?'Choose an installed voice':'No local voices'}</option>
+          {voices.map(v=><option key={v.voiceURI} value={v.voiceURI}>{v.name} ({v.lang})</option>)}
+        </select></label>
+        <div className={styles.deviceVoiceActions}>
+          <button onClick={previewing?pause:audition} disabled={!activeVoice} aria-label={previewing?'Stop voice sample':'Preview voice'} title="Play a short English sample with the selected local voice">{previewing?'Stop sample':'Preview voice'}</button>
+          <button onClick={()=>{pause();setBackground(true);}} aria-label="Background playback">Background playback</button>
+        </div>
+        <p>Use an installed voice, or choose private server audio for screen-off listening on supported devices.</p>
+        {message===localVoiceHelp&&<p>{activeVoice?'Local voices are ready. Tap Play or preview a voice.':localVoiceHelp}</p>}
+      </div>}
+      {message&&<p className={styles.backgroundAudioError} role="status">{message===localVoiceHelp?(activeVoice?'Local voices are ready. Tap Play.':'No matching local voice. Open voice settings.'):message}</p>}
+      <div className={styles.backgroundAudioControls}>
+        <button className={styles.backgroundAudioPrimary} onClick={playing?pause:play} aria-label={playing?'Pause':done?'Read again':'Play'} title={playing?'Pause':'Play'}><ReaderGlyph name={playing?'pause':'play'}/></button>
+        <div className={styles.backgroundAudioState}><strong role="status">{previewing?'Voice sample':done?'Finished':playing?'Reading aloud':'Paused'}</strong><small>On-device voice</small></div>
+        <select value={rate} onChange={e=>changeRate(Number(e.target.value))} aria-label="Speed">{RATES.map(r=><option key={r} value={r}>{r}×</option>)}</select>
+        <button aria-label="Voice settings" title="Voice settings" aria-expanded={settingsOpen} aria-controls={settingsOpen?settingsId:undefined} onClick={()=>setSettingsOpen(open=>!open)}><ReaderGlyph name="settings"/></button>
+        <button onClick={close} aria-label="Stop reading aloud" title="Stop reading aloud"><ReaderGlyph name="close"/></button>
+      </div>
     </div>
   );
 }

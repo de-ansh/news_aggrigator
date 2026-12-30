@@ -39,3 +39,5 @@
 .pagination {display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:1.2rem 0;font-size:.85rem;color:var(--text-muted);}
 @media(max-width:540px) {.filters label:not(.search){max-width:none;flex:1 1 110px}.row{align-items:flex-start}.article{flex-basis:100%}.heading{margin-bottom:1rem}.page button{min-height:40px}}
 @media(pointer:coarse){.page button,.filters input,.filters select,.nameForm input{min-height:44px}.checks label{min-height:44px}}
+
+.page .title{font-family:var(--reader-editorial-font);font-weight:650;font-size:1.12rem;}

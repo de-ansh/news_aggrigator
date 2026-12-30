@@ -6,6 +6,8 @@
   --border: #e0e0e0;
   --accent: #0066cc;
   --max-width: 680px;
+  --reader-editorial-font: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --reader-tabs-offset: 0px;
 }
 
 /* The theme chosen under "Aa" applies to every page (lib/theme.ts); without one, the device decides.

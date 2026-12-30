@@ -23,3 +23,5 @@
 .foot {margin-top:1.5rem;}
 .message,.empty {padding:.6rem 0;}
 @media(max-width:480px){.row>div{flex-basis:100%}.row{align-items:flex-start}.page button{min-height:44px}}
+
+.page .title{font-family:var(--reader-editorial-font);font-weight:650;font-size:1.12rem;}

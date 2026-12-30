@@ -23,3 +23,5 @@
 .relatedEntry{border-left:2px solid var(--border);margin:.65rem 0;padding-left:.9rem}
 .empty{color:var(--text-muted);padding:1rem 0;font-size:.9rem}
 @media(max-width:480px){.filters label{flex-basis:calc(50% - .5rem);min-width:0}.segment{flex-basis:100%}.segment button{flex:1}.summary{flex-wrap:wrap}}
+
+.title{font-family:var(--reader-editorial-font);font-weight:650;font-size:1.12rem;}
