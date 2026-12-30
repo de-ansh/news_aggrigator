@@ -7,9 +7,9 @@ import {PRIVATE_CLEARED_EVENT} from '@/lib/reader-audio-focus';
 
 type Status='loading'|'synced'|'syncing'|'local'|'conflict'|'ended';
 type Choice='local'|'remote'|'union';
-type View={items:ListenItem[];status:Status;conflict:QueueConflict|null;notice:string;enabled:boolean};
+type View={items:ListenItem[];scope:string|null;status:Status;conflict:QueueConflict|null;notice:string;enabled:boolean};
 type Controls={update:(fn:(items:ListenItem[])=>ListenItem[])=>void;resolve:(choice:Choice)=>void;retry:()=>void};
-const EMPTY:View={items:[],status:'loading',conflict:null,notice:'',enabled:false};
+const EMPTY:View={items:[],scope:null,status:'loading',conflict:null,notice:'',enabled:false};
 const Context=createContext<(View&Controls)|null>(null);
 const FALLBACK:View&Controls={...EMPTY,update:()=>{},resolve:()=>{},retry:()=>{}};
 export function ListenQueueProvider({children}:{children:ReactNode}){
@@ -23,7 +23,7 @@ export function ListenQueueProvider({children}:{children:ReactNode}){
    let timer:ReturnType<typeof setTimeout>|null=null,request:AbortController|null=null;
    const permitted=()=>live&&!ended&&offlineGeneration()===generation;
    const items=()=>journal?.items??legacy;
-   const viewStatus=(status:Status)=>{if(permitted())setView({items:items(),status,conflict,notice,enabled:status!=='loading'&&status!=='conflict'});};
+   const viewStatus=(status:Status)=>{if(permitted())setView({items:items(),scope:journal?.scope??null,status,conflict,notice,enabled:status!=='loading'&&status!=='conflict'});};
    const cancelTimer=()=>{if(timer!==null)clearTimeout(timer);timer=null;};
    // Prefer the shared browser draft if another tab edited it since our last operation.
    const latest=()=>{if(!journal){legacy=getQueue();return;}const current=readQueueJournal(store);if(current?.scope===journal.scope&&current.revision>=journal.revision&&(current.revision>journal.revision||current.edit!==journal.edit||current.dirty!==journal.dirty))journal=current;};

@@ -47,3 +47,10 @@
 .queueCompare>div{border:1px solid var(--border);border-radius:6px;background:var(--bg);padding:.55rem;min-width:0}
 .queueCompare ol{padding-left:1.2rem;margin:.4rem 0;color:var(--text-muted);font-size:.78rem;overflow-wrap:anywhere}
 @media(max-width:480px){.queueCompare{grid-template-columns:1fr}}
+
+.queueStart {display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin:1.25rem 0;padding:1rem 0;border-bottom:1px solid var(--border);}
+.queueStart > div {flex:1 1 220px;min-width:0;}
+.queueStart strong {font-size:.95rem;}
+.queueStart p {margin:.3rem 0 0;color:var(--text-muted);font-size:.83rem;line-height:1.4;}
+.queueStart label {display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;font-size:.8rem;min-width:0;}
+.queueStart select {color:var(--text);background:var(--bg-alt);border:1px solid var(--border);border-radius:4px;padding:.55rem;max-width:100%;font:inherit;}
