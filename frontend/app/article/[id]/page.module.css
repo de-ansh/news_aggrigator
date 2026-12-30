@@ -309,3 +309,7 @@
  .focusMode .chromeProgress{white-space:normal;}
  .focusExit svg{display:none;}
 }
+.syncConflict{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;padding:.5rem max(1rem,calc((100vw - 1080px)/2));background:var(--bg-alt);border-top:1px solid var(--border);font-size:.82rem;color:var(--text);}
+.syncConflict>div{display:flex;gap:.35rem;flex-wrap:wrap;}
+.syncConflict button{border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit;padding:.35rem .65rem;min-height:40px;}
+.syncConflict button:first-child{background:var(--accent);color:var(--bg);border-color:var(--accent);}

@@ -98,7 +98,7 @@
 @media(min-width:1440px) {
  .main { width:min(100%,1200px); display:grid; grid-template-columns:minmax(0,1fr) 270px; column-gap:2rem; align-items:start; }
  .main > :not(aside) { grid-column:1; }
- .main > aside { display:flex; grid-column:2; grid-row:1 / span 4; }
+ .main > aside { display:flex; grid-column:2; grid-row:1 / span 5; }
 }
 @media(max-width:1023px) {
  .mobileHeader { display:flex; position:sticky; top:0; z-index:50; align-items:center; justify-content:space-between; gap:.5rem; background:var(--bg); border-bottom:1px solid var(--border); padding:.7rem 1rem .7rem 4.25rem; min-height:64px; }

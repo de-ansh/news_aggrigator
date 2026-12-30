@@ -18,6 +18,9 @@ import { LookUp } from '@/components/LookUp';
 import { Explain } from '@/components/Explain';
 import { ArticleOutline, type ArticleOutlineEntry } from '@/components/ArticleOutline';
 import { WorkspaceNavigationDialog } from '@/components/WorkspaceNavigation';
+import { useArticleProgress } from '@/lib/useArticleProgress';
+import { articleTextHash,captureArticlePosition,restoreArticlePosition } from '@/lib/article-anchor';
+import { canResume,initialPosition,type ArticlePosition } from '@/lib/article-progress';
 import { ImageZoom, NotePopup } from '@/components/Overlays';
 import { isNoteLink, linkFacts, noteElement, noteText } from '@/lib/footnotes';
 import { HighlightButtons } from '@/components/HighlightButtons';
@@ -122,6 +125,7 @@ export default function ArticlePage() {
     return()=>{live=false;};
   },[]);
   const contentRef = useRef<HTMLElement>(null);
+  const contentHash=useRef<string|null>(null);
 
   // The article's HTML is put in once per article, not on every render: re-inserting it (as dangerouslySetInnerHTML
   // did on each state change, e.g. scroll progress) replaced the text under a selection and lost it.
@@ -132,9 +136,12 @@ export default function ArticlePage() {
     const root=contentRef.current;
     if(!root||html===null)return;
     root.innerHTML=html;
+    contentHash.current=null;let live=true;
+    void articleTextHash(root).then(hash=>{if(live)contentHash.current=hash;});
     const headings=[...root.querySelectorAll<HTMLElement>('h2,h3,h4')].filter(el=>Boolean(el.textContent?.trim())).slice(0,60);
     outlineElements.current=headings;
     setOutline(headings.map((el,index)=>({index,label:el.textContent!.replace(/\s+/g,' ').trim().slice(0,200),depth:Number(el.tagName.slice(1))-2})));
+    return()=>{live=false;};
   }, [html, loading]); // loading: the <article> element exists only once loading is over
   const markedRead = useRef(false);
   const suppressReadUntil = useRef(0); // jumping to evidence is not the same as reading the article
@@ -161,7 +168,12 @@ export default function ArticlePage() {
     const root=contentRef.current;
     // The article HTML is not reinserted on a settings change, so a live text range
     // tracks the same passage even when the line breaks and paragraph heights change.
-    if(root&&window.scrollY>=8&&Object.keys(next).some(k=>k!=='theme')){
+    const reflows=Object.keys(next).some(k=>k!=='theme');
+    if(reflows){
+      layoutSuppressUntil.current=Date.now()+350;
+      suppressReadUntil.current=Math.max(suppressReadUntil.current,Date.now()+1800);
+    }
+    if(root&&window.scrollY>=8&&reflows){
       const bounds=root.getBoundingClientRect();
       const y=Math.max(92,Math.min(window.innerHeight*.25,window.innerHeight-24));
       const x=bounds.left+Math.min(bounds.width*.3,100);
@@ -175,8 +187,6 @@ export default function ArticlePage() {
       const block=range?null:[...root.querySelectorAll('p,h2,h3,h4,li,pre,blockquote,figcaption')].find(el=>el.getBoundingClientRect().bottom>y)??null;
       const rect=range?.getBoundingClientRect()??block?.getBoundingClientRect();
       typographyLayout.current=rect?{range,block,top:rect.top}:null;
-      layoutSuppressUntil.current=Date.now()+350;
-      suppressReadUntil.current=Math.max(suppressReadUntil.current,Date.now()+1800);
     }
     change(next);
   },[change]);
@@ -230,54 +240,56 @@ export default function ArticlePage() {
     return Math.min(1, Math.max(0, (window.innerHeight - r.top) / r.height));
   }, []);
 
-  // Back to where this article was left, then follow the reader: progress bar, saved position, read at the end.
-  useEffect(() => {
-    if (!article) return;
-    const saved = readPositions().find(([k]) => k === article.id)?.[1];
-    const el = contentRef.current;
-    if (saved && saved > 0.03 && saved < 0.97 && el) {
-      requestAnimationFrame(() => {
-        const r = el.getBoundingClientRect();
-        window.scrollTo({ top: window.scrollY + r.top + saved * r.height - window.innerHeight });
-        setResumed(true);
-      });
-    }
-    const save = debounce((f: number) => localStorage.setItem(POSITIONS_KEY, JSON.stringify(rememberPosition(readPositions(), article.id, f, MAX_POSITIONS))), 500);
-    let frame = 0;
-    const onScroll = () => {
+  const restoreSynced=useCallback((position:ArticlePosition)=>{
+    const root=contentRef.current;if(!root)return;
+    suppressReadUntil.current=Date.now()+1800;
+    requestAnimationFrame(()=>{
+      if(!root.isConnected)return;
+      restoreArticlePosition(root,position,contentHash.current);
+      setResumed(canResume(position));
+      try{localStorage.setItem(POSITIONS_KEY,JSON.stringify(rememberPosition(readPositions(),id,position.fraction,MAX_POSITIONS)));}catch{}
+    });
+  },[id]);
+  const eligible=Boolean(article&&article.id===id&&!episodeOnly&&article.word_count);
+  const synced=useArticleProgress({id,enabled:eligible,title:article?.title??'',source:article?.source_title??'',onRestore:restoreSynced});
+  const {record:recordSynced,flush:flushSynced}=synced;
+
+  // Only actual scrolling advances the synchronized cursor. Resizing, initial restoration and source/outline jumps do not.
+  useEffect(()=>{
+    if(!article||article.id!==id)return;
+    const save=debounce((f:number)=>{try{localStorage.setItem(POSITIONS_KEY,JSON.stringify(rememberPosition(readPositions(),id,f,MAX_POSITIONS)));}catch{}},500);
+    let frame=0;let lastRecord=0;
+    const capture=()=>{
+      if(!eligible||Date.now()<Math.max(suppressReadUntil.current,layoutSuppressUntil.current))return;
+      const f=Math.round(measure()*10000)/10000;
+      recordSynced(captureArticlePosition(contentRef.current,f,contentHash.current));
+    };
+    const trailing=debounce(capture,350);
+    const update=(movement:boolean,initial=false)=>{
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const f = measure();
-        setFraction(f);
-        // An explicit layout toggle is not reading or moving to a new passage.
-        if(Date.now()<layoutSuppressUntil.current)return;
-        save.call(f);
-        if (f >= READ_AT && !episodeOnly && !markedRead.current && Date.now() >= suppressReadUntil.current) {
-          markedRead.current = true;
-          markArticleRead(article.id).catch(() => {});
+      frame=requestAnimationFrame(()=>{
+        const f=measure();setFraction(f);
+        const allowed=Date.now()>=Math.max(suppressReadUntil.current,layoutSuppressUntil.current);
+        if(movement&&allowed&&!episodeOnly){
+          save.call(f);
+          if(Date.now()-lastRecord>=400){lastRecord=Date.now();capture();}
+          trailing.call();
         }
+        if((movement||initial)&&allowed&&f>=READ_AT&&!episodeOnly&&!markedRead.current){markedRead.current=true;markArticleRead(id).catch(()=>{});}
       });
     };
-    onScroll(); // a short article that fits on screen is read once shown
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll);
-    const persist = () => {
+    const onScroll=()=>update(true),onResize=()=>update(false);
+    update(false,true);
+    window.addEventListener('scroll',onScroll,{passive:true});window.addEventListener('resize',onResize);
+    const persist=()=>{
       cancelAnimationFrame(frame);
-      // Mobile may freeze/discard without pagehide or React unmount.
-      save.call(measure());save.flush();
+      // Persist only a recorded/trailing genuine scroll, never a new fraction from a settings or focus reflow.
+      save.flush();trailing.flush();flushSynced();
     };
-    const onVisibility = () => {if(document.visibilityState==='hidden')persist();};
-    document.addEventListener('visibilitychange',onVisibility);
-    window.addEventListener('pagehide',persist);
-    return () => {
-      document.removeEventListener('visibilitychange',onVisibility);
-      window.removeEventListener('pagehide',persist);
-      cancelAnimationFrame(frame);
-      save.flush();
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
-    };
-  }, [article, measure, episodeOnly]);
+    const onVisibility=()=>{if(document.visibilityState==='hidden')persist();};
+    document.addEventListener('visibilitychange',onVisibility);window.addEventListener('pagehide',persist);
+    return()=>{document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('pagehide',persist);cancelAnimationFrame(frame);save.flush();trailing.flush();window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onResize);};
+  },[id,article?.id,eligible,measure,episodeOnly,recordSynced,flushSynced]);
 
   const handleStar = useCallback(async () => {
     if (!article||savingArticle.current) return;
@@ -409,6 +421,7 @@ export default function ArticlePage() {
     const r = span && contentRef.current && rangeIn(contentRef.current, span.start, span.end);
     if (!r) return;
     setShowMarks(null);
+    suppressReadUntil.current=Date.now()+2000;
     setBack(window.scrollY);
     window.scrollBy({ top: r.getBoundingClientRect().top - window.innerHeight / 3, behavior: 'smooth' });
   };
@@ -481,7 +494,7 @@ export default function ArticlePage() {
           </button>
           <div className={styles.chromeContext}>
             <span className={styles.chromeTitle}>{article.title}</span>
-            {!episodeOnly&&left!==null&&<span className={styles.chromeProgress}>{Math.round(fraction*100)}% read · {left>0?`${left} min left`:'At the end'}</span>}
+            {!episodeOnly&&left!==null&&<span className={styles.chromeProgress}>{Math.round(fraction*100)}% read · {left>0?`${left} min left`:'At the end'}{synced.status==='local'?' · saved on this device':''}</span>}
           </div>
           <div className={styles.chromeTools}>
             {Boolean(article.word_count)&&<button type="button" className={styles.listenAction} disabled={naturalVoice===null} aria-pressed={listening} title={listening?'Stop listening':naturalVoice===null?'Checking available voices':naturalVoice?'Listen with the private natural neural voice':speechOk?'Read aloud with an installed device voice':'Listen with the private basic voice'} onClick={()=>listening?stopListening():setListeningMode(naturalVoice?'natural':speechOk?'device':'basic')}>
@@ -507,6 +520,10 @@ export default function ArticlePage() {
             {focusMode&&<button type="button" ref={focusExit} className={styles.focusExit} onClick={()=>setReaderFocus(false)} aria-label="Exit focus mode" title="Exit focus (Esc)"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3v6H3m12-6v6h6M3 15h6v6m12-6h-6v6"/></svg><span>Exit focus</span></button>}
           </div>
         </div>
+        {synced.conflict&&<div className={styles.syncConflict} role="status">
+          <span>Reading position changed on another device{synced.conflict.remote?` (${Math.round(synced.conflict.remote.fraction*100)}% read)`:''}.</span>
+          <div><button type="button" onClick={()=>synced.resolve(true)}>Go there</button><button type="button" onClick={()=>synced.resolve(false)}>Keep this spot</button></div>
+        </div>}
         {!episodeOnly&&<div className={styles.progress} role="progressbar" aria-label="Reading progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction*100)}><div style={{width:`${fraction*100}%`}}/></div>}
       </div>
       <main className={styles.main} style={{maxWidth:WIDTH_PX[settings.width]}}>
@@ -627,7 +644,7 @@ export default function ArticlePage() {
       {footnote && (
         <NotePopup
           text={footnote.text}
-          onGo={() => (setBack(window.scrollY), footnote.target.scrollIntoView({ block: 'center', behavior: 'smooth' }))}
+          onGo={() => (setBack(window.scrollY), suppressReadUntil.current=Date.now()+2000, footnote.target.scrollIntoView({ block: 'center', behavior: 'smooth' }))}
           onClose={() => setFootnote(null)}
         />
       )}
@@ -640,6 +657,7 @@ export default function ArticlePage() {
           <button
             onClick={() => {
               const to = back;
+              suppressReadUntil.current=Date.now()+2000;
               setBack(window.scrollY);
               window.scrollTo({ top: to, behavior: 'smooth' });
             }}
@@ -669,7 +687,7 @@ export default function ArticlePage() {
         </div>
       )}
       {resumed && fraction < 0.97 && (
-        <button className={styles.resumed} onClick={() => (window.scrollTo({ top: 0, behavior: 'smooth' }), setResumed(false))}>
+        <button className={styles.resumed} onClick={()=>{synced.record(initialPosition,true);restoreSynced(initialPosition);setResumed(false);}}>
           Continued where you left off · Start over
         </button>
       )}

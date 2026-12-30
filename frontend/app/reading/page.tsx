@@ -1,38 +1,28 @@
 'use client';
 import {useEffect,useState} from 'react';
 import Link from 'next/link';
-import {fetchArticle,fetchBooks,fetchStarredArticles,type Article,type Book} from '@/lib/api';
+import {fetchBooks,fetchStarredArticles,type Article,type Book} from '@/lib/api';
 import {withoutExtension,formatOf,LABEL} from '@/lib/book-formats';
 import {QueueButton,useListenQueue} from '@/components/QueueButton';
+import {useResumeArticles} from '@/lib/useResumeArticles';
 import styles from './page.module.css';
 
 type Ongoing={id:number;kind:'book'|'article';title:string;meta:string;fraction:number};
-function readLocalPositions():[number,number][]{
-  try{
-    const value=JSON.parse(localStorage.getItem('reader.article.positions')??'[]');
-    if(!Array.isArray(value))return[];
-    return value.filter((x:unknown)=>Array.isArray(x)&&Number.isSafeInteger(x[0])&&x[0]>0&&typeof x[1]==='number'&&x[1]>.03&&x[1]<.97).slice(-4).reverse();
-  }catch{return[];}
-}
 const bookCard=(b:Book):Ongoing=>({id:b.id,kind:'book',title:withoutExtension(b.title),meta:[b.author,LABEL[formatOf(b.mimeType)]].filter(Boolean).join(' · '),fraction:b.progress?.percent??0});
 
 export default function ReadingPage(){
   const [books,setBooks]=useState<Book[]>([]);
   const [saved,setSaved]=useState<Article[]>([]);
-  const [recent,setRecent]=useState<Ongoing[]>([]);
+  const recent=useResumeArticles().map(a=>({id:a.id,kind:'article' as const,title:a.title,meta:a.source+(a.local?' · On this device':''),fraction:a.fraction}));
   const [loading,setLoading]=useState(true);
   const [partial,setPartial]=useState(false);
   const {items}=useListenQueue();
   useEffect(()=>{
     let living=true;
-    const positions=readLocalPositions();
-    void Promise.allSettled([fetchBooks(),fetchStarredArticles(),Promise.allSettled(positions.map(async([id,fraction])=>{
-      const a=await fetchArticle(id);return {id,kind:'article' as const,title:a.title,meta:a.source_title,fraction};
-    }))]).then(([b,a,r])=>{
+    void Promise.allSettled([fetchBooks(),fetchStarredArticles()]).then(([b,a])=>{
       if(!living)return;
       if(b.status==='fulfilled')setBooks(b.value);else setPartial(true);
       if(a.status==='fulfilled')setSaved(a.value);else setPartial(true);
-      if(r.status==='fulfilled')setRecent(r.value.flatMap(x=>x.status==='fulfilled'?[x.value]:[]));
       setLoading(false);
     });
     return()=>{living=false;};

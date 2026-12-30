@@ -11,6 +11,7 @@ import {useMe} from '@/lib/useMe';
 import Link from 'next/link';
 import {LIST_KEY} from '@/lib/reading';
 import FeedAside from '@/components/FeedAside';
+import ContinueArticle from '@/components/ContinueArticle';
 import {QueueButton} from '@/components/QueueButton';
 import {FEED_LAYOUT_KEY,parseFeedLayout,type FeedLayout} from '@/lib/feed-layout';
 
@@ -146,6 +147,7 @@ export default function Home(){
           </div>
           {me?.isAdmin&&<details className={styles.importDetails}><summary><span aria-hidden="true">＋</span> Add article</summary><div className={styles.imports}><SaveLink/><MediumImport/><NewsletterImport/></div></details>}
         </header>
+        <ContinueArticle/>
         <div className={styles.toolbar}>
           <div className={styles.search}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4" strokeLinecap="round"/></svg>
