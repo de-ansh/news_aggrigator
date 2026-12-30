@@ -578,18 +578,22 @@ export default function ArticlePage() {
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m14 6-6 6 6 6M8 12h12" strokeLinecap="round" strokeLinejoin="round"/></svg><span>Articles</span>
           </button>
           <div className={styles.chromeContext}>
-            <span className={styles.chromeTitle}>{article.title}</span>
-            {!episodeOnly&&left!==null&&<span className={styles.chromeProgress}>{Math.round(fraction*100)}% {visit.active?'through article':'read'} · {left>0?`${left} min left`:'At the end'}{synced.status==='local'?' · saved on this device':''}</span>}
+            <span className={styles.chromeTitle} title={article.title}>{article.title}</span>
+            <span className={styles.chromeSource} title={article.source_title}>{article.source_title}</span>
+            {!episodeOnly&&left!==null&&<span className={styles.chromeProgress} title={`${Math.round(fraction*100)}% ${visit.active?'through article':'read'} · ${left>0?`${left} min left`:'At the end'}${synced.status==='local'?' · saved on this device':''}`}>
+              <span className={styles.progressLong}>{Math.round(fraction*100)}% {visit.active?'through article':'read'} · {left>0?`${left} min left`:'At the end'}{synced.status==='local'?' · saved on this device':''}</span>
+              <span className={styles.progressShort}>{Math.round(fraction*100)}% {visit.active?'through':'read'}{synced.status==='local'?' · local':''}</span>
+            </span>}
           </div>
           <div className={styles.chromeTools}>
-            {Boolean(article.word_count)&&<button type="button" className={styles.listenAction} disabled={naturalVoice===null} aria-pressed={listening} title={listening?'Stop listening':naturalVoice===null?'Checking available voices':naturalVoice?'Listen with the private natural neural voice':speechOk?'Read aloud with an installed device voice':'Listen with the private basic voice'} onClick={()=>listening?stopListening():setListeningMode(naturalVoice?'natural':speechOk?'device':'basic')}>
+            {Boolean(article.word_count)&&<button type="button" className={styles.listenAction} aria-label={listening?'Stop':'Listen'} disabled={naturalVoice===null} aria-pressed={listening} title={listening?'Stop listening':naturalVoice===null?'Checking available voices':naturalVoice?'Listen with the private natural neural voice':speechOk?'Read aloud with an installed device voice':'Listen with the private basic voice'} onClick={()=>listening?stopListening():setListeningMode(naturalVoice?'natural':speechOk?'device':'basic')}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">{listening?<rect x="6" y="6" width="12" height="12" rx="1.5"/>:<path d="m9 5 11 7-11 7Z"/>}</svg><span>{listening?'Stop':'Listen'}</span>
             </button>}
-            {explainOn.enabled&&Boolean(article.word_count)&&<button type="button" className={styles.explainAction} onClick={()=>setExplaining({})} title="Quick takeaway, technical details and source evidence from your private models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3h5"/></svg><span>Explain</span></button>}
+            {explainOn.enabled&&Boolean(article.word_count)&&<button type="button" className={styles.explainAction} aria-label="Explain" onClick={()=>setExplaining({})} title="Quick takeaway, technical details and source evidence from your private models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3h5"/></svg><span>Explain</span></button>}
             {Boolean(article.word_count)&&!episodeOnly&&<button ref={findButton} type="button" className={styles.findAction} aria-label="Find in article" aria-keyshortcuts="Control+F Meta+F" aria-expanded={findOpen} title="Find in article (Ctrl/⌘+F)" onClick={openFind}><FindIcon/></button>}
             <div className={styles.settingsWrap}><ReadingSettings settings={settings} change={changeReadingLayout}/></div>
             <details ref={moreRef} className={styles.more}>
-              <summary aria-label="More actions" title="More reading actions">⋯</summary>
+              <summary aria-label="More actions" title="More reading actions"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></summary>
               <div className={styles.moreMenu}>
                 <button className={styles.navigateAction} type="button" onClick={()=>{closeMore();setShowNavigation(true);}}>Navigate workspace <span aria-hidden="true">→</span></button><p className={styles.menuLabel}>Reading tools</p>
                 {Boolean(article.word_count)&&!episodeOnly&&<button type="button" onClick={()=>{closeMore();setReaderFocus(true);}}>Focus mode</button>}
@@ -617,19 +621,22 @@ export default function ArticlePage() {
       </div>
       <main className={styles.main} style={{maxWidth:WIDTH_PX[settings.width]}}>
         <header className={styles.readerHeader}>
-          <div className={styles.sourceLine}><span className={styles.sourceChip}>{article.source_title}</span>{hasEpisode&&<span className={styles.episodeLabel}>Episode available</span>}</div>
-          <h1 className={styles.title}>{article.title}</h1>
+          <h1 className={styles.title} style={{fontFamily:FONTS[settings.font]}}>{article.title}</h1>
+          <div className={styles.byline}>
+            <span className={styles.sourceChip}>{article.source_title}</span>
+            {article.author&&<span className={styles.bylineAuthor}>By {article.author}</span>}
+            {hasEpisode&&<span className={styles.episodeLabel}>Episode available</span>}
+          </div>
           <div className={styles.meta}>
-            {article.author&&<span>By {article.author}</span>}
             <span>{article.published_at?formatDate(article.published_at):'Undated'}</span>
             {!!article.word_count&&<span>{Math.ceil(article.word_count/230)} min read · {article.word_count.toLocaleString()} words</span>}
           </div>
           <div className={styles.headerActions}>
-            {Boolean(article.word_count)&&!episodeOnly&&<button type="button" onClick={()=>setReaderFocus(true)} title="Read without distractions"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg>Focus mode</button>}
-            <button type="button" onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)} title="Save this article to your reading list"><svg aria-hidden="true" viewBox="0 0 24 24" fill={article.is_starred?'currentColor':'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M6 4h12v16l-6-4-6 4Z"/></svg>{article.is_starred?'Saved':'Save for later'}</button>
-            <button type="button" onClick={()=>setShowMarks({editId:null})} title="Select text in the article to highlight it">Notes{marks.length?` (${marks.length})`:''}</button>
-            {outline.length>=2&&<button type="button" onClick={()=>setShowOutline(true)}>Contents <span className={styles.actionCount}>{outline.length}</span></button>}
-            {article.canonical_url&&<a href={article.canonical_url} target="_blank" rel="noopener noreferrer">Original <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 4h6v6m0-6L10 14M20 13v7H4V4h7"/></svg></a>}
+            {Boolean(article.word_count)&&!episodeOnly&&<button type="button" onClick={()=>setReaderFocus(true)} title="Read without distractions" aria-label="Focus mode"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg><span>Focus</span></button>}
+            <button type="button" onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)} title="Save this article to your reading list" aria-label={article.is_starred?'Saved':'Save for later'}><svg aria-hidden="true" viewBox="0 0 24 24" fill={article.is_starred?'currentColor':'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M6 4h12v16l-6-4-6 4Z"/></svg><span>{article.is_starred?'Saved':'Save'}</span></button>
+            <button type="button" onClick={()=>setShowMarks({editId:null})} title="Select text in the article to highlight it"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M5 4h14v16H5zm4 5h6m-6 4h6m-6 4h4"/></svg>Notes{marks.length?` (${marks.length})`:''}</button>
+            {outline.length>=2&&<button type="button" onClick={()=>setShowOutline(true)} aria-label={`Contents (${outline.length})`}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg>Contents <span className={styles.actionCount}>{outline.length}</span></button>}
+            {article.canonical_url&&<a href={article.canonical_url} target="_blank" rel="noopener noreferrer" title="Open original" aria-label="Original"><span>Original</span><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M14 4h6v6m0-6L10 14M20 13v7H4V4h7"/></svg></a>}
             {episodeOnly&&<button disabled={Boolean(article.is_read)} onClick={async()=>{try{await markArticleRead(article.id);setArticle(current=>current?.id===article.id?{...current,is_read:1}:current);}catch{setSaveProblem('Could not mark the episode finished. Try again.');}}}>{article.is_read?'Finished':'Mark finished'}</button>}
           </div>
           {saveProblem&&<p className={styles.actionError} role="alert">{saveProblem}</p>}
