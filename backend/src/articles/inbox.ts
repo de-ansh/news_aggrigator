@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { feedWhere } from './feed-filter.js';
+import { muteFilter } from './mutes.js';
 
 export const WINDOW = 250;
 export const DAY = 86_400_000;
@@ -73,7 +74,8 @@ export async function inboxRoutes(app: FastifyInstance, { db }: { db: PrismaClie
     if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
     reply.header('Cache-Control', 'no-store');
     const { state = 'unread', source } = request.query;
-    const where: Prisma.ArticleWhereInput = { ...feedWhere(request.userEmail,state), status: 'extracted', ...(source ? { sourceId: source } : {}) };
+    const selection = { ...feedWhere(request.userEmail,state), status: 'extracted', ...(source ? { sourceId: source } : {}) };
+    const where: Prisma.ArticleWhereInput = state === 'saved' ? selection : { AND: [selection, await muteFilter(db, request.userEmail)] };
     const [rows, sources] = await Promise.all([
       db.article.findMany({ where, take: WINDOW+1, orderBy: [{ publishedAt: 'desc' }, {createdAt:'desc'}, {id:'desc'}],
         select: { id:true,title:true,canonicalUrl:true,sourceId:true,publishedAt:true,createdAt:true,

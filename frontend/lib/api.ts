@@ -204,7 +204,8 @@ export async function addSource(title: string, feedUrl: string, type: 'rss' | 's
   if (!res.ok) throw new Error('Failed to add source');
 }
 
-export type Mute = { id: number; kind: 'word' | 'source'; value: string };
+export type MuteDuration = 'day' | 'week' | 'forever';
+export type Mute = { id: number; kind: 'word' | 'source' | 'section'; value: string; paused: boolean; expiresAt: string | null };
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
   const data = await res.json().catch(() => ({}));
@@ -212,7 +213,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return data;
 }
 export const fetchMutes = () => call<Mute[]>('/api/mutes');
-export const addMute = (kind: Mute['kind'], value: string) => call<Mute>('/api/mutes', { method: 'POST', body: JSON.stringify({ kind, value }) });
+export const addMute = (kind: Mute['kind'], value: string, duration: MuteDuration = 'forever') => call<Mute>('/api/mutes', { method: 'POST', body: JSON.stringify({ kind, value, duration }) });
+export const updateMute = (id: number, update: { paused?: boolean; duration?: MuteDuration }) => call<Mute>(`/api/mutes/${id}`, { method: 'PATCH', body: JSON.stringify(update) });
 export const removeMute = (id: number) => call<{ removed: number }>(`/api/mutes/${id}`, { method: 'DELETE' });
 /** Mark every article in the list as read, up to when it was loaded (`before`). */
 export const markAllRead = (before: string, section?: string) => call<{ marked: number }>('/api/articles/read-all', { method: 'POST', body: JSON.stringify({ before, section }) });
