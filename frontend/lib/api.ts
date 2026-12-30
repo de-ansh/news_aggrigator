@@ -436,6 +436,9 @@ async function explainCall<T>(path: string, init?: RequestInit): Promise<T> {
 export const explainStatus = () => explainCall<ExplainStatus>('/api/explain/status');
 export type Pending = { pending: true };
 export const explainArticle = (id: number, signal?: AbortSignal) => explainCall<Explanation | Pending>(`/api/articles/${id}/explain`, { method: 'POST', signal });
+export type ReadingQuestionResult = { evidence: string[]; scope: 'article' | 'passage'; refined: boolean };
+export const askArticle = (id: number, question: string, passage?: string, refine = false, signal?: AbortSignal) =>
+  explainCall<ReadingQuestionResult>(`/api/articles/${id}/ask`, { method: 'POST', signal, body: JSON.stringify({ question, ...(passage ? { passage } : {}), ...(refine ? { refine } : {}) }) });
 export type ExplainPassageMode = 'simpler' | 'detail';
 export const explainPassage = (id: number, text: string, mode: ExplainPassageMode = 'simpler', signal?: AbortSignal) =>
   explainCall<{ simpler: string } | Pending>(`/api/articles/${id}/explain-passage`, { method: 'POST', signal, body: JSON.stringify(mode === 'simpler' ? { text } : { text, mode }) });
