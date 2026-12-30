@@ -390,3 +390,11 @@
  .railOutline button,.railNotes button,.railNext button{min-height:44px;}
 }
 @media(max-height:560px){.container:not(.focusMode) .readingRail{position:static;max-height:none;}}
+
+/* A spoken block is a DOM location, independent of saved annotation colors. */
+.content [data-reader-narrating="true"],.content[data-reader-narrating="true"] {
+  box-shadow:-3px 0 0 var(--accent);
+}
+@supports not selector(::highlight(reader-speaking)) {
+  .content [data-reader-narrating="true"],.content[data-reader-narrating="true"] {background:var(--bg-alt);}
+}

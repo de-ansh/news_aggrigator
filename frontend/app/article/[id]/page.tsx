@@ -33,6 +33,8 @@ import { KeepAwakeButton } from '@/components/KeepAwakeButton';
 import { BackgroundAudio } from '@/components/BackgroundAudio';
 import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
 import type { SpeechChunk } from '@/lib/read-aloud';
+import { ArticleNarrationControls } from '@/components/ArticleNarrationControls';
+import { narrationBlocks,visibleNarrationBlock,narrationPosition,narrationScrollDelta,isReadingScrollKey } from '@/lib/article-narration';
 import { canLookUp } from '@/lib/look-up';
 import styles from './page.module.css';
 import {useVaultVisit} from '@/lib/useVaultVisit';
@@ -124,6 +126,14 @@ export default function ArticlePage() {
   const [back, setBack] = useState<number | null>(null); // scroll position before jumping to a highlight
   const [listeningMode,setListeningMode]=useState<'natural'|'device'|'basic'|null>(null);
   const listening=Boolean(listeningMode);
+  const [followingNarration,setFollowingNarration]=useState(false);
+  const [hasNarration,setHasNarration]=useState(false);
+  const narrationFollow=useRef(false);
+  const narrationOwnsCursor=useRef(false);
+  const narrationStart=useRef<HTMLElement|null>(null);
+  const narrationCurrent=useRef<HTMLElement|null>(null);
+  const narrationRun=useRef(0);
+  const narrationScroll=useRef<{y:number;until:number}|null>(null);
   const [speechOk,setSpeechOk]=useState(false);
   const [naturalVoice,setNaturalVoice]=useState<boolean|null>(null);
   useEffect(()=>{
@@ -313,6 +323,7 @@ export default function ArticlePage() {
     const root=contentRef.current;
     if(!root||!root.textContent?.trim()||loading||article?.id!==id)return;
     if(!findSession.current){
+      narrationFollow.current=false;narrationOwnsCursor.current=false;setFollowingNarration(false);
       findSession.current={origin:findOrigin(root,chromeRef.current?.getBoundingClientRect().bottom??0),opening:true};
       setFindOpen(true);
     }
@@ -438,33 +449,124 @@ export default function ArticlePage() {
     if (created && withNote) setShowMarks({ editId: created.id });
   };
 
-  // Read aloud from the first block on screen, scrolling along and marking the block being read.
-  const speechSource = useCallback((): AsyncIterator<SpeechChunk> => {
-    const root = contentRef.current;
-    const sel = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, pre, td';
-    // Outermost blocks: an inner-most rule would skip text beside a nested block (a list item's bold heading).
-    const blocks = root ? [...root.querySelectorAll<HTMLElement>(sel)].filter((el) => !el.parentElement?.closest(sel) && el.innerText.trim()) : [];
-    const first = Math.max(0, blocks.findIndex((el) => el.getBoundingClientRect().bottom > 80));
-    const chunks: SpeechChunk[] = blocks.slice(first).map((el) => ({
-      text: el.innerText,
-      show: () => {
-        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        if (typeof CSS !== 'undefined' && 'highlights' in CSS) {
-          const range = document.createRange();
-          range.selectNodeContents(el);
-          CSS.highlights.set('reader-speaking', new Highlight(range));
+  // The spoken cursor is separate from browsing. Merely preparing audio never advances it.
+  // Scrolling independently hands control back to reading until Follow audio is explicitly enabled.
+  const narrationLine=useCallback(()=>Math.max(
+    (chromeRef.current?.getBoundingClientRect().bottom??0)+18,
+    Math.min(window.innerHeight*.25,window.innerHeight-32)
+  ),[]);
+  const clearNarration=useCallback(()=>{
+    narrationCurrent.current?.removeAttribute('data-reader-narrating');
+    narrationCurrent.current=null;
+    if(typeof CSS!=='undefined'&&'highlights' in CSS)CSS.highlights.delete('reader-speaking');
+    setHasNarration(false);
+  },[]);
+  const jumpToNarration=useCallback((block:HTMLElement,force=false)=>{
+    const root=contentRef.current;
+    if(!root?.contains(block)||findSession.current||document.visibilityState!=='visible')return;
+    const player=document.querySelector<HTMLElement>('[aria-label="Background playback"],[aria-label="Read aloud"]');
+    const bottom=Math.min(window.innerHeight-16,(player?.getBoundingClientRect().top??window.innerHeight)-16);
+    const delta=narrationScrollDelta(block.getBoundingClientRect(),narrationLine(),bottom,force);
+    if(Math.abs(delta)<1)return;
+    suppressReadUntil.current=Math.max(suppressReadUntil.current,Date.now()+900);
+    window.scrollBy({top:delta,behavior:'instant'});
+    narrationScroll.current={y:window.scrollY,until:Date.now()+1000};
+  },[narrationLine]);
+  const recordNarration=useCallback((block:HTMLElement,force=false)=>{
+    const root=contentRef.current;
+    if(!root?.contains(block)||!eligible||findSession.current||isMarkFragment(location.hash))return;
+    const position=narrationPosition(root,block,contentHash.current);
+    recordSynced(position,force);
+  },[eligible,recordSynced]);
+  const beginListening=useCallback((mode:'natural'|'device'|'basic')=>{
+    const root=contentRef.current;
+    if(!root)return;
+    narrationRun.current++;
+    clearNarration();
+    narrationFollow.current=false;setFollowingNarration(false);
+    narrationOwnsCursor.current=true;
+    narrationStart.current=visibleNarrationBlock(narrationBlocks(root),narrationLine());
+    setListeningMode(mode);
+  },[clearNarration,narrationLine]);
+  const stopListening=useCallback(()=>{
+    narrationRun.current++;
+    narrationFollow.current=false;setFollowingNarration(false);
+    narrationOwnsCursor.current=false;
+    narrationStart.current=null;narrationScroll.current=null;
+    setListeningMode(null);clearNarration();
+  },[clearNarration]);
+  const followAudio=useCallback((enabled:boolean)=>{
+    narrationFollow.current=enabled;setFollowingNarration(enabled);
+    narrationOwnsCursor.current=enabled;
+    if(enabled&&narrationCurrent.current){
+      jumpToNarration(narrationCurrent.current,true);
+      recordNarration(narrationCurrent.current);
+    }
+  },[jumpToNarration,recordNarration]);
+  const readFromNarration=useCallback(()=>{
+    const block=narrationCurrent.current;
+    if(!block||!contentRef.current?.contains(block)||findSession.current)return;
+    jumpToNarration(block,true);
+    recordNarration(block,true);
+    stopListening();
+    // The player button disappears; keep keyboard reading focus without another scroll.
+    contentRef.current?.focus({preventScroll:true});
+  },[jumpToNarration,recordNarration,stopListening]);
+  const switchNarrationVoice=useCallback(()=>{
+    narrationStart.current=narrationCurrent.current;
+  },[]);
+  const speechSource=useCallback(():AsyncIterator<SpeechChunk>=>{
+    const root=contentRef.current;
+    if(!root)return [][Symbol.iterator]() as unknown as AsyncIterator<SpeechChunk>;
+    const blocks=narrationBlocks(root),run=narrationRun.current;
+    const requested=narrationStart.current;narrationStart.current=null;
+    const first=blocks.indexOf(requested&&blocks.includes(requested)?requested:visibleNarrationBlock(blocks,narrationLine())!);
+    const chunks:SpeechChunk[]=blocks.slice(Math.max(0,first)).map(block=>({
+      text:block.innerText,
+      onNarrated:()=>{
+        if(run!==narrationRun.current||contentRef.current!==root||!root.contains(block))return;
+        if(narrationCurrent.current!==block){
+          narrationCurrent.current?.removeAttribute('data-reader-narrating');
+          narrationCurrent.current=block;block.setAttribute('data-reader-narrating','true');
+          setHasNarration(true);
+          if(typeof CSS!=='undefined'&&'highlights' in CSS){
+            const range=document.createRange();range.selectNodeContents(block);
+            CSS.highlights.set('reader-speaking',new Highlight(range));
+          }
+          if(narrationOwnsCursor.current)recordNarration(block);
         }
+        if(narrationFollow.current)jumpToNarration(block);
       },
     }));
     return chunks.values() as unknown as AsyncIterator<SpeechChunk>;
-  }, []);
-
-  const stopListening = useCallback(() => {
-    setListeningMode(null);
-    if (typeof CSS !== 'undefined' && 'highlights' in CSS) CSS.highlights.delete('reader-speaking');
-  }, []);
-
-  useEffect(() => () => stopListening(), [id, stopListening]); // another article: stop reading this one
+  },[narrationLine,recordNarration,jumpToNarration]);
+  useEffect(()=>{
+    if(!listening)return;
+    const independent=()=>{
+      narrationScroll.current=null;
+      narrationOwnsCursor.current=false;
+      if(narrationFollow.current){narrationFollow.current=false;setFollowingNarration(false);}
+    };
+    const onScroll=()=>{
+      const own=narrationScroll.current;
+      if(own&&Date.now()<=own.until&&Math.abs(window.scrollY-own.y)<2)return;
+      independent();
+    };
+    const onKey=(event:KeyboardEvent)=>{
+      const target=event.target;
+      if(target instanceof Element&&target.closest('button,input,textarea,select,a,[contenteditable]'))return;
+      if(isReadingScrollKey(event.key))independent();
+    };
+    window.addEventListener('scroll',onScroll,{passive:true});
+    window.addEventListener('wheel',independent,{passive:true});
+    window.addEventListener('touchmove',independent,{passive:true});
+    window.addEventListener('keydown',onKey);
+    return()=>{
+      window.removeEventListener('scroll',onScroll);window.removeEventListener('wheel',independent);
+      window.removeEventListener('touchmove',independent);window.removeEventListener('keydown',onKey);
+    };
+  },[listening]);
+  useEffect(()=>()=>stopListening(),[id,html,stopListening]); // another article or rewritten text: stop
   const evidenceTimer = useRef<number | null>(null);
   useEffect(() => {
     setBack(null); // a scroll position belongs to its article
@@ -601,9 +703,10 @@ export default function ArticlePage() {
   }
 
   const left = article.word_count ? minutesLeft(article.word_count, fraction) : null;
+  const continuity=<ArticleNarrationControls follow={followingNarration} hasPosition={hasNarration} onFollow={followAudio} onRead={readFromNarration}/>;
 
   return (
-    <div className={`${styles.container} ${focusMode?styles.focusMode:''}`} data-find-active={findOpen} data-background-listening={listeningMode==='natural'||listeningMode==='basic'}>
+    <div className={`${styles.container} ${focusMode?styles.focusMode:''}`} data-find-active={findOpen} data-background-listening={listening}>
       <div className={styles.readerChrome} ref={chromeRef}>
         <div className={styles.chromeInner}>
           <button className={styles.backBtn} onClick={() => router.push('/')} aria-label="Back to the article list">
@@ -618,7 +721,7 @@ export default function ArticlePage() {
             </span>}
           </div>
           <div className={styles.chromeTools}>
-            {Boolean(article.word_count)&&<button type="button" className={styles.listenAction} aria-label={listening?'Stop':'Listen'} disabled={naturalVoice===null} aria-pressed={listening} title={listening?'Stop listening':naturalVoice===null?'Checking available voices':naturalVoice?'Listen with the private natural neural voice':speechOk?'Read aloud with an installed device voice':'Listen with the private basic voice'} onClick={()=>listening?stopListening():setListeningMode(naturalVoice?'natural':speechOk?'device':'basic')}>
+            {Boolean(article.word_count)&&<button type="button" className={styles.listenAction} aria-label={listening?'Stop':'Listen'} disabled={naturalVoice===null||(!listening&&eligible&&synced.status==='loading')} aria-pressed={listening} title={listening?'Stop listening':naturalVoice===null?'Checking available voices':naturalVoice?'Listen with the private natural neural voice':speechOk?'Read aloud with an installed device voice':'Listen with the private basic voice'} onClick={()=>listening?stopListening():beginListening(naturalVoice?'natural':speechOk?'device':'basic')}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">{listening?<rect x="6" y="6" width="12" height="12" rx="1.5"/>:<path d="m9 5 11 7-11 7Z"/>}</svg><span>{listening?'Stop':'Listen'}</span>
             </button>}
             {Boolean(article.word_count)&&<button type="button" className={styles.explainAction} aria-label={explainOn.enabled ? "Explain" : "Ask the source"} onClick={()=>setExplaining({ask: !explainOn.enabled})} title="Quick takeaway, technical details and source evidence from your private reading companion"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3h5"/></svg><span>{explainOn.enabled ? 'Explain' : 'Ask'}</span></button>}
@@ -636,7 +739,8 @@ export default function ArticlePage() {
                 {article.canonical_url&&<a href={article.canonical_url} target="_blank" rel="noopener noreferrer" onClick={closeMore}>Open original →</a>}
                 <QueueButton item={{id:article.id,title:article.title,source:article.source_title}}/>
                 <KeepAwakeButton/>
-                {naturalVoice&&speechOk&&Boolean(article.word_count)&&<button type="button" onClick={()=>{closeMore();setListeningMode('device');}}>Use device voice</button>}
+                {naturalVoice&&speechOk&&Boolean(article.word_count)&&listeningMode!=='device'&&<button type="button" onClick={()=>{closeMore();beginListening('device');}}>Use device voice</button>}
+                {listening&&<><button type="button" aria-pressed={followingNarration} onClick={()=>{closeMore();followAudio(!followingNarration);}}>{followingNarration?'Stop following audio':'Follow audio'}</button><button type="button" disabled={!hasNarration} onClick={()=>{closeMore();readFromNarration();}}>Read from here</button></>}
                 <OfflineArticleButton key={article.id} id={article.id}/>
               </div>
             </details>
@@ -697,6 +801,7 @@ export default function ArticlePage() {
         )}
         <article
           ref={contentRef}
+          tabIndex={-1}
           onClick={onContentClick}
           className={styles.content}
           style={{ fontFamily: FONTS[settings.font], fontSize: `${1.125 * (settings.size / 100)}rem`, lineHeight: LINE_HEIGHT[settings.spacing], ...ALIGN_CSS[settings.align] }}
@@ -813,9 +918,9 @@ export default function ArticlePage() {
         />
       )}
       {zoom && <ImageZoom src={zoom.src} alt={zoom.alt} onClose={() => setZoom(null)} />}
-      {listeningMode==='device' && <ReadAloud source={speechSource} onClose={stopListening} title={article?.title} />}
+      {listeningMode==='device' && <ReadAloud source={speechSource} onClose={stopListening} title={article?.title} continuity={continuity} onSwitchToBackground={switchNarrationVoice} />}
       {(listeningMode==='natural'||listeningMode==='basic')&&<BackgroundAudio key={listeningMode} source={speechSource} onClose={stopListening} title={article.title} rate={1}
-        initialVoice={listeningMode==='natural'?'neural-ljspeech':'en-us'} continuous={listeningMode==='natural'} prepareOnOpen={listeningMode==='natural'} />}
+        initialVoice={listeningMode==='natural'?'neural-ljspeech':'en-us'} continuous={listeningMode==='natural'} prepareOnOpen={listeningMode==='natural'} continuity={continuity} />}
       {back !== null && !findOpen && !picked && !explaining && !showOutline && !showNavigation && (
         <div className={readerStyles.backPill} role="group" aria-label="Back after a jump">
           <button
