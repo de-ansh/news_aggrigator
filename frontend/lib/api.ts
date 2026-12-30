@@ -131,9 +131,9 @@ export async function fetchStarredArticles(query?:string, signal?:AbortSignal): 
   return res.json();
 }
 
-export async function fetchArticle(id: number): Promise<Article> {
-  const res = await fetch(`${API_BASE}/api/articles/${id}`);
-  if (!res.ok) throw new Error('Failed to fetch article');
+export async function fetchArticle(id: number, signal?: AbortSignal): Promise<Article> {
+  const res = await fetch(`${API_BASE}/api/articles/${id}`,{signal});
+  if (res.redirected || !res.ok) throw Object.assign(new Error('Failed to fetch article'),{status:res.redirected?401:res.status});
   return res.json();
 }
 
