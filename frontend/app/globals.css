@@ -106,5 +106,5 @@ input {
 }
 
 /* Find-in-article highlights are temporary and independent of saved marks and source evidence. */
-::highlight(reader-find-all) { background-color: rgba(230,181,28,.34); }
-::highlight(reader-find-current) { background-color: rgba(230,145,27,.65); text-decoration:underline; }
+::highlight(reader-find-all) { background-color: #f5df88; color: #241a00; }
+::highlight(reader-find-current) { background-color: #f4b64e; color: #241a00; text-decoration:underline; }
