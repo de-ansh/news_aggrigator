@@ -39,9 +39,9 @@ export async function vaultRoutes(app: FastifyInstance, { db }: { db: PrismaClie
       items = rows.map(b => ({ ...book(b, email), key: 'b'+b.id, type: 'book', excerpt: '', note: '', position: '', date: iso(b.addedAt) }));
       total = count;
     } else if (kind === 'articles') {
-      const where = { userEmail: email, isStarred: true, ...(query ? { OR: [{ article: { title: match } }, { article: { source: { title: match } } }, { notes: match }] } : {}) };
-      const [rows, count] = await Promise.all([db.userArticleState.findMany({ where, select: { id:true, article: { select: articleSelect }, notes: true, starredAt: true }, orderBy: [{ starredAt: 'desc' }, { id: 'desc' }], skip, take: LIMIT }), db.userArticleState.count({ where })]);
-      items = rows.map(s => ({ ...article(s.article), key: 's'+s.id, type:'saved article', excerpt:'', note: bounded(s.notes,4000), position:'', date:iso(s.starredAt) }));
+      const where = { userEmail: email, isStarred: true, ...(query ? { OR: [{ article: { title: match } }, { article: { source: { title: match } } }, { notes: match }, { collections: { some: { collection: { userEmail: email, name: match } } } }] } : {}) };
+      const [rows, count] = await Promise.all([db.userArticleState.findMany({ where, select: { id:true, article: { select: articleSelect }, notes: true, starredAt: true, collections: { where: { collection: { userEmail: email } }, take: 30, select: { collection: { select: { name: true } } } } }, orderBy: [{ starredAt: 'desc' }, { id: 'desc' }], skip, take: LIMIT }), db.userArticleState.count({ where })]);
+      items = rows.map(s => ({ ...article(s.article), tags:s.collections.map(c=>bounded(c.collection.name,100)), key: 's'+s.id, type:'saved article', excerpt:'', note: bounded(s.notes,4000), position:'', date:iso(s.starredAt) }));
       total = count;
     } else {
       // Each source has its own stable page; merging three bounded lists gives predictable memory and query cost.

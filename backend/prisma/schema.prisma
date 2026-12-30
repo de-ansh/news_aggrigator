@@ -77,10 +77,12 @@ model UserArticleState {
   notes     String?
   readAt    DateTime? @map("read_at")
   starredAt DateTime? @map("starred_at")
+  collections CollectionArticle[]
   article   Article   @relation(fields: [articleId], references: [id], onDelete: Cascade)
 
   @@unique([articleId, userEmail])
   @@index([userEmail, isRead, readAt(sort: Desc), id(sort: Desc)])
+  @@index([userEmail, isStarred, starredAt(sort: Desc), id(sort: Desc)])
   @@map("user_article_state")
 }
 
@@ -180,7 +182,7 @@ model ArticleMark {
   @@map("article_marks")
 }
 
-/// A reader's own named group of books (Library > Collection). A book can be in several.
+/// A reader's named collection of books and saved articles. Each item may belong to several.
 model Collection {
   id        Int              @id @default(autoincrement())
   userEmail String           @map("user_email")
@@ -188,6 +190,7 @@ model Collection {
   nameKey   String           @map("name_key") // the name in lower case, so "Work" and "work" are one collection
   createdAt DateTime         @default(now()) @map("created_at")
   books     CollectionBook[]
+  articles  CollectionArticle[]
 
   @@unique([userEmail, nameKey])
   @@map("collections")
@@ -202,6 +205,18 @@ model CollectionBook {
   @@id([collectionId, bookId])
   @@index([bookId])
   @@map("collection_books")
+}
+
+// Membership is anchored to the owner's article state, never to another reader's state.
+model CollectionArticle {
+  collectionId Int              @map("collection_id")
+  stateId      Int              @map("state_id")
+  collection   Collection       @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  state        UserArticleState @relation(fields: [stateId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, stateId])
+  @@index([stateId])
+  @@map("collection_articles")
 }
 
 // What a reader has muted: a word (hides articles whose title contains it) or a source (by id).
