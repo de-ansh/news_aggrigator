@@ -571,7 +571,7 @@ export default function ArticlePage() {
   const left = article.word_count ? minutesLeft(article.word_count, fraction) : null;
 
   return (
-    <div className={`${styles.container} ${focusMode?styles.focusMode:''}`} data-find-active={findOpen}>
+    <div className={`${styles.container} ${focusMode?styles.focusMode:''}`} data-find-active={findOpen} data-background-listening={listeningMode==='natural'||listeningMode==='basic'}>
       <div className={styles.readerChrome} ref={chromeRef}>
         <div className={styles.chromeInner}>
           <button className={styles.backBtn} onClick={() => router.push('/')} aria-label="Back to the article list">

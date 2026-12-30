@@ -1,7 +1,7 @@
 'use client';
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useId,useRef,useState} from 'react';
 import {prepareBackgroundAudio,neuralVoiceAvailable} from '@/lib/api';
-import {claimAudioFocus,onAudioFocus,ownsAudioFocus,mayClearAudioSession,releaseAudioFocus} from '@/lib/reader-audio-focus';
+import {claimAudioFocus,onAudioFocus,ownsAudioFocus,mayClearAudioSession,releaseAudioFocus,PRIVATE_CLEARED_EVENT} from '@/lib/reader-audio-focus';
 import {SpeechBatcher,SectionLookahead,sectionIndex} from '@/lib/background-audio';
 import type {SpeechChunk} from '@/lib/read-aloud';
 import styles from './Reader.module.css';
@@ -29,6 +29,9 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
   const [neural,setNeural]=useState(initialVoice==='neural-ljspeech');
   const [speed,setSpeed]=useState(rate);
   const [autoContinue,setAutoContinue]=useState(continuous);
+  const [settingsOpen,setSettingsOpen]=useState(false);
+  const settingsId=useId();
+  const [position,setPosition]=useState({elapsed:0,duration:0});
   const autoContinueRef=useRef(continuous);
   useEffect(()=>{if(initialVoice)return;try{const v=localStorage.getItem('reader-background-voice');if(v&&['en-us','en-us+m3','en-us+f3','en-gb','en-gb+f3','en-in'].includes(v))setVoice(v);}catch{}},[initialVoice]);
   useEffect(()=>{let alive=true;void neuralVoiceAvailable().then(value=>{if(alive)setNeural(value);}).catch(()=>{});return ()=>{alive=false;};},[]);
@@ -46,9 +49,17 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
       releaseAudioFocus('speech');
     };
   },[sync]);
-  useEffect(()=>onAudioFocus('speech',()=>{
-    alive.current=false;operation.current?.abort();queue.current?.close();audio.current?.pause();onClose();
-  }),[onClose]);
+  useEffect(()=>{
+    const stop=()=>{
+      if(!alive.current)return;
+      alive.current=false;operation.current?.abort();queue.current?.close();audio.current?.pause();onClose();
+    };
+    const off=onAudioFocus('speech',stop);
+    const storage=(event:StorageEvent)=>{if(event.key==='reader.offlineGeneration')stop();};
+    window.addEventListener(PRIVATE_CLEARED_EVENT,stop);
+    window.addEventListener('storage',storage);
+    return()=>{off();window.removeEventListener(PRIVATE_CLEARED_EVENT,stop);window.removeEventListener('storage',storage);};
+  },[onClose]);
   useEffect(()=>{if(audio.current)audio.current.playbackRate=speed;},[speed,url]);
   useEffect(()=>{if(url)return ()=>URL.revokeObjectURL(url);},[url]);
   useEffect(()=>{
@@ -83,7 +94,7 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
       audio.current?.pause();
       const next=URL.createObjectURL(blob);urlRef.current=next;
       current.current=parts;offsets.current=times;shown.current=-1;retry.current=null;autoplayNext.current=auto&&autoContinueRef.current;
-      setUrl(next);setStatus('ready');
+      setPosition({elapsed:0,duration:0});setUrl(next);setStatus('ready');
     }catch(e){if(alive.current&&!controller.signal.aborted){setError(e instanceof Error?e.message:'Audio preparation failed.');setStatus('error');}}
     finally{if(operation.current===controller)operation.current=null;}
   };
@@ -102,29 +113,77 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
   const updatePosition=()=>{
     sync();
     const a=audio.current;
+    if(a&&!inline&&Number.isFinite(a.duration)&&a.duration>0){
+      setPosition({elapsed:Math.min(a.duration,a.currentTime),duration:a.duration});
+    }
     if(a&&'mediaSession'in navigator&&ownsAudioFocus('speech')&&Number.isFinite(a.duration)&&a.duration>0){
       try{navigator.mediaSession.setPositionState({duration:a.duration,playbackRate:a.playbackRate,position:Math.min(a.duration,a.currentTime)});}catch{}
     }
   };
-  const media=url&&<audio ref={audio} src={url} controls preload="metadata" aria-label={`Background audio for ${title}`}
-      onPlay={()=>{claimAudioFocus('speech');setStatus('playing');playback('playing');sync();}}
+  const media=url&&<audio ref={audio} src={url} controls={inline} preload="metadata" aria-label={`Background audio for ${title}`}
+      onPlay={()=>{claimAudioFocus('speech');setError('');setStatus('playing');playback('playing');sync();}}
       onPause={()=>{if(switching.current||!audio.current?.paused)return;setStatus(s=>s==='ended'||s==='finished'||s==='preparing'||s==='error'?s:'paused');playback('paused');}}
       onEnded={()=>{sync();setStatus('ended');playback('paused');if(autoContinue)void prepare(true);}}
       onTimeUpdate={updatePosition}
       onLoadedMetadata={()=>{switching.current=false;updatePosition();if(autoplayNext.current){autoplayNext.current=false;if(autoContinueRef.current)void audio.current?.play().catch(()=>setStatus('ready'));}}}
       onError={()=>{if(switching.current&&audio.current?.src!==urlRef.current)return;switching.current=false;queue.current?.cancel();retry.current=current.current;setError('The device could not play this audio. Retry the same section.');setStatus('error');}}/>;
-  return <div className={inline?styles.inlineAudio:styles.backgroundAudio} role="region" aria-label="Background playback">
-    {inline&&media}
-    {inline?<p>{voice==='neural-ljspeech'?'Natural narration · private server':'Basic narration · private server'} · Screen-off playback on supported devices.</p>:<p>{voice==='neural-ljspeech'?'Natural neural voice · private Clean Reader server. Listen with the screen off on supported browsers; no third-party service or stored audio.':'Listen with the screen off. Your private Clean Reader server prepares an audio section; no third-party service or stored audio.'}</p>}
-    <label>Background voice <select aria-label="Background voice" value={voice} disabled={status==='preparing'||status==='playing'||status==='ready'||status==='paused'} onChange={e=>{queue.current?.cancel();setVoice(e.target.value);onVoiceChange?.(e.target.value as BackgroundVoice);try{localStorage.setItem('reader-background-voice',e.target.value);}catch{}}}>
+  const voicePicker=<label>Background voice <select aria-label="Background voice" value={voice} disabled={status==='preparing'||status==='playing'||status==='ready'||status==='paused'} onChange={e=>{queue.current?.cancel();setVoice(e.target.value);onVoiceChange?.(e.target.value as BackgroundVoice);try{localStorage.setItem('reader-background-voice',e.target.value);}catch{}}}>
       {(neural||voice==='neural-ljspeech')&&<option value="neural-ljspeech">{neural?'US English · Natural neural voice':'Natural neural voice (unavailable)'}</option>}<option value="en-us">US English</option><option value="en-us+m3">US English · deeper</option><option value="en-us+f3">US English · female</option><option value="en-gb">UK English</option><option value="en-gb+f3">UK English · female</option><option value="en-in">Indian English</option>
-    </select></label>
-    {!inline&&voice==='neural-ljspeech'&&<p>Natural audio is prepared in short sections, with the next section prefetched while you listen. If preparation fails, retry or explicitly choose a basic voice.</p>}
-    <label>Speed <select aria-label="Background speed" value={speed} onChange={e=>{const next=Number(e.target.value);setSpeed(next);onSpeedChange?.(next);}}>{[0.8,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}</select></label>
-    <label><input type="checkbox" checked={autoContinue} onChange={e=>{autoContinueRef.current=e.target.checked;setAutoContinue(e.target.checked);}}/> Continue automatically</label>
-    {!inline&&media}
-    {(status==='idle'||status==='error'||status==='ended')&&<button onClick={()=>void prepare()}>{status==='ended'?'Prepare next section':status==='error'?'Retry audio':'Prepare background audio'}</button>}
+    </select></label>;
+  const speedPicker=<select aria-label="Background speed" value={speed} onChange={e=>{const next=Number(e.target.value);setSpeed(next);onSpeedChange?.(next);}}>{[0.8,1,1.25,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}</select>;
+  const continuePicker=<label><input type="checkbox" checked={autoContinue} onChange={e=>{autoContinueRef.current=e.target.checked;setAutoContinue(e.target.checked);}}/> Continue automatically</label>;
+  const needsPreparation=status==='idle'||status==='error'||status==='ended';
+  const prepareLabel=status==='ended'?'Prepare next section':status==='error'?'Retry audio':'Prepare background audio';
+  const narration=voice==='neural-ljspeech'?'Natural narration':'Basic narration';
+  // Keep the full native media controls in the dedicated listening workspace.
+  if(inline)return <div className={styles.inlineAudio} role="region" aria-label="Background playback">
+    {media}
+    <p>{narration} · private server · Screen-off playback on supported devices.</p>
+    {voicePicker}
+    <label>Speed {speedPicker}</label>
+    {continuePicker}
+    {needsPreparation&&<button onClick={()=>void prepare()}>{prepareLabel}</button>}
     <span role="status">{status==='preparing'?'Preparing listening section…':status==='ready'?'Ready. Tap play, then lock the screen if you like.':status==='ended'?'Section finished. Prepare the next section to continue.':status==='finished'?'Finished':error}</span>
     <button onClick={onClose} aria-label="Stop background playback">Stop</button>
+  </div>;
+  const playing=status==='playing';
+  const stateLabel=status==='preparing'?'Preparing…':status==='finished'?'Finished':status==='error'?'Audio unavailable':status==='ended'?'Section finished':status==='ready'?'Ready to play':status==='paused'?'Paused':narration;
+  const playLabel=playing?'Pause':needsPreparation?prepareLabel:status==='preparing'?'Preparing audio':status==='finished'?'Finished':'Play';
+  const onPlayPause=()=>{
+    if(playing){audio.current?.pause();return;}
+    if(needsPreparation){void prepare();return;}
+    setError('');
+    void audio.current?.play().catch(()=>setError('Playback could not start. Tap play again.'));
+  };
+  const formatTime=(seconds:number)=>{const value=Math.max(0,Math.floor(seconds));return Math.floor(value/60)+':'+String(value%60).padStart(2,'0');};
+  return <div className={styles.backgroundAudio} role="region" aria-label="Background playback">
+    {media}
+    {settingsOpen&&<div className={styles.backgroundAudioSettings} id={settingsId} role="group" aria-label="Listening settings">
+      <p><strong>{narration} · private server</strong><br/>Screen-off playback on supported devices. No third-party service or stored audio.</p>
+      {voicePicker}
+      {continuePicker}
+      {voice==='neural-ljspeech'&&<p>Natural audio is prepared in short sections. The next section is prepared while you listen. Choose a basic voice explicitly if natural narration is unavailable.</p>}
+      {(status==='playing'||status==='ready'||status==='paused')&&<p>Stop playback before changing the voice.</p>}
+    </div>}
+    {error&&<p className={styles.backgroundAudioError} role="alert">{error}</p>}
+    <div className={styles.backgroundAudioControls}>
+      <button className={styles.backgroundAudioPrimary} aria-label={playLabel} title={playLabel} disabled={status==='preparing'||status==='finished'} onClick={onPlayPause}>
+        {status==='preparing'?<span aria-hidden="true">…</span>:playing?<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/></svg>:<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5l12 7-12 7z" fill="currentColor"/></svg>}
+      </button>
+      <div className={styles.backgroundAudioState}>
+        <strong role="status">{stateLabel}</strong>
+        <small>{playing?'Private audio':'Listening'}</small>
+      </div>
+      {speedPicker}
+      <button aria-label="Listening settings" title="Listening settings" aria-expanded={settingsOpen} aria-controls={settingsOpen?settingsId:undefined} onClick={()=>setSettingsOpen(open=>!open)}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--bg)"/><circle cx="15" cy="12" r="2" fill="var(--bg)"/><circle cx="10" cy="17" r="2" fill="var(--bg)"/></svg>
+      </button>
+      <button aria-label="Stop background playback" title="Stop playback" onClick={onClose}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div className={styles.backgroundAudioProgress}>
+      <span>{formatTime(position.elapsed)}</span>
+      <input type="range" aria-label="Seek within listening section" aria-valuetext={formatTime(position.elapsed)+' of '+formatTime(position.duration)} min={0} max={position.duration||1} step={0.1} value={position.elapsed} disabled={!position.duration||status==='preparing'||status==='error'||status==='finished'} onChange={e=>{const a=audio.current;if(a&&Number.isFinite(a.duration)){a.currentTime=Math.min(a.duration,Number(e.target.value));updatePosition();}}}/>
+      <span>{formatTime(position.duration)}</span>
+    </div>
   </div>;
 }

@@ -799,21 +799,43 @@
 }
 
 .backgroundAudio {
-  position:fixed;z-index:60;left:50%;bottom:calc(1rem + env(safe-area-inset-bottom));transform:translateX(-50%);
-  width:min(480px,calc(100vw - 1rem));box-sizing:border-box;max-height:70dvh;overflow:auto;box-shadow:0 4px 16px #0004;
-  display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;padding:.75rem;
-  background:var(--bg);border:1px solid var(--border);border-radius:.5rem;
-  font-size:.85rem; color:var(--text);
+  position:fixed;z-index:60;left:50%;bottom:calc(.5rem + env(safe-area-inset-bottom));transform:translateX(-50%);
+  width:min(520px,calc(100vw - 1rem));box-sizing:border-box;max-height:65dvh;overflow:auto;
+  display:grid;gap:.15rem;padding:.45rem .55rem .3rem;background:var(--bg);color:var(--text);
+  box-shadow:0 3px 16px #0003;border:1px solid var(--border);border-radius:.8rem;font-size:.85rem;
 }
+.backgroundAudioControls {display:flex;align-items:center;min-width:0;gap:.3rem;}
+.backgroundAudioControls button {display:grid;place-items:center;flex-shrink:0;width:44px;height:44px;background:none;color:var(--text);border:1px solid transparent;border-radius:.55rem;cursor:pointer;}
+.backgroundAudioControls button:hover,.backgroundAudioControls button[aria-expanded="true"] {background:var(--bg-alt);border-color:var(--border);}
+.backgroundAudioControls button svg {width:20px;height:20px;}
+.backgroundAudioControls .backgroundAudioPrimary {background:var(--accent);color:var(--bg);border-color:transparent;}
+.backgroundAudioControls .backgroundAudioPrimary:hover {background:var(--accent);border-color:var(--text);}
+.backgroundAudioControls button:disabled {opacity:.6;cursor:default;}
+.backgroundAudioControls select {height:44px;min-width:3.45rem;max-width:4.25rem;flex-shrink:0;border:1px solid var(--border);border-radius:.55rem;background:var(--bg);color:var(--text);font:inherit;padding:0 .2rem;cursor:pointer;}
+.backgroundAudioState {flex:1;min-width:0;display:grid;gap:.13rem;}
+.backgroundAudioState strong {font-size:.85rem;line-height:1.25;overflow-wrap:anywhere;}
+.backgroundAudioState small {color:var(--text-muted);font-size:.7rem;line-height:1.2;}
+.backgroundAudioProgress {display:flex;align-items:center;gap:.4rem;min-width:0;min-height:32px;color:var(--text-muted);font-size:.72rem;font-variant-numeric:tabular-nums;}
+.backgroundAudioProgress span {white-space:nowrap;flex-shrink:0;}
+.backgroundAudioProgress input {width:100%;min-width:0;flex:1;height:32px;accent-color:var(--accent);cursor:pointer;margin:0;}
+.backgroundAudioProgress input:disabled {cursor:default;}
+.backgroundAudioSettings {display:grid;gap:.55rem;max-height:min(35dvh,18rem);overflow:auto;overscroll-behavior:contain;padding:.35rem .2rem .65rem;border-bottom:1px solid var(--border);}
+.backgroundAudioSettings p,.backgroundAudioError {margin:0;font-size:.78rem;line-height:1.45;overflow-wrap:anywhere;}
+.backgroundAudioSettings p {color:var(--text-muted);}
+.backgroundAudioSettings label {display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;}
+.backgroundAudioSettings select {display:block;max-width:100%;min-width:0;background:var(--bg-alt);color:var(--text);border:1px solid var(--border);border-radius:.3rem;font:inherit;min-height:44px;}
+.backgroundAudioSettings input {accent-color:var(--accent);width:18px;height:18px;}
+.backgroundAudioError {padding:.3rem .2rem;border-bottom:1px solid var(--border);}
+@media(min-width:768px){
+  .backgroundAudio {width:min(640px,calc(100vw - 2rem));}
+  .backgroundAudioControls {gap:.55rem;}
+}
+
 .inlineAudio {display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;font-size:.85rem;color:var(--text);min-width:0;}
 .inlineAudio p,.inlineAudio audio {width:100%;min-width:0;margin:0;}
 .inlineAudio label {display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;}
 .inlineAudio select {max-width:100%;min-width:0;color:var(--text);background:var(--bg-alt);border:1px solid var(--border);padding:.4rem;border-radius:4px;font:inherit;}
 .inlineAudio span {flex:1;min-width:0;}
-.backgroundAudio p { width:100%; margin:0; line-height:1.4; }
-.backgroundAudio audio { width:100%; min-width:0; }
-.backgroundAudio button { font:inherit; padding:.5rem .75rem; background:var(--bg-alt); color:var(--text); border:1px solid var(--border); border-radius:4px; }
-.backgroundAudio span {flex:1;}
 
 .explainPlain {
   white-space: pre-wrap;
