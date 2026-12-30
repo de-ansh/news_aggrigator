@@ -1,77 +1,47 @@
 import cron from 'node-cron';
 import { prisma } from './lib/prisma.js';
+import { maintenance } from './lib/maintenance.js';
 import { startArticleLanguageBackfill } from './articles/language.js';
-import { fetchAllFeeds, extractPendingArticles, getStats } from './services/feed-service.js';
+import { fetchAllFeeds, extractPendingArticles } from './services/feed-service.js';
 
 const FETCH_SCHEDULE = process.env.FETCH_CRON || '*/30 * * * *'; // Every 30 minutes
 const EXTRACT_SCHEDULE = process.env.EXTRACT_CRON || '*/5 * * * *'; // Every 5 minutes
 
-let isFetching = false;
-let isExtracting = false;
-
 export function startScheduler() {
-  startArticleLanguageBackfill(prisma);
+  startArticleLanguageBackfill(prisma, maintenance);
   console.log('Starting scheduler...');
   console.log(`  Fetch schedule: ${FETCH_SCHEDULE}`);
   console.log(`  Extract schedule: ${EXTRACT_SCHEDULE}`);
 
-  // Fetch new articles from RSS feeds
-  cron.schedule(FETCH_SCHEDULE, async () => {
-    if (isFetching) {
-      console.log('[Scheduler] Fetch already running, skipping...');
-      return;
-    }
-
-    isFetching = true;
-    console.log('[Scheduler] Fetching feeds...');
-
+  // Scheduled and startup fetches share the same coalescing lane as extraction
+  // and language backfill. At coincident cron boundaries neither runs over the other.
+  const fetch = (initial = false) => maintenance.schedule('feed', async () => {
+    console.log(initial ? '[Scheduler] Running initial fetch...' : '[Scheduler] Fetching feeds...');
     try {
-      const result = await fetchAllFeeds(true);
+      const result = await fetchAllFeeds(!initial);
       console.log(`[Scheduler] Fetch complete: ${result.added} new articles, ${result.failed} failed sources`);
       if (result.errors.length > 0 && result.errors.length <= 5) {
         result.errors.forEach((e) => console.log(`  ✗ ${e.source}: ${e.error}`));
       }
     } catch (error) {
       console.error('[Scheduler] Fetch error:', error);
-    } finally {
-      isFetching = false;
     }
   });
+  cron.schedule(FETCH_SCHEDULE, () => fetch());
 
-  // Extract content from pending articles
-  cron.schedule(EXTRACT_SCHEDULE, async () => {
-    if (isExtracting) {
-      console.log('[Scheduler] Extract already running, skipping...');
-      return;
-    }
-
-    isExtracting = true;
-
+  cron.schedule(EXTRACT_SCHEDULE, () => maintenance.schedule('extract', async () => {
     try {
-      const stats = await getStats();
-      if (stats.pending === 0) {
-        isExtracting = false;
-        return;
-      }
-
-      console.log(`[Scheduler] Extracting... (${stats.pending} pending)`);
+      // No five-query parallel aggregate: extraction needs only whether a row
+      // is due. The extraction routine already bounds its own select and batch.
+      const pending = await prisma.article.findFirst({where:{status:'pending',OR:[{nextTryAt:null},{nextTryAt:{lte:new Date()}}]},select:{id:true}});
+      if (!pending) return;
+      console.log('[Scheduler] Extracting...');
       const result = await extractPendingArticles(25);
       console.log(`[Scheduler] Extract complete: ${result.success} success, ${result.failed} failed`);
     } catch (error) {
       console.error('[Scheduler] Extract error:', error);
-    } finally {
-      isExtracting = false;
     }
-  });
+  }));
 
-  // Run initial fetch on startup
-  setTimeout(async () => {
-    console.log('[Scheduler] Running initial fetch...');
-    try {
-      const result = await fetchAllFeeds();
-      console.log(`[Scheduler] Initial fetch: ${result.added} new articles`);
-    } catch (error) {
-      console.error('[Scheduler] Initial fetch error:', error);
-    }
-  }, 5000);
+  setTimeout(() => void fetch(true), 5000);
 }
