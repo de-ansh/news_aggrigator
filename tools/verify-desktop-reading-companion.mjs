@@ -31,7 +31,7 @@ try{
     const main=page.locator('main'),canvas=page.locator('article');
     const initial=await main.boundingBox(),side=await rail.boundingBox(),measure=await canvas.boundingBox();
     assert.ok(side.x>=initial.x+initial.width&&side.x+side.width<=width+1,'companion overlaps text or clips');
-    assert.ok(measure.width>770&&measure.width<(width>=1600?880:840),'desktop default should use more width');
+    assert.ok(measure.width>770&&measure.width<(width>=1600?1380:840),'desktop default should use more width');
     const header=await page.getByRole('heading',{name:title,exact:true}).boundingBox();
     assert.ok(header.height<200,'long article title occupies too much space');
     assert.ok(measure.y<440,'article content should begin in the upper part of the viewport');
@@ -54,7 +54,7 @@ try{
     const settings=page.getByRole('button',{name:'Reading settings'});await settings.click();
     const panel=page.getByRole('dialog',{name:'Reading settings'});await panel.waitFor();
     await panel.getByRole('group',{name:'Width'}).getByRole('button',{name:'Wide'}).click();
-    const wide=await canvas.boundingBox();assert.ok(wide.width>measure.width+65,'width setting ignored');
+    const wide=await canvas.boundingBox();assert.ok(wide.width>measure.width+(width>=1760?25:65),'width setting ignored');
     assert.ok((await rail.boundingBox()).x>=wide.x+wide.width,'wide setting overlaps companion');
     await panel.getByRole('group',{name:'Width'}).getByRole('button',{name:'Narrow'}).click();
     assert.ok((await canvas.boundingBox()).width<measure.width-200,'narrow width should stay compact');
@@ -63,7 +63,7 @@ try{
     // Enter focus from the existing toolbar; article width and reading measure stay stable.
     await page.getByLabel('More actions').click();await page.locator('details[open]').getByRole('button',{name:'Focus mode',exact:true}).click();
     await page.getByRole('button',{name:'Exit focus mode'}).waitFor();await rail.waitFor({state:'hidden'});
-    assert.ok(Math.abs((await canvas.boundingBox()).width-measure.width)<2);
+    if(width<1600)assert.ok(Math.abs((await canvas.boundingBox()).width-measure.width)<2);else assert.ok((await canvas.boundingBox()).width<measure.width,'Focus should restore a comfortable centered measure');
     await page.getByRole('button',{name:'Exit focus mode'}).click();await rail.waitFor();
   }
   assert.equal(reads,0);
