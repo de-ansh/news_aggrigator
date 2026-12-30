@@ -1,7 +1,7 @@
 'use client';
 
 import {useState,useEffect,useCallback,useRef} from 'react';
-import {type Article,type Section,fetchArticles,fetchSections,fetchStarredArticles,formatDate,getReadingTime,toggleArticleStar,markAllRead} from '@/lib/api';
+import {type Article,type Section,fetchArticles,fetchSections,fetchStarredPage,formatDate,getReadingTime,toggleArticleStar,markAllRead} from '@/lib/api';
 import styles from './page.module.css';
 import Sidebar from '@/components/Sidebar';
 import MediumImport from '@/components/MediumImport';
@@ -48,6 +48,7 @@ export default function Home(){
   const generation=useRef(0);
   const more=useRef<AbortController|null>(null);
   const nextOffset=useRef(0);
+  const savedCursor=useRef<string|null>(null);
   const articleRefs=useRef(new Map<number,HTMLAnchorElement>());
   const loadedAt=useRef<string|null>(null);
   const markingRef=useRef(false);
@@ -57,14 +58,15 @@ export default function Home(){
   useEffect(()=>{
     const id=++generation.current;
     const controller=new AbortController();
-    more.current?.abort();more.current=null;nextOffset.current=0;loadedAt.current=null;
+    more.current?.abort();more.current=null;nextOffset.current=0;savedCursor.current=null;loadedAt.current=null;
     setArticles([]);setSelected(-1);setHasMore(false);setLoading(true);setLoadingMore(false);setError('');setActionError('');
     const timer=setTimeout(async()=>{
       const before=new Date().toISOString();
       try{
-        const data=filter==='starred'?await fetchStarredArticles(query.trim(),controller.signal):await fetchArticles(query.trim(),PAGE_SIZE,0,{unread:filter==='unread',signal:controller.signal,section:section||undefined});
+        const result=filter==='starred'?await fetchStarredPage(query.trim(),PAGE_SIZE,null,controller.signal):{items:await fetchArticles(query.trim(),PAGE_SIZE,0,{unread:filter==='unread',signal:controller.signal,section:section||undefined}),next:null};
+        const data=result.items;
         if(controller.signal.aborted||id!==generation.current)return;
-        loadedAt.current=before;nextOffset.current=data.length;setArticles(data);setHasMore(filter!=='starred'&&data.length===PAGE_SIZE);
+        loadedAt.current=before;nextOffset.current=data.length;savedCursor.current=result.next;setArticles(data);setHasMore(filter==='starred'?Boolean(result.next):data.length===PAGE_SIZE);
       }catch{if(!controller.signal.aborted&&id===generation.current)setError('Could not load articles. Check your connection and retry.');}
       finally{if(!controller.signal.aborted&&id===generation.current)setLoading(false);}
     },query.trim()?240:0);
@@ -72,16 +74,17 @@ export default function Home(){
   },[filter,query,reload,section]);
 
   const loadMore=useCallback(async()=>{
-    if(more.current||!hasMore||loading||filter==='starred')return;
+    if(more.current||!hasMore||loading||(filter==='starred'&&!savedCursor.current))return;
     const controller=new AbortController();more.current=controller;
     const id=generation.current;
     setLoadingMore(true);setActionError('');
     try{
-      const data=await fetchArticles(query.trim(),PAGE_SIZE,nextOffset.current,{unread:filter==='unread',signal:controller.signal,section:section||undefined});
+      const result=filter==='starred'?await fetchStarredPage(query.trim(),PAGE_SIZE,savedCursor.current,controller.signal):{items:await fetchArticles(query.trim(),PAGE_SIZE,nextOffset.current,{unread:filter==='unread',signal:controller.signal,section:section||undefined}),next:null};
+      const data=result.items;
       if(controller.signal.aborted||id!==generation.current)return;
-      nextOffset.current+=data.length;
+      nextOffset.current+=data.length;savedCursor.current=result.next;
       setArticles(prev=>{const seen=new Set(prev.map(a=>a.id));return [...prev,...data.filter(a=>!seen.has(a.id))];});
-      setHasMore(data.length===PAGE_SIZE);
+      setHasMore(filter==='starred'?Boolean(result.next):data.length===PAGE_SIZE);
     }catch{if(!controller.signal.aborted&&id===generation.current)setActionError('Could not load more articles. Try again.');}
     finally{if(more.current===controller){more.current=null;setLoadingMore(false);}}
   },[articles.length,filter,hasMore,loading,query,section]);
@@ -105,7 +108,7 @@ export default function Home(){
     try{
       await toggleArticleStar(a.id);
       setSavedRevision(n=>n+1);
-      if(id===generation.current)setArticles(prev=>filter==='starred'?prev.filter(x=>x.id!==a.id):prev.map(x=>x.id===a.id?{...x,is_starred:x.is_starred?0:1}:x));
+      if(id===generation.current){setArticles(prev=>filter==='starred'?prev.filter(x=>x.id!==a.id):prev.map(x=>x.id===a.id?{...x,is_starred:x.is_starred?0:1}:x));if(filter==='starred'&&articles.length===1&&hasMore)setReload(x=>x+1);}
       else setReload(x=>x+1);
     }catch{if(id===generation.current)setActionError('Could not update saved articles. Try again.');}
     finally{savingRef.current.delete(a.id);setSaving(new Set(savingRef.current));}
@@ -151,7 +154,7 @@ export default function Home(){
         <div className={styles.toolbar}>
           <div className={styles.search}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4" strokeLinecap="round"/></svg>
-            <input ref={searchRef} type="search" aria-label="Search articles" placeholder="Search your articles" value={query} onChange={e=>setQuery(e.target.value)}/>
+            <input ref={searchRef} type="search" maxLength={120} aria-label="Search articles" placeholder="Search your articles" value={query} onChange={e=>setQuery(e.target.value)}/>
             {!query&&<kbd className={styles.searchKey} aria-hidden="true">/</kbd>}
           </div>
           <div className={styles.toolbarRow}>

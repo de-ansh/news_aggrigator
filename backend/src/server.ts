@@ -24,6 +24,7 @@ import { editionRoutes } from './articles/edition.js';
 import { lookUpRoutes } from './lookup.js';
 import { collectionRoutes } from './books/collections.js';
 import { savedArticleRoutes } from './articles/saved-collections.js';
+import { savedFeedRoutes } from './articles/saved-feed.js';
 import { driveRoutes, googleOAuth } from './drive/routes.js';
 import { parseKey } from './drive/crypto.js';
 import { getStats, feedRefresh } from './services/feed-service.js';
@@ -40,7 +41,7 @@ const fastify = Fastify({ logger: true });
 await fastify.register(cors, {
   origin: ['http://localhost:4001', 'http://localhost:4001', 'http://localhost:5000'],
   methods: ['GET', 'POST', 'DELETE', 'PUT', 'PATCH'],
-  exposedHeaders: ['X-Reader-Speech-Offsets'],
+  exposedHeaders: ['X-Reader-Speech-Offsets','X-Reader-Saved-Cursor'],
 });
 
 // In production, oauth2-proxy signs users in with Google and passes their email in X-Forwarded-Email; Caddy strips any copy
@@ -70,6 +71,7 @@ await fastify.register(editionRoutes, { db: prisma });
 await fastify.register(lookUpRoutes, {});
 await fastify.register(collectionRoutes, { db: prisma });
 await fastify.register(savedArticleRoutes, { db: prisma });
+await fastify.register(savedFeedRoutes, { db: prisma });
 await fastify.register(vaultRoutes, { db: prisma });
 
 // Google Drive logins kept on the server (optional): only when all four settings are present, otherwise the browser
@@ -148,40 +150,6 @@ fastify.get<{
     take: parseInt(limit),
     skip: parseInt(offset),
   });
-  const said = await excerpts(prisma, articles.map((a) => a.id));
-
-  return articles.map((a) => ({
-    excerpt: said.get(a.id) ?? null,
-    id: a.id,
-    source_id: a.sourceId,
-    guid: a.guid,
-    title: a.title,
-    canonical_url: a.canonicalUrl,
-    published_at: a.publishedAt?.toISOString() ?? null,
-    status: a.status,
-    created_at: a.createdAt.toISOString(),
-    source_title: a.source.title,
-    lead_image: a.content?.leadImage ?? null,
-    author: a.content?.author ?? null,
-    word_count: a.content?.wordCount ?? null,
-    has_media: Boolean(a.feedMediaLinks || a.content?.mediaLinks),
-    is_read: a.states[0]?.isRead ? 1 : 0,
-    is_starred: a.states[0]?.isStarred ? 1 : 0,
-  }));
-});
-
-fastify.get<{Querystring:{q?:string}}>('/api/articles/starred', async (request) => {
-  const articles = await prisma.article.findMany({
-    where:feedWhere(request.userEmail,'saved',request.query.q),
-    include: {
-      source: { select: { title: true } },
-      content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
-      states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true, starredAt: true } },
-    },
-  });
-  // Prisma can't order by a field of a to-many relation, so sort newest-starred first here.
-  const starredAt = (a: (typeof articles)[number]) => a.states[0]?.starredAt?.getTime() ?? 0;
-  articles.sort((x, y) => starredAt(y) - starredAt(x));
   const said = await excerpts(prisma, articles.map((a) => a.id));
 
   return articles.map((a) => ({

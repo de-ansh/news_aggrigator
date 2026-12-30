@@ -29,8 +29,8 @@ export default function FeedAside({ savedRevision = 0 }: { savedRevision?: numbe
   useEffect(() => {
     if (!wide) return;
     const controller = new AbortController();
-    fetchStarredArticles(undefined, controller.signal).then(all => {
-      if (!controller.signal.aborted) setSaved(all.slice(0, 3));
+    fetchStarredArticles(undefined, controller.signal, 3).then(all => {
+      if (!controller.signal.aborted) setSaved(all.slice(0,3));
     }).catch(() => {});
     return () => controller.abort();
   }, [wide, savedRevision]);
