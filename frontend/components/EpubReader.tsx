@@ -20,6 +20,8 @@ import { Contents, Scrubber, useContentsPanel } from './Contents';
 import { Marks } from './Marks';
 import { useMarks } from '@/lib/useMarks';
 import type { Mark } from '@/lib/api';
+import type {VisitStatus} from '@/lib/useVaultVisit';
+import {agreesWithExcerpt} from '@/lib/vault-visit';
 import { findMatches, snippet } from '@/lib/text-search';
 import { BookSearch, type SearchRun } from './BookSearch';
 
@@ -29,6 +31,8 @@ type Props = {
   title?: string;
   data: ArrayBuffer;
   startPosition: string | null;
+  visitMark?:Mark|null;
+  onVisitResult?:(status:VisitStatus)=>void;
   onLocation: (position: string, percent: number) => void;
 };
 
@@ -58,7 +62,7 @@ const bodyOf = (t: keyof typeof PALETTE) => ({ body: { background: PALETTE[t].ba
 
 const HIGHLIGHT_STYLE = { fill: '#f5c400', 'fill-opacity': '0.35', 'mix-blend-mode': 'multiply' };
 
-export default function EpubReader({ bookId, title, data, startPosition, onLocation }: Props) {
+export default function EpubReader({ bookId, title, data, startPosition, onLocation, visitMark, onVisitResult }: Props) {
   const { marks, add, setNote, setColor, remove, problem } = useMarks(`books/${bookId}`);
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [searching, setSearching] = useState(false);
@@ -295,12 +299,13 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
   }, [settings, theme]);
 
 
+  const [verifiedVisit,setVerifiedVisit]=useState<Mark|null>(null);
   // Draw saved highlights on the book, and take deleted ones off it.
   useEffect(() => {
     const rendition = renditionRef.current;
     if (!ready || !rendition) return;
     // Keyed by id and colour, so a recoloured highlight is taken off and drawn again.
-    const highlights = new Map(marks.filter((m) => m.kind === 'highlight').map((m) => [`${m.id}:${colourOf(m)}`, m.position]));
+    const highlights = new Map(marks.filter((m) => m.kind === 'highlight'&&(m.id!==visitMark?.id||verifiedVisit===visitMark)).map((m) => [`${m.id}:${colourOf(m)}`, m.position]));
     for (const [id, cfi] of drawn.current)
       if (!highlights.has(id)) {
         rendition.annotations.remove(cfi, 'highlight');
@@ -316,7 +321,27 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
           // a highlight saved against another edition of the file: listed, not drawn
         }
       }
-  }, [marks, ready]);
+  }, [marks, ready,visitMark,verifiedVisit]);
+
+  useEffect(()=>{
+    const book=bookRef.current,rendition=renditionRef.current;
+    if(!ready||!visitMark||!book||!rendition)return;
+    let live=true;
+    const target=visitMark.position;
+    (async()=>{
+      try{
+        // Never let an arbitrary string become an epub.js URL or silently accept a shifted highlight.
+        if(!target.startsWith('epubcfi(')||!target.endsWith(')')||target.length>2000)throw Error();
+        const range=await book.getRange(target);
+        if(!range||(visitMark.kind==='highlight'&&!agreesWithExcerpt(range.toString(),visitMark.excerpt)))throw Error();
+        if(!live)return;
+        await rendition.display(target);
+        if(live){setVerifiedVisit(visitMark);onVisitResult?.('found');}
+      }catch{if(live)onVisitResult?.('changed');}
+    })();
+    return()=>{live=false;};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[ready,visitMark]);
 
   const compare = useCallback((a: string, b: string) => {
     try {

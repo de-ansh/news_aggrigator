@@ -16,6 +16,9 @@ import { readOfflineBook, removeOfflineBook, saveOfflineBook } from '@/lib/offli
 import { readElsewhere } from '@/lib/elsewhere';
 import { progressLabel } from '@/lib/shelves';
 import styles from './page.module.css';
+import {useVaultVisit} from '@/lib/useVaultVisit';
+import {isMarkFragment} from '@/lib/vault-visit';
+import VaultVisitBanner from '@/components/VaultVisitBanner';
 
 // Both readers touch window/canvas, so they load only in the browser.
 const PdfReader = dynamic(() => import('@/components/PdfReader'), { ssr: false });
@@ -25,6 +28,7 @@ const EpubReader = dynamic(() => import('@/components/EpubReader'), { ssr: false
 export default function BookPage() {
   const id = Number(useParams<{ id: string }>().id);
   const router = useRouter();
+  const visit=useVaultVisit(`books/${id}`);
   const me = useMe();
   const [book, setBook] = useState<Book | null | undefined>(undefined); // undefined = loading, null = not on this shelf
   const [token, setToken] = useState<string | null>(null);
@@ -198,6 +202,7 @@ export default function BookPage() {
 
   const onLocation = useCallback(
     (position: string, percent: number) => {
+      if(!visit.ready||visit.active||isMarkFragment(location.hash))return;
       movedAt.current = Math.max(Date.now(),movedAt.current+1);
       setElsewhere(null);
       last.current = { position, percent };
@@ -205,7 +210,7 @@ export default function BookPage() {
       queueProgress(localStorage,id,{position,percent:Math.min(1,Math.max(0,percent)),clientUpdatedAt:updatedAt});
       saver.call(position, percent,updatedAt);
     },
-    [id,saver],
+    [id,saver,visit.ready,visit.active],
   );
 
   const onMissing = useCallback(() => setMissing(true), []);
@@ -264,14 +269,14 @@ export default function BookPage() {
   else if (stored === undefined) body = <p className={styles.message}>Opening…</p>;
   else if (stored && book.mimeType === 'application/pdf')
     body = (
-      <PdfReader key={readerKey} bookId={id} title={book.title} fileId={book.driveFileId} token={null} data={stored} startPosition={startPosition}
+      <PdfReader key={readerKey} bookId={id} title={book.title} fileId={book.driveFileId} token={null} data={stored} startPosition={startPosition} visitMark={visit.mark} onVisitResult={visit.report}
         onLocation={onLocation}
         onMissing={onMissing}
         onAuthError={onAuthError}
       />
     );
   else if (stored && readsAsEpub(book.mimeType) && !epubData) body = <p className={styles.message}>Opening…</p>;
-  else if (epubData && readsAsEpub(book.mimeType)) body = <EpubReader key={readerKey} bookId={id} title={book.title} data={epubData} startPosition={startPosition} onLocation={onLocation} />;
+  else if (epubData && readsAsEpub(book.mimeType)) body = <EpubReader key={readerKey} bookId={id} title={book.title} data={epubData} startPosition={startPosition} visitMark={visit.mark} onVisitResult={visit.report} onLocation={onLocation} />;
   else if (missing)
     body = (
       <div className={styles.message}>
@@ -293,7 +298,7 @@ export default function BookPage() {
   else if (!token) body = <p className={styles.message}>Connecting to Google Drive…</p>;
   else if (book.mimeType === 'application/pdf')
     body = (
-      <PdfReader key={readerKey} bookId={id} title={book.title} fileId={book.driveFileId} token={token} data={null} startPosition={startPosition}
+      <PdfReader key={readerKey} bookId={id} title={book.title} fileId={book.driveFileId} token={token} data={null} startPosition={startPosition} visitMark={visit.mark} onVisitResult={visit.report}
         onLocation={onLocation}
         onMissing={onMissing}
         onAuthError={onAuthError}
@@ -302,7 +307,7 @@ export default function BookPage() {
   else body = <p className={styles.message}>Downloading…</p>;
 
   return (
-    <div className={styles.container}>
+    <div className={`${styles.container} ${visit.active?styles.visitContainer:''}`}>
       <header className={styles.header}>
         <Link href="/library" className={styles.back}>
           ← Library
@@ -314,14 +319,15 @@ export default function BookPage() {
             <span className={styles.finishLong}>{offlineBusy ? 'Working…' : offlineSaved ? 'Remove download' : 'Download offline'}</span><span className={styles.finishShort} aria-hidden="true">{offlineBusy?'Working…':offlineSaved?'Offline ✓':'Offline'}</span>
           </button>
         )}
-        {book && !missing && (
+        {book && !missing && !visit.active && (
           <button className={styles.finish} onClick={markFinished} disabled={finished} aria-label={finished?'Finished':finishFailed?'Not saved — try again':'Mark as finished'}>
             <span className={styles.finishLong}>{finished ? 'Finished ✓' : finishFailed ? 'Not saved — try again' : 'Mark as finished'}</span><span className={styles.finishShort} aria-hidden="true">{finished?'Done ✓':finishFailed?'Retry':'Finish'}</span>
           </button>
         )}
       </header>
       {offlineNotice && <p className={styles.offlineNotice} role="status">{offlineNotice}</p>}
-      {elsewhere && book && (
+      {visit.active&&<VaultVisitBanner status={visit.status} retry={visit.retry}/>}
+      {!visit.active && elsewhere && book && (
         <div className={styles.elsewhere} role="status">
           <span>
             {elsewhere.finished
@@ -332,7 +338,7 @@ export default function BookPage() {
           <button onClick={() => setElsewhere(null)}>Stay here</button>
         </div>
       )}
-      {body}
+      {visit.active?<div className={styles.visitBody}>{body}</div>:body}
     </div>
   );
 }
