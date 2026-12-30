@@ -805,6 +805,11 @@
   background:var(--bg);border:1px solid var(--border);border-radius:.5rem;
   font-size:.85rem; color:var(--text);
 }
+.inlineAudio {display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;font-size:.85rem;color:var(--text);min-width:0;}
+.inlineAudio p,.inlineAudio audio {width:100%;min-width:0;margin:0;}
+.inlineAudio label {display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;}
+.inlineAudio select {max-width:100%;min-width:0;color:var(--text);background:var(--bg-alt);border:1px solid var(--border);padding:.4rem;border-radius:4px;font:inherit;}
+.inlineAudio span {flex:1;min-width:0;}
 .backgroundAudio p { width:100%; margin:0; line-height:1.4; }
 .backgroundAudio audio { width:100%; min-width:0; }
 .backgroundAudio button { font:inherit; padding:.5rem .75rem; background:var(--bg-alt); color:var(--text); border:1px solid var(--border); border-radius:4px; }
