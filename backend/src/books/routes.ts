@@ -1,3 +1,4 @@
+import { sqliteWrite } from '../lib/sqlite-write.js';
 import { FastifyInstance } from 'fastify';
 import { PrismaClient } from '@prisma/client';
 import { isFinished, isNewer } from './progress.js';
@@ -176,7 +177,7 @@ export async function bookRoutes(fastify: FastifyInstance, opts: { db: PrismaCli
 
       // Once finished (marked or reached 98%), later page saves that don't repeat the flag keep it.
       const data = { position, percent, finished: isFinished(percent, finished) || book.progress?.finished === true, updatedAt };
-      await db.bookProgress.upsert({ where: { bookId: book.id }, update: data, create: { ...data, bookId: book.id } });
+      await sqliteWrite(db, tx => tx.bookProgress.upsert({ where: { bookId: book.id }, update: data, create: { ...data, bookId: book.id } }));
       return { accepted: true };
     },
   );
