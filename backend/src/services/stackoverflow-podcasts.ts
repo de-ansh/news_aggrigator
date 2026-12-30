@@ -8,7 +8,7 @@ import { sqliteWrite } from '../lib/sqlite-write.js';
 import Parser from 'rss-parser';
 import { publicFetch } from './public-fetch.js';
 import type { PrismaClient } from '@prisma/client';
-import { decodeMedia, encodeMedia, enclosureLinks, mediaFromHtml, mediaUrl, mergeMedia, type MediaLink } from './article-media.js';
+import { attachTranscript, decodeMedia, encodeMedia, enclosureLinks, mediaFromHtml, mediaUrl, mergeMedia, type MediaLink } from './article-media.js';
 
 export const STACK_OVERFLOW_PODCAST_FEED='https://stackoverflow.blog/podcast/feed/';
 const MAX_BYTES=10*1024*1024;
@@ -36,7 +36,7 @@ export function isStackOverflowBlog(feedUrl:string):boolean {
 /** Strictly match public ART19 enclosures in the official publisher feed. Retain only bounded metadata. */
 export async function parseStackPodcastFeed(xml:string):Promise<Episode[]> {
   if(xml.length>MAX_BYTES)throw new Error('Podcast metadata too large');
-  const feed=await new Parser().parseString(xml);
+  const feed=await new Parser({customFields:{item:[['podcast:transcript','rawTranscripts',{keepArray:true}]]}}).parseString(xml);
   if(feed.title!=='The Stack Overflow Podcast'||feed.feedUrl!=='https://rss.art19.com/the-stack-overflow-podcast')
     throw new Error('Unexpected podcast feed identity');
   const episodes:Episode[]=[];
@@ -44,7 +44,7 @@ export async function parseStackPodcastFeed(xml:string):Promise<Episode[]> {
     const title=typeof item.title==='string'?normalTitle(item.title):'';
     const date=asDate(item.isoDate??item.pubDate);
     if(!title||title.length>500||!Number.isFinite(date))continue;
-    for(const audio of enclosureLinks({...item},STACK_OVERFLOW_PODCAST_FEED)){
+    for(const audio of attachTranscript({...item},enclosureLinks({...item},STACK_OVERFLOW_PODCAST_FEED),STACK_OVERFLOW_PODCAST_FEED)){
       const u=mediaUrl(audio.url);
       const match=u&&u.origin==='https://rss.art19.com'&&AUDIO_PATH.exec(u.pathname);
       if(audio.kind!=='audio'||!match)continue;
@@ -92,7 +92,11 @@ export function mergeStackPodcastMedia(existing:MediaLink[],incoming:MediaLink[]
     return match?'art19/audio/'+match[1].toLowerCase():m.url;
   };
   const keys=new Set(existing.map(key));
-  return mergeMedia(existing,incoming.filter(m=>!keys.has(key(m)))).map(({url,kind,label})=>({url,kind,label}));
+  const enriched=existing.map(m=>{
+    const candidate=incoming.find(i=>key(i)===key(m)&&i.kind==='audio'&&i.transcript);
+    return m.kind==='audio'&&!m.transcript&&candidate?.transcript?{...m,transcript:candidate.transcript}:m;
+  });
+  return mergeMedia(enriched,incoming.filter(m=>!keys.has(key(m)))).map(({url,kind,label,transcript})=>({url,kind,label,...(transcript?{transcript}:{})}));
 }
 export function withStackPodcast(article:StackPodcastArticle,episodes:readonly Episode[]):MediaLink[] {
   return mergeStackPodcastMedia(article.mediaLinks??[],stackPodcastMatch(article,episodes));

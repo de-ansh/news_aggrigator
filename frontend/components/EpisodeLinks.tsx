@@ -1,11 +1,12 @@
 'use client';
 
 import { useEpisodePlayer } from './EpisodePlayer';
+import { EpisodeTranscript } from './EpisodeTranscript';
 import {ReaderGlyph} from './ReaderGlyph';
 import { playableEpisode, visibleMedia } from '@/lib/article-media';
 import styles from './EpisodeLinks.module.css';
 
-export function EpisodeLinks({ links, title }: {links: unknown; title: string}) {
+export function EpisodeLinks({ links, title, articleId }: {links: unknown; title: string; articleId:number}) {
   const player=useEpisodePlayer();
   const media = visibleMedia(links);
   if (!media.length) return null;
@@ -21,5 +22,6 @@ export function EpisodeLinks({ links, title }: {links: unknown; title: string}) 
       </a>
       {canPlay&&player&&<button type="button" className={styles.play} aria-label={playing?'Pause episode':'Play episode in background'} onClick={()=>playing?player.pause():player.start(item,title)}><ReaderGlyph name={playing?'pause':'play'}/><span>{playing?'Pause':'Play'}</span></button>}
     </li>})}</ul>
+    {media.filter(item=>typeof window!=='undefined'&&playableEpisode(item,location.origin)).map(item=><EpisodeTranscript key={articleId+":"+item.url} articleId={articleId} media={item} title={title}/>)}
   </section>;
 }
