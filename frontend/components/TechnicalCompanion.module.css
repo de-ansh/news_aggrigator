@@ -1,0 +1,16 @@
+.question { padding: 1rem 0; min-width: 0; }
+.form { display: grid; gap: .55rem; margin-top: .9rem; }
+.form label { font-size: .85rem; font-weight: 600; color: var(--text); }
+.form input { min-width: 0; width: 100%; min-height: 44px; padding: .65rem .7rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 1rem; }
+.form input:focus-visible, .form button:focus-visible, .secondary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.form button, .secondary { min-height: 44px; border-radius: 8px; border: 1px solid var(--border); padding: .55rem .75rem; font: inherit; font-weight: 600; cursor: pointer; background: var(--bg-alt); color: var(--text); }
+.form button { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.form button:disabled { opacity: .5; cursor: default; }
+.secondary { font-size: .85rem; text-align: left; }
+.answer { border-top: 1px solid var(--border); margin-top: 1.15rem; padding-top: 1rem; }
+.answer h3 { color: var(--accent); margin: 0 0 .5rem; }
+.definition { display: grid; align-content: start; gap: .65rem; overflow-wrap: anywhere; padding: 1rem 0; }
+.definition p { margin: 0; line-height: 1.65; }
+.definition > p:first-of-type { font-size: 1.04rem; }
+
+.termTitle { overflow-wrap: anywhere; min-width: 0; }

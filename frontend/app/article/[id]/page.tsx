@@ -17,7 +17,7 @@ import { useMarks } from '@/lib/useMarks';
 import { offsetsIn, parseSpan, rangeIn, spanPosition, uniqueEvidenceMatch } from '@/lib/text-search';
 import { Marks } from '@/components/Marks';
 import readerStyles from '@/components/Reader.module.css';
-import { LookUp } from '@/components/LookUp';
+import { TechnicalLookup } from '@/components/TechnicalLookup';
 import { Explain } from '@/components/Explain';
 import { ArticleOutline, type ArticleOutlineEntry } from '@/components/ArticleOutline';
 import { WorkspaceNavigationDialog } from '@/components/WorkspaceNavigation';
@@ -92,7 +92,7 @@ export default function ArticlePage() {
     return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
   },[]);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
-  const [explaining, setExplaining] = useState<{ passage?: string; mode?: ExplainPassageMode } | null>(null);
+  const [explaining, setExplaining] = useState<{ passage?: string; mode?: ExplainPassageMode; ask?: boolean; question?: string } | null>(null);
   const [explainOn, setExplainOn] = useState<ExplainStatus>({ enabled: false, simpler: false });
   useEffect(() => {
     explainStatus().then(setExplainOn).catch(() => {});
@@ -621,7 +621,7 @@ export default function ArticlePage() {
             {Boolean(article.word_count)&&<button type="button" className={styles.listenAction} aria-label={listening?'Stop':'Listen'} disabled={naturalVoice===null} aria-pressed={listening} title={listening?'Stop listening':naturalVoice===null?'Checking available voices':naturalVoice?'Listen with the private natural neural voice':speechOk?'Read aloud with an installed device voice':'Listen with the private basic voice'} onClick={()=>listening?stopListening():setListeningMode(naturalVoice?'natural':speechOk?'device':'basic')}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">{listening?<rect x="6" y="6" width="12" height="12" rx="1.5"/>:<path d="m9 5 11 7-11 7Z"/>}</svg><span>{listening?'Stop':'Listen'}</span>
             </button>}
-            {explainOn.enabled&&Boolean(article.word_count)&&<button type="button" className={styles.explainAction} aria-label="Explain" onClick={()=>setExplaining({})} title="Quick takeaway, technical details and source evidence from your private models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3h5"/></svg><span>Explain</span></button>}
+            {Boolean(article.word_count)&&<button type="button" className={styles.explainAction} aria-label={explainOn.enabled ? "Explain" : "Ask the source"} onClick={()=>setExplaining({ask: !explainOn.enabled})} title="Quick takeaway, technical details and source evidence from your private reading companion"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3h5"/></svg><span>{explainOn.enabled ? 'Explain' : 'Ask'}</span></button>}
             {Boolean(article.word_count)&&!episodeOnly&&<button ref={findButton} type="button" className={styles.findAction} aria-label="Find in article" aria-keyshortcuts="Control+F Meta+F" aria-expanded={findOpen} title="Find in article (Ctrl/⌘+F)" onClick={openFind}><FindIcon/></button>}
             <div className={styles.settingsWrap}><ReadingSettings settings={settings} change={changeReadingLayout}/></div>
             <details ref={moreRef} className={styles.more}>
@@ -755,8 +755,15 @@ export default function ArticlePage() {
                 setPicked(null);
               }}
             >
-              Look up
+              Define term
             </button>
+          )}
+          {picked.text.trim().length >= 20 && picked.text.trim().length <= 1500 && (
+            <button onClick={() => {
+              setExplaining({ passage: picked.text, ask: true });
+              document.getSelection()?.removeAllRanges();
+              setPicked(null);
+            }}>Ask about this</button>
           )}
           {explainOn.simpler && picked.text.trim().length >= 20 && picked.text.trim().length <= 1500 && (
             <>
@@ -777,12 +784,18 @@ export default function ArticlePage() {
       )}
       {showNavigation&&<WorkspaceNavigationDialog onClose={()=>setShowNavigation(false)}/>}
       {showOutline&&<ArticleOutline entries={outline} onPick={goToHeading} onClose={()=>setShowOutline(false)}/>}
-      {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
+      {lookingUp && <TechnicalLookup text={lookingUp} onClose={() => setLookingUp(null)} onAsk={(term) => {
+        setLookingUp(null);
+        setExplaining({ ask: true, question: `What does ${term.slice(0,80)} mean in this article?` });
+      }} />}
       {explaining && (
         <Explain
           articleId={article.id}
           passage={explaining.passage}
           initialMode={explaining.mode}
+          initialAsk={explaining.ask}
+          initialQuestion={explaining.question}
+          summaryAvailable={explainOn.enabled}
           writerAvailable={explainOn.simpler}
           onJump={goToEvidence}
           onClose={() => setExplaining(null)}
