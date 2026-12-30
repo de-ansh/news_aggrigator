@@ -8,6 +8,7 @@ import {WORKSPACE_GROUPS,WORKSPACE_PRIMARY,usesWorkspaceBar,workspaceDestination
 import styles from './WorkspaceNavigation.module.css';
 import readerStyles from './Reader.module.css';
 import {useDialog} from './useDialog';
+import {ReaderGlyph} from './ReaderGlyph';
 
 /** Same grouped destinations in the app header and inside distraction-free reader controls. */
 export function WorkspaceLinks({onNavigate}:{onNavigate?:()=>void}){
@@ -62,16 +63,31 @@ export function WorkspaceNavigationDialog({onClose}:{onClose:()=>void}){
   </div>;
 }
 
+const primaryTab=(path:string)=>{
+  const destination=workspaceDestination(path);
+  if(WORKSPACE_PRIMARY.some(link=>link.href===destination))return destination;
+  if(WORKSPACE_GROUPS[0].links.some(link=>link.href===destination))return '/';
+  if(WORKSPACE_GROUPS[1].links.some(link=>link.href===destination))return '/reading';
+  return null;
+};
+const mobileTabs=[{href:'/',label:'Articles',short:'Read',icon:'articles'},{href:'/edition',label:'Daily edition',short:'Daily',icon:'edition'},{href:'/reading',label:'My reading',short:'My reading',icon:'reading'},{href:'/library',label:'Library',short:'Books',icon:'books'},{href:'/listen',label:'Listen',short:'Listen',icon:'listen'}] as const;
+
 export default function WorkspaceNavigation(){
   const path=usePathname()??'/';
-  if(!usesWorkspaceBar(path))return null; // no private API/UI on public pages or OAuth callbacks
-  const current=workspaceDestination(path);
-  return <header className={styles.bar} aria-label="Clean Reader navigation">
-    <div className={styles.barInner}>
-      <Link href="/" className={styles.brand} aria-label="Clean Reader articles"><img src="/icon.svg" alt="" width={28} height={28}/> <span>Clean Reader</span></Link>
-      <nav className={styles.primary} aria-label="Main navigation">{WORKSPACE_PRIMARY.map(link=><Link key={link.href} href={link.href} aria-current={current===link.href?'page':undefined}>{link.label}</Link>)}</nav>
-      <span className={styles.current}>{workspaceLabel(path)}</span>
-      <WorkspaceMenu/>
-    </div>
-  </header>;
+  const hasBar=usesWorkspaceBar(path);
+  if(!hasBar&&path!=='/')return null; // readers are immersive; public pages and OAuth callbacks stay untouched
+  const current=primaryTab(path);
+  return <>
+    {hasBar&&<header className={styles.bar} aria-label="Clean Reader navigation">
+      <div className={styles.barInner}>
+        <Link href="/" className={styles.brand} aria-label="Clean Reader articles"><img src="/icon.svg" alt="" width={28} height={28}/> <span>Clean Reader</span></Link>
+        <nav className={styles.primary} aria-label="Main navigation">{WORKSPACE_PRIMARY.map(link=><Link key={link.href} href={link.href} aria-current={current===link.href?'page':undefined}>{link.label}</Link>)}</nav>
+        <span className={styles.current}>{workspaceLabel(path)}</span>
+        <WorkspaceMenu/>
+      </div>
+    </header>}
+    <nav className={styles.mobileTabs} data-reader-tabs="" data-reader-route={path} aria-label="Reading tabs">
+      {mobileTabs.map(tab=><Link key={tab.href} href={tab.href} aria-label={tab.label} aria-current={current===tab.href?'page':undefined}><ReaderGlyph name={tab.icon}/><span>{tab.short}</span></Link>)}
+    </nav>
+  </>;
 }

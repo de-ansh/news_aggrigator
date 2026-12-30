@@ -3,3 +3,18 @@
 }
 
 .readerSessionCleared { padding: 2rem; text-align: center; }
+
+/* A shared editorial hierarchy for the private workspace; the article and book readers,
+   public pages and authorization callback retain their own layout and saved typography. */
+.layoutContainer:has([data-reader-tabs]) h1{
+  font-family:var(--reader-editorial-font);font-weight:700;line-height:1.15;letter-spacing:-.025em;overflow-wrap:anywhere;
+}
+.layoutContainer:has([data-reader-tabs]):not(:has([data-reader-route="/edition"])) h1{font-size:2.3rem;}
+@media(max-width:860px){
+  body:has([data-reader-tabs]){--reader-tabs-offset:calc(56px + env(safe-area-inset-bottom,0px));}
+  .layoutContainer:has([data-reader-tabs]){padding-bottom:var(--reader-tabs-offset);}
+  .layoutContainer:has([data-reader-tabs]):not(:has([data-reader-route="/edition"])) h1{font-size:1.95rem;}
+}
+@media(max-width:380px){
+  .layoutContainer:has([data-reader-tabs]):not(:has([data-reader-route="/edition"])) h1{font-size:1.8rem;}
+}

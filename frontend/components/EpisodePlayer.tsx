@@ -1,8 +1,11 @@
 'use client';
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { episodeTime, playableEpisode, type ArticleMedia } from '@/lib/article-media';
 import { claimAudioFocus, onAudioFocus, ownsAudioFocus, releaseAudioFocus, PRIVATE_CLEARED_EVENT } from '@/lib/reader-audio-focus';
 import styles from './EpisodePlayer.module.css';
+import {ReaderGlyph} from './ReaderGlyph';
+import {usePathname} from 'next/navigation';
+import {workspaceDestination} from '@/lib/navigation';
 
 type Track = ArticleMedia & { title: string };
 type Status = 'loading' | 'playing' | 'paused' | 'ended' | 'error';
@@ -15,6 +18,7 @@ const session = () => typeof navigator !== 'undefined' && 'mediaSession' in navi
 
 /** A single native media element in the private root layout. It survives client-side navigation and does not pause on hide. */
 export default function EpisodePlayerProvider({ children }: { children: ReactNode }) {
+  const path=usePathname();
   const audio = useRef<HTMLAudioElement>(null);
   const active = useRef<Track | null>(null);
   const operation = useRef(0);
@@ -27,6 +31,8 @@ export default function EpisodePlayerProvider({ children }: { children: ReactNod
   const [duration,setDuration] = useState(0);
   const [rate,setRate] = useState(1);
   const [problem,setProblem] = useState('');
+  const [expanded,setExpanded] = useState(false);
+  const detailsId=useId();
 
   const clearSession = useCallback(() => {
     if (!ownsSession.current) return;
@@ -50,8 +56,9 @@ export default function EpisodePlayerProvider({ children }: { children: ReactNod
     unload();
     clearSession();
     releaseAudioFocus('episode');
-    setTrack(null);setTime(0);setDuration(0);setStatus('paused');setProblem('');
+    setTrack(null);setTime(0);setDuration(0);setStatus('paused');setProblem('');setExpanded(false);
   }, [clearSession,unload]);
+  useEffect(()=>{if(path&&!workspaceDestination(path)&&active.current)stop();},[path,stop]);
   const pause = useCallback(() => {
     if (!active.current) return;
     operation.current++;switching.current=false;
@@ -104,7 +111,7 @@ export default function EpisodePlayerProvider({ children }: { children: ReactNod
     if(active.current?.url!==allowed.url){
       operation.current++;
       active.current={...allowed,title:title.slice(0,250)};
-      setTrack(active.current);setTime(0);setDuration(0);
+      setTrack(active.current);setTime(0);setDuration(0);setExpanded(false);
     }
     playActive();
   },[playActive]);
@@ -152,7 +159,7 @@ export default function EpisodePlayerProvider({ children }: { children: ReactNod
   };
 
   return <Context.Provider value={{track,status,start,pause,stop}}>
-    <div className={track?styles.withPlayer:undefined}>{children}</div>
+    <div className={track?[styles.withPlayer,expanded?styles.withExpanded:''].join(' '):undefined}>{children}</div>
     <audio hidden ref={audio} crossOrigin="anonymous" preload="none" aria-hidden="true"
       onPlaying={()=>{if(active.current&&!audio.current?.paused){switching.current=false;setStatus('playing');setPlayback('playing');}}}
       onWaiting={()=>{if(active.current&&!audio.current?.paused)setStatus('loading');}}
@@ -161,16 +168,28 @@ export default function EpisodePlayerProvider({ children }: { children: ReactNod
       onTimeUpdate={updatePosition} onLoadedMetadata={updatePosition} onDurationChange={updatePosition}
       onError={()=>{if(active.current&&audio.current?.getAttribute('src')){operation.current++;switching.current=false;setStatus('error');setProblem('The publisher or browser blocked playback. Open audio at the publisher, or tap Play to retry.');setPlayback('paused');unload();}}}/>
     {track&&<section className={styles.player} role="region" aria-label="Podcast player">
-      <div className={styles.info}><div className={styles.text}><strong>{track.title}</strong><span>{track.label} · {new URL(track.url).hostname}</span></div><button type="button" title="Stop and close player" aria-label="Stop podcast" onClick={stop}>×</button></div>
+      {expanded&&<div className={styles.details} id={detailsId} role="group" aria-label="Podcast details">
+        <div className={styles.detailsTop}><p className={styles.detailLabel}>Now playing</p><button type="button" aria-label="Collapse podcast details" title="Collapse podcast details" onClick={()=>setExpanded(false)}><ReaderGlyph name="collapse"/></button></div>
+        <h2>{track.title}</h2>
+        <p>{track.label} · {new URL(track.url).hostname}</p>
+        <div className={styles.transport}>
+          <button type="button" aria-label="Skip back 15 seconds" disabled={!duration} onClick={()=>skip(-15)}>−15</button>
+          <button type="button" className={styles.play} aria-label={status==='playing'||status==='loading'?'Pause podcast':'Play podcast'} onClick={status==='playing'||status==='loading'?pause:playActive}><ReaderGlyph name={status==='playing'||status==='loading'?'pause':'play'}/></button>
+          <button type="button" aria-label="Skip forward 15 seconds" disabled={!duration} onClick={()=>skip(15)}>+15</button>
+        </div>
+        <p className={styles.detailHint}>Streams from the publisher only after you press Play. <a href={track.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Publisher audio ↗</a></p>
+      </div>}
       {problem?<p className={styles.problem} role="alert">{problem} <a href={track.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open audio ↗</a></p>:null}
       <div className={styles.controls}>
-        <button type="button" className={styles.play} aria-label={status==='playing'||status==='loading'?'Pause podcast':'Play podcast'} onClick={status==='playing'||status==='loading'?pause:playActive}>{status==='playing'||status==='loading'?'❚❚':'▶'}</button>
-        <button type="button" aria-label="Skip back 15 seconds" disabled={!duration} onClick={()=>skip(-15)}>−15</button>
-        <button type="button" aria-label="Skip forward 15 seconds" disabled={!duration} onClick={()=>skip(15)}>+15</button>
-        <label className={styles.speed}><span className={styles.sr}>Podcast speed</span><select value={rate} onChange={e=>changeRate(Number(e.target.value))}>{SPEEDS.map(s=><option key={s} value={s}>{s}×</option>)}</select></label>
-        <span className={styles.state} role="status">{status==='loading'?'Buffering…':status==='playing'?'Playing':status==='ended'?'Finished':status==='error'?'Unavailable':'Paused'}</span>
+        {!expanded&&<button type="button" className={styles.play} aria-label={status==='playing'||status==='loading'?'Pause podcast':'Play podcast'} title={status==='playing'||status==='loading'?'Pause podcast':'Play podcast'} onClick={status==='playing'||status==='loading'?pause:playActive}><ReaderGlyph name={status==='playing'||status==='loading'?'pause':'play'}/></button>}
+        {expanded?<div className={styles.text}><strong role="status">{status==='loading'?'Buffering…':status==='playing'?'Playing':status==='ended'?'Finished':status==='error'?'Unavailable':'Paused'}</strong><span>Podcast</span></div>:<button type="button" className={styles.text} aria-label="Podcast details" aria-expanded={false} onClick={()=>setExpanded(true)}>
+          <strong>{track.title}</strong><span role="status">{status==='loading'?'Buffering…':status==='playing'?'Playing':status==='ended'?'Finished':status==='error'?'Unavailable':'Paused'} · Podcast</span>
+        </button>}
+        <label className={styles.speed}><span className={styles.sr}>Podcast speed</span><select aria-label="Podcast speed" value={rate} onChange={e=>changeRate(Number(e.target.value))}>{SPEEDS.map(s=><option key={s} value={s}>{s}×</option>)}</select></label>
+        {!expanded&&<button type="button" aria-label={expanded?'Collapse podcast details':'Expand podcast details'} title={expanded?'Collapse podcast details':'Expand podcast details'} aria-expanded={expanded} aria-controls={expanded?detailsId:undefined} onClick={()=>setExpanded(v=>!v)}><ReaderGlyph name={expanded?'collapse':'expand'}/></button>}
+        <button type="button" title="Stop and close player" aria-label="Stop podcast" onClick={stop}><ReaderGlyph name="close"/></button>
       </div>
-      <div className={styles.timeline}><span>{episodeTime(time)}</span><input aria-label="Podcast position" type="range" min={0} max={duration||1} step={0.25} value={Math.min(time,duration||1)} disabled={!duration} onChange={e=>seek(Number(e.target.value))}/><span>{duration?episodeTime(duration):'--:--'}</span></div>
+      <div className={styles.timeline}><span>{episodeTime(time)}</span><input aria-label="Podcast position" aria-valuetext={episodeTime(time)+' of '+(duration?episodeTime(duration):'unknown')} type="range" min={0} max={duration||1} step={0.25} value={Math.min(time,duration||1)} disabled={!duration} onChange={e=>seek(Number(e.target.value))}/><span>{duration?episodeTime(duration):'--:--'}</span></div>
     </section>}
   </Context.Provider>;
 }

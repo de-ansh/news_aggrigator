@@ -7,9 +7,9 @@
 .primary a[aria-current='page'],.primary a:hover { color:var(--accent); background:var(--bg-alt); }
 .current { display:none; }
 .menu { position:relative; margin-left:auto; flex:none; }
-.menu summary { display:flex; align-items:center; justify-content:center; gap:.4rem; min-height:44px; border:1px solid var(--border); border-radius:8px; padding:0 .7rem; color:var(--text); background:var(--bg-alt); cursor:pointer; font-size:.85rem; font-weight:600; list-style:none; white-space:nowrap; }
+.menu summary { display:flex; align-items:center; justify-content:center; gap:.4rem; min-height:44px; border:1px solid transparent; border-radius:999px; padding:0 .7rem; color:var(--text); background:transparent; cursor:pointer; font-size:.85rem; font-weight:600; list-style:none; white-space:nowrap; }
 .menu summary::-webkit-details-marker { display:none; }
-.menu summary:hover { color:var(--accent); border-color:var(--accent); }
+.menu summary:hover,.menu[open] summary { color:var(--accent); background:var(--bg-alt); }
 .menu summary svg { width:19px; height:19px; flex:none; }
 .compact summary { width:44px; padding:0; }
 .panel { position:absolute; right:0; top:calc(100% + .45rem); width:min(300px,calc(100vw - 1rem)); max-height:calc(100dvh - 80px); overflow:auto; overscroll-behavior:contain; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:10px; box-shadow:0 8px 25px #0002; padding:.65rem; z-index:95; }
@@ -28,3 +28,16 @@
 
 .compact .panel{position:fixed;top:59px;right:.5rem;}
 .dialogLinks{padding:.75rem;}
+
+/* Substack-like destination tabs on phones and portrait tablets. Readers keep their own immersive chrome. */
+.mobileTabs {display:none;}
+@media(max-width:860px){
+ .mobileTabs{position:fixed;bottom:0;left:0;right:0;z-index:72;height:var(--reader-tabs-offset);padding-bottom:env(safe-area-inset-bottom,0px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-top:1px solid var(--border);background:var(--bg);}
+ .mobileTabs a{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:.18rem;min-width:0;min-height:44px;color:var(--text-muted);font-size:.68rem;line-height:1.2;white-space:nowrap;text-decoration:none;}
+ .mobileTabs svg{width:23px;height:23px;flex:none;}
+ .mobileTabs a[aria-current="page"]{color:var(--accent);font-weight:650;}
+ .mobileTabs a:hover{background:var(--bg-alt);color:var(--accent);}
+ .mobileTabs a:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;}
+}
+
+:global(.layoutContainer):has([role="dialog"][aria-modal="true"]) .mobileTabs{visibility:hidden;}

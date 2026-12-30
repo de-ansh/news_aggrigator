@@ -201,3 +201,6 @@
 .episodeBadge { color: var(--accent); font-weight: 600; }
 
 .manageLink { display:inline-flex;align-items:center;min-height:44px;color:var(--accent);font-size:.86rem; }
+
+.articleTitle{font-family:var(--reader-editorial-font);font-weight:650;}
+.sourceGroup{border-radius:0;border-inline:0;border-top:0;}

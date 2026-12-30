@@ -391,3 +391,6 @@
  .statusTabs .clearFilters{margin-left:0}
  .filterToggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 }
+
+.card .cardTitle,.continueTitle{font-family:var(--reader-editorial-font);font-weight:650;}
+@media(max-width:600px){.menu{max-height:calc(100dvh - var(--reader-tabs-offset) - 16px);}}

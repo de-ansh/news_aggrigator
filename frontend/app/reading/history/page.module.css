@@ -34,3 +34,5 @@
 .more{display:flex;justify-content:center;margin-top:1rem}
 .srOnly{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:540px){.history{padding:1rem .9rem 2rem}.header{gap:.65rem;margin-bottom:1.1rem}.row{grid-template-columns:minmax(0,1fr);gap:.55rem}.row .unread{justify-self:start;min-width:116px;margin:0}.filterRow{align-items:flex-start}.search{display:grid;grid-template-columns:minmax(0,1fr) auto}.search button[type=button]{grid-column:2}.meta{font-size:.78rem}}
+
+.history .titleLink{font-family:var(--reader-editorial-font);font-weight:650;font-size:1.12rem;}

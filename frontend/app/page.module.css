@@ -157,3 +157,11 @@
  .toolbar { margin-bottom:.3rem; gap:.65rem; }
  .resultsBar { min-height:40px; }
 }
+
+.articleTitle{font-family:var(--reader-editorial-font);font-weight:650;letter-spacing:-.012em;}
+.articleTitle.read{font-weight:500;}
+@media(max-width:860px){
+ .shortcuts,.mobileEdition{display:none;}
+ .mobileHeader{min-height:58px;padding-block:.4rem;}
+ .feedHeading{margin-bottom:.9rem;}
+}

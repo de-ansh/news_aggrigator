@@ -11,7 +11,7 @@ function Shared() {
   const url = sharedLink({ url: q.get('url'), text: q.get('text'), title: q.get('title') });
   return (
     <main style={{ maxWidth: 560, margin: '0 auto', padding: '2rem 1.25rem' }}>
-      <h1 style={{ fontSize: '1.4rem', margin: '1rem 0' }}>Save a link</h1>
+      <h1 style={{ margin: '0 0 1rem' }}>Save a link</h1>
       {url ? <SaveLink shared={{ url, title: q.get('title') ?? '' }} /> : <p>That share didn&rsquo;t include a web address.</p>}
     </main>
   );

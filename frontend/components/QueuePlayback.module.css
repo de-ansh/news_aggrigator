@@ -8,3 +8,7 @@
 .next {margin:1rem 0 0;font-size:.85rem;overflow-wrap:anywhere;color:var(--text-muted);}
 .next strong {color:var(--text);font-weight:600;}
 .hint {color:var(--text-muted);font-size:.8rem;line-height:1.45;margin:.75rem 0 0;}
+
+.player{border-inline:0;border-radius:0;padding-inline:0;}
+.track h2{font-family:var(--reader-editorial-font);font-weight:700;}
+.trackControls button{min-height:44px;}
