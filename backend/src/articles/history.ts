@@ -1,3 +1,4 @@
+import { sqliteWrite } from '../lib/sqlite-write.js';
 import type {FastifyInstance} from 'fastify';
 import type {Prisma,PrismaClient} from '@prisma/client';
 const MAX_PAGE=30;
@@ -54,7 +55,7 @@ export async function readingHistoryRoutes(app:FastifyInstance,{db}:{db:PrismaCl
    schema:{params:{type:'object',required:['id'],additionalProperties:false,properties:{id:idSchema}},body:{type:'object',required:['expectedReadAt'],additionalProperties:false,properties:{expectedReadAt:{type:['string','null'],maxLength:24}}}
  }},async(req,reply)=>{
    const articleId=req.params.id,userEmail=req.userEmail,expected=req.body.expectedReadAt===null?null:new Date(req.body.expectedReadAt);
-   const changed=await db.userArticleState.updateMany({where:{articleId,userEmail,isRead:true,readAt:expected},data:{isRead:false,readAt:null}});
+   const changed=await sqliteWrite(db, tx => tx.userArticleState.updateMany({where:{articleId,userEmail,isRead:true,readAt:expected},data:{isRead:false,readAt:null}}));
    if(changed.count)return {success:true};
    const current=await db.userArticleState.findUnique({where:{articleId_userEmail:{articleId,userEmail}},select:{isRead:true}});
    if(!current?.isRead)return {success:true}; // already unread or removed
