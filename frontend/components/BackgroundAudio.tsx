@@ -1,5 +1,5 @@
 'use client';
-import {useCallback,useEffect,useId,useRef,useState} from 'react';
+import {useCallback,useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {prepareBackgroundAudio,neuralVoiceAvailable} from '@/lib/api';
 import {claimAudioFocus,onAudioFocus,ownsAudioFocus,mayClearAudioSession,releaseAudioFocus,PRIVATE_CLEARED_EVENT} from '@/lib/reader-audio-focus';
 import {SpeechBatcher,SectionLookahead,sectionIndex} from '@/lib/background-audio';
@@ -8,10 +8,10 @@ import styles from './Reader.module.css';
 import {ReaderGlyph} from './ReaderGlyph';
 
 export type BackgroundVoice='neural-ljspeech'|'en-us'|'en-us+m3'|'en-us+f3'|'en-gb'|'en-gb+f3'|'en-in';
-type Props={source:()=>AsyncIterator<SpeechChunk>;title:string;rate:number;onClose:()=>void;continuous?:boolean;initialVoice?:BackgroundVoice;prepareOnOpen?:boolean;inline?:boolean;onFinished?:()=>void;onVoiceChange?:(voice:BackgroundVoice)=>void;onSpeedChange?:(speed:number)=>void};
+type Props={source:()=>AsyncIterator<SpeechChunk>;title:string;rate:number;onClose:()=>void;continuous?:boolean;initialVoice?:BackgroundVoice;prepareOnOpen?:boolean;inline?:boolean;onFinished?:()=>void;onVoiceChange?:(voice:BackgroundVoice)=>void;onSpeedChange?:(speed:number)=>void;continuity?:ReactNode};
 
 /** Opt-in server-local speech, delivered as standard media for background/lock-screen controls. */
-export function BackgroundAudio({source,title,rate,onClose,continuous=false,initialVoice,prepareOnOpen=false,inline=false,onFinished,onVoiceChange,onSpeedChange}:Props){
+export function BackgroundAudio({source,title,rate,onClose,continuous=false,initialVoice,prepareOnOpen=false,inline=false,onFinished,onVoiceChange,onSpeedChange,continuity}:Props){
   const audio=useRef<HTMLAudioElement>(null);
   const queue=useRef<SectionLookahead|null>(null);
   const retry=useRef<SpeechChunk[]|null>(null);
@@ -19,6 +19,8 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
   const current=useRef<SpeechChunk[]>([]);
   const offsets=useRef<number[]>([]);
   const shown=useRef(-1);
+  const narrated=useRef(-1);
+  const started=useRef(false);
   const operation=useRef<AbortController|null>(null);
   const autoplayNext=useRef(false);
   const alive=useRef(true);
@@ -38,16 +40,19 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
   useEffect(()=>{if(inline&&status==='error')setSettingsOpen(true);},[inline,status]);
   useEffect(()=>{if(initialVoice)return;try{const v=localStorage.getItem('reader-background-voice');if(v&&['en-us','en-us+m3','en-us+f3','en-gb','en-gb+f3','en-in'].includes(v))setVoice(v);}catch{}},[initialVoice]);
   useEffect(()=>{let alive=true;void neuralVoiceAvailable().then(value=>{if(alive)setNeural(value);}).catch(()=>{});return ()=>{alive=false;};},[]);
-  const sync=useCallback(()=>{
-    if(!audio.current || document.visibilityState!=='visible' || !offsets.current.length)return;
+  const sync=useCallback((visibleAgain=false)=>{
+    if(!audio.current || !offsets.current.length || switching.current)return;
     const i=sectionIndex(offsets.current,audio.current.currentTime);
-    if(i!==shown.current && current.current[i]){shown.current=i;current.current[i].show?.();}
+    // Preparation/prefetch is not listening. The timestamps are actual server audio offsets.
+    if(started.current&&(i!==narrated.current||visibleAgain)&&current.current[i]){narrated.current=i;current.current[i].onNarrated?.();}
+    if(document.visibilityState==='visible'&&i!==shown.current&&current.current[i]){shown.current=i;current.current[i].show?.();}
   },[]);
   useEffect(()=>{
     alive.current=true;
-    document.addEventListener('visibilitychange',sync);
+    const visible=()=>{if(document.visibilityState==='visible')sync(true);};
+    document.addEventListener('visibilitychange',visible);
     return ()=>{
-      alive.current=false;operation.current?.abort();queue.current?.close();queue.current=null;document.removeEventListener('visibilitychange',sync);
+      alive.current=false;operation.current?.abort();queue.current?.close();queue.current=null;document.removeEventListener('visibilitychange',visible);
       if(urlRef.current)URL.revokeObjectURL(urlRef.current);
       releaseAudioFocus('speech');
     };
@@ -96,7 +101,7 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
       switching.current=true;
       audio.current?.pause();
       const next=URL.createObjectURL(blob);urlRef.current=next;
-      current.current=parts;offsets.current=times;shown.current=-1;retry.current=null;autoplayNext.current=auto&&autoContinueRef.current;
+      current.current=parts;offsets.current=times;shown.current=-1;narrated.current=-1;started.current=false;retry.current=null;autoplayNext.current=auto&&autoContinueRef.current;
       setPosition({elapsed:0,duration:0});setUrl(next);setStatus('ready');
     }catch(e){if(alive.current&&!controller.signal.aborted){setError(e instanceof Error?e.message:'Audio preparation failed.');setStatus('error');}}
     finally{if(operation.current===controller)operation.current=null;}
@@ -124,7 +129,8 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
     }
   };
   const media=url&&<audio ref={audio} src={url} preload="metadata" aria-label={`Background audio for ${title}`}
-      onPlay={()=>{claimAudioFocus('speech');setError('');setStatus('playing');playback('playing');sync();}}
+      onPlay={()=>{claimAudioFocus('speech');setError('');setStatus('playing');playback('playing');}}
+      onPlaying={()=>{started.current=true;sync();}}
       onPause={()=>{if(switching.current||!audio.current?.paused)return;setStatus(s=>s==='ended'||s==='finished'||s==='preparing'||s==='error'?s:'paused');playback('paused');}}
       onEnded={()=>{sync();setStatus('ended');playback('paused');if(autoContinue)void prepare(true);}}
       onTimeUpdate={updatePosition}
@@ -164,6 +170,7 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
     <p><strong>{narration} · private server</strong><br/>Screen-off playback on supported devices. No third-party service or stored audio.</p>
     {voicePicker}
     {continuePicker}
+    {continuity}
     {voice==='neural-ljspeech'&&<p>Natural audio is prepared in short sections, with the next section prepared while you listen. Choose a basic voice explicitly if natural narration is unavailable.</p>}
     {(status==='playing'||status==='ready'||status==='paused')&&<p>Stop playback before changing the voice.</p>}
   </div>;
@@ -188,6 +195,7 @@ export function BackgroundAudio({source,title,rate,onClose,continuous=false,init
       <div className={styles.nowPlayingTop}><span>Now playing</span><button type="button" aria-label="Collapse now playing" onClick={()=>{setExpanded(false);setSettingsOpen(false);}}><ReaderGlyph name="collapse"/></button></div>
       <h2>{title}</h2><p>{narration} · {stateLabel===narration?'Playing':stateLabel}</p>
       {skipTransport}
+      {!settingsOpen&&continuity}
     </div>}
     {settingsPanel}
     {error&&<p className={styles.backgroundAudioError} role="alert">{error}</p>}

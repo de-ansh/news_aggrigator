@@ -144,6 +144,16 @@ export async function fetchArticle(id: number, signal?: AbortSignal): Promise<Ar
   return res.json();
 }
 
+export type EpisodeCue={start:number;end:number;text:string};
+export async function loadEpisodeTranscript(articleId:number,audioUrl:string,signal:AbortSignal,upload?:{text:string;type:'text/vtt'|'application/x-subrip'}):Promise<{source:'publisher'|'file';cues:EpisodeCue[]}>{
+  const response=await fetch(`${API_BASE}/api/articles/${articleId}/transcript`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({audioUrl,...(upload?{upload}:{})}),cache:'no-store',signal});
+  if(response.redirected||!response.ok){const body=await response.json().catch(()=>null);throw new Error(typeof body?.error==='string'?body.error:'Could not load timed transcript.');}
+  const body=await response.json();
+  if(!['publisher','file'].includes(body?.source)||!Array.isArray(body.cues)||body.cues.length<1||body.cues.length>2500||
+    body.cues.some((c:EpisodeCue,i:number)=>!c||typeof c.text!=='string'||!c.text||c.text.length>1200||!Number.isFinite(c.start)||!Number.isFinite(c.end)||c.start<0||c.end<=c.start||c.end>43200||(i>0&&c.start<body.cues[i-1].start)))throw new Error('Invalid transcript response.');
+  return body;
+}
+
 /** The owner's pasted copy of an article's full text, replacing the summary. Throws with the server's reason. */
 export async function pasteArticleText(id: number, text: string, html?: string | null): Promise<void> {
   const res = await fetch(`${API_BASE}/api/articles/${id}/text`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(html ? { text, html } : { text }) });
@@ -438,6 +448,9 @@ async function explainCall<T>(path: string, init?: RequestInit): Promise<T> {
 export const explainStatus = () => explainCall<ExplainStatus>('/api/explain/status');
 export type Pending = { pending: true };
 export const explainArticle = (id: number, signal?: AbortSignal) => explainCall<Explanation | Pending>(`/api/articles/${id}/explain`, { method: 'POST', signal });
+export type ReadingQuestionResult = { evidence: string[]; scope: 'article' | 'passage'; refined: boolean };
+export const askArticle = (id: number, question: string, passage?: string, refine = false, signal?: AbortSignal) =>
+  explainCall<ReadingQuestionResult>(`/api/articles/${id}/ask`, { method: 'POST', signal, body: JSON.stringify({ question, ...(passage ? { passage } : {}), ...(refine ? { refine } : {}) }) });
 export type ExplainPassageMode = 'simpler' | 'detail';
 export const explainPassage = (id: number, text: string, mode: ExplainPassageMode = 'simpler', signal?: AbortSignal) =>
   explainCall<{ simpler: string } | Pending>(`/api/articles/${id}/explain-passage`, { method: 'POST', signal, body: JSON.stringify(mode === 'simpler' ? { text } : { text, mode }) });

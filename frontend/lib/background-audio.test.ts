@@ -128,3 +128,17 @@ test('an oversized final paragraph retains its boundary after splitting',async()
   assert.equal(parts.map(p=>p.text).join(' '),text);
   assert.equal((await b.next(500,8))[0].text,'Next article.');
 });
+
+test('neural paragraph split preserves the paragraph callback without invoking it while preparing',async()=>{
+  let notified=0;
+  const onNarrated=()=>{notified++;};
+  const queue=new SectionLookahead(new SpeechBatcher((async function*(){yield {text:'Long paragraph '.repeat(80),onNarrated};})()), async parts=>({blob:new Blob(parts),offsets:parts.map((_,i)=>i)}));
+  queue.prefetch('neural-ljspeech');
+  const first=await queue.take('neural-ljspeech');
+  assert.equal(notified,0);
+  assert.equal(first?.parts[0].onNarrated,onNarrated);
+  first?.parts[0].onNarrated?.();
+  const second=await queue.take('neural-ljspeech');
+  assert.equal(second?.parts[0].onNarrated,onNarrated);
+  assert.equal(notified,1);
+});

@@ -1,4 +1,4 @@
-export type ArticleMedia = { url: string; kind: 'audio' | 'episode' | 'video'; label: string };
+export type ArticleMedia = { url: string; kind: 'audio' | 'episode' | 'video'; label: string; transcript?: {url:string;type:'text/vtt'|'application/x-subrip'} };
 
 /** Defend the UI even when an older offline response is malformed. The backend applies the stricter URL policy. */
 export function visibleMedia(value: unknown): (ArticleMedia & { host: string })[] {
@@ -15,7 +15,8 @@ export function visibleMedia(value: unknown): (ArticleMedia & { host: string })[
       u.hash='';
       if(seen.has(u.href))return [];
       seen.add(u.href);
-      return [{ url:u.href, kind:m.kind, label:m.label.trim().slice(0,140)||'Podcast episode',host:u.hostname.replace(/^www\./,'') }];
+      const transcript=m.kind==='audio'&&m.transcript&&['text/vtt','application/x-subrip'].includes(m.transcript.type)&&typeof m.transcript.url==='string'&&m.transcript.url.length<=4096?{url:m.transcript.url,type:m.transcript.type}:undefined;
+      return [{ url:u.href, kind:m.kind, label:m.label.trim().slice(0,140)||'Podcast episode',host:u.hostname.replace(/^www\./,''),...(transcript?{transcript}:{}) }];
     }catch{return [];}
   });
 }

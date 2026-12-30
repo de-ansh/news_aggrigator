@@ -2,6 +2,7 @@ import { sqliteWrite } from './lib/sqlite-write.js';
 import { publicDestination } from './services/public-fetch.js';
 import { SCALE_ENGINEER_BLOG } from './services/scale-engineer.js';
 import { articleMedia } from './services/article-media.js';
+import { episodeTranscriptRoutes } from './services/episode-transcripts.js';
 import { articleFeedRoutes } from './articles/feed-routes.js';
 import { classifyUnclassifiedArticles } from './articles/language.js';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
@@ -32,6 +33,7 @@ import { getStats, feedRefresh } from './services/feed-service.js';
 import { installOwnerAuth } from './owner-auth.js';
 import { mediumRoutes } from './services/medium-routes.js';
 import { vaultRoutes } from './vault.js';
+import { smartShelfRoutes } from './articles/smart-shelves.js';
 import { speechAudioRoutes } from './services/speech-audio.js';
 import { newsletterRoutes } from './services/newsletter-routes.js';
 import { semanticRoutes, localEmbedding } from './services/semantic-search.js';
@@ -60,6 +62,7 @@ fastify.get('/api/me', async (request) => ({ email: request.userEmail, isAdmin: 
 await fastify.register(bookRoutes, { db: prisma });
 await fastify.register(articleMarkRoutes, { db: prisma });
 await fastify.register(articleProgressRoutes, { db: prisma });
+await fastify.register(episodeTranscriptRoutes, { db: prisma });
 await fastify.register(listenQueueRoutes, { db: prisma });
 await fastify.register(pastedTextRoutes, { db: prisma });
 await fastify.register(muteRoutes, { db: prisma });
@@ -76,6 +79,7 @@ await fastify.register(collectionRoutes, { db: prisma });
 await fastify.register(savedArticleRoutes, { db: prisma });
 await fastify.register(savedFeedRoutes, { db: prisma });
 await fastify.register(vaultRoutes, { db: prisma });
+await fastify.register(smartShelfRoutes, { db: prisma });
 
 // Google Drive logins kept on the server (optional): only when all four settings are present, otherwise the browser
 // keeps asking Google for 1-hour tokens itself.
