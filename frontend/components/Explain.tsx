@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useDialog } from './useDialog';
 import { Explanation, ExplainPassageMode, explainArticle, explainPassage } from '@/lib/api';
+import { pollExplanation } from '@/lib/explain-poll';
 import { explainSections } from '@/lib/explain-sections';
 import styles from './Reader.module.css';
 
@@ -22,10 +23,11 @@ export function Explain({ articleId, passage, initialMode = 'simpler', writerAva
     setResult(null);
     setProblem(null);
     setSourceProblem(null);
-    (passage ? explainPassage(articleId, passage, mode) : explainArticle(articleId))
-      .then((r) => live && setResult(r))
-      .catch((e: Error) => live && setProblem(e.message));
-    return () => { live = false; };
+    const controller = new AbortController();
+    pollExplanation<Explanation | { simpler: string }>(signal => passage ? explainPassage(articleId, passage, mode, signal) : explainArticle(articleId, signal), controller.signal)
+      .then(r => live && setResult(r))
+      .catch((e: Error) => live && !controller.signal.aborted && setProblem(e.message));
+    return () => { live = false; controller.abort(); };
   }, [articleId, passage, mode, retry]);
 
   const panel = useRef<HTMLElement>(null);
@@ -71,7 +73,7 @@ export function Explain({ articleId, passage, initialMode = 'simpler', writerAva
             </>
           )}
           <div role="status" aria-live="polite" className={!result && !problem ? styles.explainLoading : styles.srOnly}>
-            {problem ?? (result ? 'Explanation ready.' : 'Reading the source… private models can take a minute or two.')}
+            {problem ?? (result ? 'Explanation ready.' : 'Reading the source… private models can take a minute or two. You can close this panel and return later.')}
           </div>
           {problem && (
             <div className={styles.explainError}>
@@ -91,7 +93,7 @@ export function Explain({ articleId, passage, initialMode = 'simpler', writerAva
               <section className={styles.explainTakeaway}>
                 <h3>Quick takeaway</h3>
                 {sections.takeaway && <p className={styles.explainPlain}>{sections.takeaway}</p>}
-                <p className={styles.lookUpMuted}>{sections.fromSource ? 'An exact excerpt from the article.' : 'Private model explanation. Verify important facts in the article.'}</p>
+                <p className={styles.lookUpMuted}>{sections.fromSource || articleResult.sourceStructured ? 'Source-led explanation using exact article wording.' : 'Private model explanation. Verify important facts in the article.'}</p>
                 {!articleResult.plain && writerAvailable && <button className={styles.explainRetry} onClick={() => setRetry(n => n + 1)}>Try the detailed explanation again</button>}
               </section>
               {sections.deepDive && (

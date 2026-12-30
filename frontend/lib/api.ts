@@ -405,18 +405,19 @@ export async function lookUp(text: string): Promise<LookUpResult> {
 }
 
 export type ExplainStatus = { enabled: boolean; simpler: boolean };
-export type Explanation = { mainPoint: string[]; keyTerms: string[]; plain: string | null; evidence?: string[] };
+export type Explanation = { mainPoint: string[]; keyTerms: string[]; plain: string | null; evidence?: string[]; sourceStructured?: boolean };
 
 async function explainCall<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
+  const res = await fetch(`${API_BASE}${path}`, { ...init, cache: 'no-store', headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? 'Couldn\u2019t explain this. Try again.');
   return res.json();
 }
 export const explainStatus = () => explainCall<ExplainStatus>('/api/explain/status');
-export const explainArticle = (id: number) => explainCall<Explanation>(`/api/articles/${id}/explain`, { method: 'POST' });
+export type Pending = { pending: true };
+export const explainArticle = (id: number, signal?: AbortSignal) => explainCall<Explanation | Pending>(`/api/articles/${id}/explain`, { method: 'POST', signal });
 export type ExplainPassageMode = 'simpler' | 'detail';
-export const explainPassage = (id: number, text: string, mode: ExplainPassageMode = 'simpler') =>
-  explainCall<{ simpler: string }>(`/api/articles/${id}/explain-passage`, { method: 'POST', body: JSON.stringify(mode === 'simpler' ? { text } : { text, mode }) });
+export const explainPassage = (id: number, text: string, mode: ExplainPassageMode = 'simpler', signal?: AbortSignal) =>
+  explainCall<{ simpler: string } | Pending>(`/api/articles/${id}/explain-passage`, { method: 'POST', signal, body: JSON.stringify(mode === 'simpler' ? { text } : { text, mode }) });
 
 export interface Collection {
   id: number;

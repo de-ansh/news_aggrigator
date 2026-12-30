@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import { createTempDb } from './test/temp-db.js';
 import { installOwnerAuth } from './owner-auth.js';
-import { explainRoutes, keyTerms, sentences, localWriter, tidy, explanationEvidence, canonicalPassage, type Write } from './explain.js';
+import { explainRoutes, keyTerms, sentences, localWriter, tidy, explanationEvidence, canonicalPassage, sourceSelectionSummary, fallbackSourceSummary, type Write } from './explain.js';
 
 // Fictional text only. "pool" sentences are the article's subject; the "lunch" ones are an aside.
 const TEXT = [
@@ -23,7 +23,9 @@ const embed = async (inputs: string[]) => {
   return inputs.map((s) => { const v = [s.includes('pool') ? 1 : 0.1, s.includes('lunch') ? 1 : 0.1]; const n = Math.hypot(...v); return v.map((x) => x / n); });
 };
 let writeReply = 'In plain words: they made a setting bigger and it broke things.';
-const write: Write = async () => { calls.write++; return writeReply; };
+const selectedReply=JSON.stringify({takeaway:1,howItWorks:[3,4,5],whyItMatters:[6]});
+const selectedPlain=(text=TEXT)=>sourceSelectionSummary(text,selectedReply);
+const write: Write = async (_system,user) => { calls.write++; return user.includes('SOURCE SENTENCES:')?selectedReply:writeReply; };
 
 async function app(opts: { embed?: typeof embed | null; write?: Write | null; savedWriteMs?: number } = {}) {
   const a = Fastify();
@@ -69,7 +71,8 @@ test('explains an article from its central sentences, once, and serves the saved
   assert.equal(body.mainPoint.length, 3);
   assert.ok(body.mainPoint.every((s: string) => s.includes('pool')), 'the aside about lunch is not a main point');
   assert.deepEqual(body.mainPoint, [...body.mainPoint].sort((x: string, y: string) => TEXT.indexOf(x) - TEXT.indexOf(y)), 'kept in article order');
-  assert.equal(body.plain, writeReply);
+  assert.equal(body.plain, selectedPlain());
+  assert.equal(body.sourceStructured,true);
   assert.ok(body.keyTerms.includes('TLS'));
   assert.deepEqual((await post(a, `/api/articles/${id}/explain`)).json(), body);
   assert.equal(calls.write, 1);
@@ -80,7 +83,7 @@ test('without the writing model it still gives the main point, and adds plain wo
   const noWriter = (await post(await app({ write: null }), `/api/articles/${id}/explain`)).json();
   assert.equal(noWriter.plain, null);
   assert.equal(noWriter.mainPoint.length, 3);
-  assert.equal((await post(await app(), `/api/articles/${id}/explain`)).json().plain, writeReply);
+  assert.equal((await post(await app(), `/api/articles/${id}/explain`)).json().plain, selectedPlain());
 });
 
 test('a writing failure still returns the main point and is retried next time', async () => {
@@ -89,7 +92,7 @@ test('a writing failure still returns the main point and is retried next time', 
   const r = await post(await app({ write: failing }), `/api/articles/${id}/explain`);
   assert.equal(r.statusCode, 200);
   assert.equal(r.json().plain, null);
-  assert.equal((await post(await app(), `/api/articles/${id}/explain`)).json().plain, writeReply);
+  assert.equal((await post(await app(), `/api/articles/${id}/explain`)).json().plain, selectedPlain());
 });
 
 test('nothing to explain without text, and off without the models', async () => {
@@ -130,6 +133,7 @@ test('the writer refuses an unapproved model before sending any text', async () 
 test('tidy drops comparisons and repeated sentences from the small model', () => {
   assert.equal(tidy("The DNS got simpler. It's like moving house. This makes it reliable. It is like a club. This makes it reliable."), 'The DNS got simpler. This makes it reliable.');
   assert.equal(tidy("It's like a toy."), "It's like a toy.", 'never empties the answer');
+  assert.equal(tidy('Names are copied to storage. This helps, just like how you remember where a friend lives. It is similar to how a map works.'), 'Names are copied to storage.');
 });
 
 test('a stalled writer does not hold back a saved main point', async () => {
@@ -174,15 +178,15 @@ test('a selection with footnote numbers or list bullets still counts as the arti
 test('the writer receives the whole short article, not only three central sentences', async () => {
   const { id } = await article(TEXT);
   let prompt = '';
-  const capture: Write = async (_system, user) => { prompt = user; return '- The ceiling rose from 512 to 4096.\n- Rollback took 38 minutes.'; };
+  const capture: Write = async (_system, user) => { prompt = user; return selectedReply; };
   const response = await post(await app({ write: capture }), `/api/articles/${id}/explain`);
   assert.equal(response.statusCode, 200);
   assert.ok(prompt.includes('4096') && prompt.includes('38 minutes') && prompt.includes('file descriptors'));
-  assert.ok(prompt.includes(TEXT));
-  assert.ok(prompt.includes('how it works') && prompt.includes('4–6 informative bullets') && prompt.includes('QUICK TAKEAWAY') && prompt.includes('WHY IT MATTERS'));
+  assert.ok(TEXT.split(/(?<=[.!?])\s+/).every(line=>prompt.includes(line)));
+  assert.ok(prompt.includes('SOURCE SENTENCES')&&prompt.includes('howItWorks')&&prompt.includes('whyItMatters'));
   assert.ok(response.json().evidence.length > 3);
   assert.ok(response.json().evidence.every((quote: string) => TEXT.includes(quote)));
-  assert.deepEqual(response.json().plain, '- The ceiling rose from 512 to 4096.\n- Rollback took 38 minutes.');
+  assert.equal(response.json().plain, selectedPlain());
   assert.equal(response.headers['cache-control'], 'no-store');
 });
 
@@ -204,26 +208,28 @@ test('an old cached explanation is regenerated, as is a changed article', async 
   const { id } = await article(TEXT);
   await temp.db.articleExplanation.create({ data: { articleId: id, mainPoint: JSON.stringify(['old']), keyTerms: '[]', plain: 'Old vague summary' } });
   let prompts = 0;
-  const capture: Write = async (_system, user) => { prompts++; return user.includes('73 minutes') ? 'Recovery took 73 minutes.' : 'Recovery took 38 minutes.'; };
+  const capture: Write = async (_system, user) => { prompts++; return selectedReply; };
   const a = await app({ write: capture });
-  assert.equal((await post(a, `/api/articles/${id}/explain`)).json().plain, 'Recovery took 38 minutes.');
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).json().plain, selectedPlain());
   assert.equal(prompts, 1);
   const updated = await temp.db.articleExplanation.findUniqueOrThrow({ where: { articleId: id } });
   assert.match(updated.inputHash!, /^[a-f0-9]{64}$/);
   await post(a, `/api/articles/${id}/explain`);
   assert.equal(prompts, 1);
   await temp.db.articleContent.update({ where: { articleId: id }, data: { plainText: TEXT.replace('38 minutes', '73 minutes') } });
-  assert.equal((await post(a, `/api/articles/${id}/explain`)).json().plain, 'Recovery took 73 minutes.');
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).json().plain, selectedPlain(TEXT.replace('38 minutes','73 minutes')));
   assert.equal(prompts, 2);
 });
 
-test('unsupported numbers are not displayed or cached as a successful explanation', async () => {
+test('untrusted model prose falls back to exact source facts rather than displaying unsupported numbers', async () => {
   const { id } = await article(TEXT);
   const bad: Write = async () => 'The outage took 999 minutes.';
   const a = await app({ write: bad });
   const response = await post(a, `/api/articles/${id}/explain`);
   assert.equal(response.statusCode, 200);
-  assert.equal(response.json().plain, null);
+  assert.equal(response.json().plain, fallbackSourceSummary(TEXT,response.json().mainPoint));
+  assert.ok(!response.json().plain.includes('999'));
+  assert.equal(response.json().sourceStructured,true);
   assert.equal(response.json().mainPoint.length, 3);
   assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text: 'The connection pool ceiling was raised from 512 to 4096 on every node.' })).statusCode, 503);
 });
@@ -289,4 +295,105 @@ test('simplify and explain further are separate source-bound modes and caches', 
   assert.deepEqual((await post(a, url, { text, mode: 'detail' })).json(), { simpler: 'More technical detail.' });
   assert.equal(prompts.length, 2);
   assert.equal((await post(a, url, { text, mode: 'anything' })).statusCode, 400);
+});
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function slowApp(opts: { embed?: typeof embed; write?: Write }) {
+  const a = Fastify();
+  installOwnerAuth(a, owner);
+  await a.register(explainRoutes, { db: temp.db, embed: opts.embed ?? embed, write: opts.write ?? write, answerWithinMs: 50 });
+  return a;
+}
+
+test('slow work answers "pending" quickly, and the next ask gets the result (proxies cut requests at 30 s)', async () => {
+  const { id } = await article(TEXT);
+  let embeds = 0;
+  const a = await slowApp({ embed: async (inputs) => { embeds++; await sleep(200); return embed(inputs); } });
+  const first = await post(a, `/api/articles/${id}/explain`);
+  assert.equal(first.statusCode, 202);
+  assert.deepEqual(first.json(), { pending: true });
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).statusCode, 202, 'still working: joins the same job');
+  await sleep(300);
+  const done = await post(a, `/api/articles/${id}/explain`);
+  assert.equal(done.statusCode, 200);
+  assert.equal(done.json().mainPoint.length, 3);
+  assert.equal(embeds, 1);
+});
+
+test('a failure that happened while nobody was waiting is reported once, then a new ask tries again', async () => {
+  const { id } = await article(TEXT);
+  let tries = 0;
+  const a = await slowApp({ embed: async () => { tries++; await sleep(100); throw new Error('Local model unavailable'); } });
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).statusCode, 202);
+  await sleep(200);
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).statusCode, 503);
+  assert.equal((await post(a, `/api/articles/${id}/explain`)).statusCode, 202);
+  assert.equal(tries, 2);
+});
+
+test('a slow passage also answers "pending", then the simpler words', async () => {
+  const { id } = await article(TEXT);
+  const a = await slowApp({ write: async () => { await sleep(200); return 'Simpler, slowly.'; } });
+  const text = 'The database ran out of file descriptors when the pool grew that large.';
+  assert.equal((await post(a, `/api/articles/${id}/explain-passage`, { text })).statusCode, 202);
+  await sleep(300);
+  assert.deepEqual((await post(a, `/api/articles/${id}/explain-passage`, { text })).json(), { simpler: 'Simpler, slowly.' });
+});
+
+test('pending simplify and technical detail jobs remain separate and owner/source-bound', async () => {
+  const { id } = await article(TEXT);
+  const prompts: string[] = [];
+  const a = await slowApp({ write: async (_s, u) => { prompts.push(u); await sleep(250); return u.includes('step by step') ? 'The ceiling became 4096.' : 'The ceiling was raised from 512.'; } });
+  const url = `/api/articles/${id}/explain-passage`;
+  const text = 'The connection pool ceiling was raised from 512 to 4096 on every node.';
+  const [simple, detail] = await Promise.all([post(a,url,{text}),post(a,url,{text,mode:'detail'})]);
+  assert.equal(simple.statusCode,202); assert.equal(detail.statusCode,202);
+  assert.equal((await a.inject({method:'POST',url,payload:{text},headers:{'x-forwarded-email':'other@example.test'}})).statusCode,403);
+  assert.equal((await post(a,url,{text:text.replace('4096','9999'),mode:'detail'})).statusCode,400);
+  await sleep(350);
+  assert.deepEqual((await post(a,url,{text})).json(),{simpler:'The ceiling was raised from 512.'});
+  assert.deepEqual((await post(a,url,{text,mode:'detail'})).json(),{simpler:'The ceiling became 4096.'});
+  assert.equal(prompts.length,2); assert.ok(prompts.every(x=>x.includes(text)));
+});
+
+test('late background explanation cannot overwrite or return evidence for a replaced article', async () => {
+  const { id } = await article(TEXT);
+  let release!:()=>void; let began!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{began=resolve;});
+  const a=await slowApp({write:async (_s,u)=>{if(u.includes('38 minutes')){began();await gate;return selectedReply;}return selectedReply;}});
+  const url=`/api/articles/${id}/explain`;
+  try {
+    assert.equal((await post(a,url)).statusCode,202); await started;
+    await temp.db.articleContent.update({where:{articleId:id},data:{plainText:TEXT.replace('38 minutes','73 minutes')}});
+    let current=await post(a,url);
+    for(let i=0;current.statusCode===202&&i<8;i++){await sleep(60);current=await post(a,url);}
+    assert.equal(current.statusCode,200);assert.equal(current.json().plain,selectedPlain(TEXT.replace('38 minutes','73 minutes')));
+    assert.ok(current.json().evidence.every((x:string)=>!x.includes('38 minutes')));
+    release();await sleep(150);
+    const after=await post(a,url);assert.equal(after.statusCode,200);assert.equal(after.json().plain,selectedPlain(TEXT.replace('38 minutes','73 minutes')));
+    const cached=await temp.db.articleExplanation.findUniqueOrThrow({where:{articleId:id}});assert.equal(cached.plain,selectedPlain(TEXT.replace('38 minutes','73 minutes')));
+  } finally {release();}
+});
+
+test('tidy retains headings and removes all comparison forms', () => {
+  assert.equal(tidy('HOW IT WORKS\n- The system queues work. Just like a shop.\n- It handles retries. Similar to how a person waits.\n- The queue bounds load.'),'HOW IT WORKS\n- The system queues work.\n- It handles retries.\n- The queue bounds load.');
+});
+
+
+test('article source selection renders only exact evidence and rejects extraneous prose or invalid IDs',()=>{
+  const text=TEXT+' Results from the proposed mitigation have not been measured.';
+  const summary=sourceSelectionSummary(text,selectedReply)!;
+  assert.ok(summary.includes('not been measured'));
+  const regrouped=sourceSelectionSummary(text,JSON.stringify({takeaway:1,howItWorks:[3,5],whyItMatters:[4,7]}))!;
+  assert.ok(regrouped.split('WHY IT MATTERS:')[0].includes('file descriptors'),'cause belongs in the mechanism, not the implications');
+  assert.ok(summary.split('\n').filter(line=>!line.endsWith(':')).every(line=>text.includes(line.replace(/^[-] /,''))));
+  assert.equal(sourceSelectionSummary(text,'{"takeaway":1,"howItWorks":[999],"whyItMatters":[]}'),null);
+  assert.equal(sourceSelectionSummary(text,'{"takeaway":1,"howItWorks":[2],"whyItMatters":[],"claim":"fabricated"}'),null);
+});
+
+
+test('invalid model selection still produces a useful deterministic source-only explanation',()=>{
+  const result=fallbackSourceSummary(TEXT,[TEXT.split(/(?<=[.!?])\s+/)[0]])!;
+  assert.ok(result.includes('512 to 4096'));assert.ok(result.includes('38 minutes'));assert.ok(result.split('\n').filter(line=>!line.endsWith(':')).every(line=>TEXT.includes(line.replace(/^[-] /,''))));
 });
