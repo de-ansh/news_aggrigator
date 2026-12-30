@@ -17,7 +17,7 @@ export function WorkspaceLinks({onNavigate}:{onNavigate?:()=>void}){
   return <nav className={styles.groups} aria-label="Workspace destinations">
     {WORKSPACE_GROUPS.map(group=><section key={group.label}>
       <h3>{group.label}</h3>
-      {group.links.filter(link=>!link.admin||me?.isAdmin).map(link=><Link key={link.href} href={link.href} aria-current={current===link.href?'page':undefined} onClick={onNavigate}>{link.label}</Link>)}
+      {group.links.filter(link=>!link.admin||me?.isAdmin).map(link=>link.href==='/reading/downloads'?<a key={link.href} href={link.href} aria-current={current===link.href?'page':undefined} onClick={onNavigate}>{link.label}</a>:<Link key={link.href} href={link.href} aria-current={current===link.href?'page':undefined} onClick={onNavigate}>{link.label}</Link>)}
     </section>)}
   </nav>;
 }

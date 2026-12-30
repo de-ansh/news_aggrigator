@@ -30,8 +30,8 @@ const MAX_PAGE_BYTES = 4 * 1024 * 1024;
 
 // Never store signed-out redirects or arbitrary endpoints, even when they happen to return 200.
 function routeKind(path) {
-  if (path.startsWith('/_next/static/') || path.startsWith('/pdfjs/')) return 'static';
-  if (path === '/' || path === '/library' || path === '/reading' || /^\/book\/\d+$/.test(path)) return 'page';
+  if (path === '/icon.svg' || path.startsWith('/_next/static/') || path.startsWith('/pdfjs/')) return 'static';
+  if (path === '/' || path === '/library' || path === '/reading' || path === '/reading/downloads' || /^\/book\/\d+$/.test(path)) return 'page';
   if (/^\/article\/\d+$/.test(path)) return 'saved-page';
   if (/^\/api\/articles\/\d+$/.test(path)) return 'saved-api';
   if (path === '/api/me' || path === '/api/books' || path === '/api/articles' || path === '/api/articles/starred' ||
