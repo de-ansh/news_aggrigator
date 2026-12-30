@@ -4,7 +4,7 @@ import ArticleFind, {FindIcon} from '@/components/ArticleFind';
 import {findOrigin,restoreFindOrigin,type FindOrigin} from '@/lib/article-find';
 import {PRIVATE_CLEARED_EVENT} from '@/lib/reader-audio-focus';
 import OfflineArticleButton from '@/components/OfflineArticleButton';
-import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Article, ExplainPassageMode, ExplainStatus, explainStatus, fetchArticle, markArticleRead, toggleArticleStar, formatDate, neuralVoiceAvailable } from '@/lib/api';
 import { EpisodeLinks } from '@/components/EpisodeLinks';
@@ -82,6 +82,7 @@ export default function ArticlePage() {
   const [showNavigation,setShowNavigation]=useState(false);
   const [outline, setOutline] = useState<ArticleOutlineEntry[]>([]);
   const outlineElements=useRef<HTMLElement[]>([]);
+  const [activeHeading,setActiveHeading]=useState<number|null>(null);
   const moreRef=useRef<HTMLDetailsElement>(null);
   const closeMore=()=>{const panel=moreRef.current;if(panel?.open){panel.open=false;panel.querySelector('summary')?.focus({preventScroll:true});}};
   useEffect(()=>{
@@ -534,6 +535,37 @@ export default function ArticlePage() {
     return true;
   };
 
+  // The wide-screen rail follows headings visually. It never advances the reading cursor or marks content read.
+  useEffect(()=>{
+    const wide=window.matchMedia('(min-width:1200px)');
+    let frame=0;
+    const measureHeading=()=>{
+      frame=0;
+      if(!wide.matches||focusMode){setActiveHeading(null);return;}
+      const headings=outlineElements.current;
+      const boundary=(chromeRef.current?.getBoundingClientRect().bottom??0)+40;
+      let lo=0,hi=headings.length-1,current:number|null=null;
+      while(lo<=hi){
+        const mid=(lo+hi)>>1;
+        if(headings[mid].getBoundingClientRect().top<=boundary){current=mid;lo=mid+1;}
+        else hi=mid-1;
+      }
+      setActiveHeading(current);
+    };
+    const schedule=()=>{if(wide.matches&&!focusMode&&!frame)frame=requestAnimationFrame(measureHeading);};
+    const onWidth=()=>{if(wide.matches&&!focusMode)schedule();else setActiveHeading(null);};
+    onWidth();
+    window.addEventListener('scroll',schedule,{passive:true});window.addEventListener('resize',schedule);
+    wide.addEventListener('change',onWidth);
+    const chrome=chromeRef.current,container=chrome?.parentElement;
+    const updateChrome=()=>{if(chrome&&container)container.style.setProperty('--reader-chrome-height',`${chrome.getBoundingClientRect().height}px`);};
+    updateChrome();
+    const observer=chrome&&typeof ResizeObserver!=='undefined'?new ResizeObserver(updateChrome):null;
+    if(chrome)observer?.observe(chrome);
+    return()=>{if(frame)cancelAnimationFrame(frame);window.removeEventListener('scroll',schedule);window.removeEventListener('resize',schedule);wide.removeEventListener('change',onWidth);observer?.disconnect();container?.style.removeProperty('--reader-chrome-height');};
+  },[outline,focusMode,settings.width,settings.size,settings.spacing,settings.font,id,loading]);
+
+
   const goToHeading=(index:number)=>{
     const target=outlineElements.current[index];
     if(!target?.isConnected)return;
@@ -619,6 +651,7 @@ export default function ArticlePage() {
         {findOpen&&<ArticleFind root={contentRef} revision={html} focusRequest={findFocus} onJump={jumpFind} onClose={closeFind}/>}
         {!episodeOnly&&<div className={styles.progress} role="progressbar" aria-label="Reading progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction*100)}><div style={{width:`${fraction*100}%`}}/></div>}
       </div>
+      <div className={styles.readingSpread} data-reading-rail={!episodeOnly&&Boolean(article.word_count)} style={{'--article-column': `${WIDTH_PX[settings.width]}px`} as CSSProperties}>
       <main className={styles.main} style={{maxWidth:WIDTH_PX[settings.width]}}>
         <header className={styles.readerHeader}>
           <h1 className={styles.title} style={{fontFamily:FONTS[settings.font]}}>{article.title}</h1>
@@ -688,6 +721,28 @@ export default function ArticlePage() {
           )}
         </nav>
       </main>
+      {!episodeOnly&&Boolean(article.word_count)&&<aside className={styles.readingRail} aria-label="Reading companion">
+        <div className={styles.railProgress}>
+          <p className={styles.railLabel}>Reading progress</p>
+          <div className={styles.railProgressValue}><strong>{Math.round(fraction*100)}%</strong><span>{left!==null?(left>0?`${left} min left`:'At the end'):'Read'}</span></div>
+          <div className={styles.railTrack} aria-hidden="true"><div style={{width:`${fraction*100}%`}}/></div>
+          {synced.status==='local'&&<p className={styles.railMuted}>Saved on this device</p>}
+        </div>
+        {outline.length>=2&&<nav className={styles.railOutline} aria-label="Article sections">
+          <h2>In this article</h2>
+          <ol>{outline.map(entry=><li key={entry.index}><button type="button" aria-current={activeHeading===entry.index?'location':undefined} style={{paddingInlineStart:`${0.45+Math.min(2,entry.depth)*.5}rem`}} onClick={()=>goToHeading(entry.index)}>{entry.label}</button></li>)}</ol>
+        </nav>}
+        <div className={styles.railNotes}>
+          <h2>Notes &amp; highlights</h2>
+          <p>{marks.length===0?'Select any passage to highlight it or add a private note.':`${marks.length} saved ${marks.length===1?'item':'items'} in this article.`}</p>
+          <button type="button" onClick={()=>setShowMarks({editId:null})} aria-label="Open notes and highlights">Open notes <span aria-hidden="true">→</span></button>
+        </div>
+        {next.next&&nextTitle&&<div className={styles.railNext}>
+          <h2>Up next</h2>
+          <button type="button" onClick={()=>router.push(`/article/${next.next}`)}>{nextTitle}<span aria-hidden="true">→</span></button>
+        </div>}
+      </aside>}
+      </div>
 
       {picked && (
         <div className={`${readerStyles.selectionBar} ${readerStyles.articleSelectionBar}`} role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>

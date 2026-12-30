@@ -342,3 +342,51 @@
 .findAction:hover,.findAction[aria-expanded=true]{color:var(--accent);background:var(--bg-alt)}
 .findAction:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 [data-find-active=true] .syncConflict,[data-find-active=true] .resumed{display:none}
+
+/* Wide-screen companion: retain the selected measure, use spare space for tools,
+   and keep Focus mode and smaller screens as the original single reading column. */
+.readingRail{display:none;}
+@media(min-width:1200px){
+ .container:not(.focusMode) .readingSpread[data-reading-rail="true"]{
+   display:grid;grid-template-columns:minmax(0,var(--article-column)) minmax(0,220px);
+   gap:clamp(2.25rem,3.5vw,3.5rem);align-items:start;
+   width:min(calc(100% - 3rem),calc(var(--article-column) + 220px + clamp(2.25rem,3.5vw,3.5rem)));
+   margin-inline:auto;
+ }
+ .container:not(.focusMode) .readingSpread[data-reading-rail="true"] .main{width:100%;min-width:0;}
+ .container:not(.focusMode) .readingRail{
+   display:block;position:sticky;top:calc(var(--reader-chrome-height,60px) + 1.2rem);align-self:start;max-height:calc(100dvh - var(--reader-chrome-height,60px) - 2.5rem);
+   overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0 0 .4rem 1.15rem;
+   margin-top:3rem;border-left:1px solid var(--border);color:var(--text);
+ }
+ .container:not(.focusMode) .readingRail:has(button:focus-visible){overflow:auto;}
+ .container:not(.focusMode):has(.readingSpread[data-reading-rail="true"]) .chromeSource{display:block;}
+ .container:not(.focusMode):has(.readingSpread[data-reading-rail="true"]) .chromeTitle,
+ .container:not(.focusMode):has(.readingSpread[data-reading-rail="true"]) .chromeProgress{display:none;}
+ .title{font-size:2.25rem;line-height:1.2;letter-spacing:-.025em;text-wrap:balance;}
+ .railProgress{padding:0 0 1.2rem;}
+ .railLabel,.readingRail h2{margin:0 0 .65rem;color:var(--text);font-size:.85rem;font-weight:600;line-height:1.3;}
+ .railProgressValue{display:flex;align-items:baseline;justify-content:space-between;gap:.55rem;margin:.3rem 0 .4rem;}
+ .railProgressValue strong{font-family:var(--reader-editorial-font,Georgia,serif);font-size:1.65rem;line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums;}
+ .railProgressValue span,.railMuted,.railNotes p{color:var(--text-muted);font-size:.77rem;line-height:1.55;}
+ .railTrack{height:3px;background:var(--border);border-radius:3px;overflow:hidden;}
+ .railTrack>div{height:100%;background:var(--accent);}
+ .railMuted{margin-top:.35rem;}
+ .railOutline,.railNotes,.railNext{border-top:1px solid var(--border);padding:1rem 0;}
+ .railOutline ol{padding:0;list-style:none;display:grid;gap:.15rem;}
+ .railOutline button,.railNotes button,.railNext button{
+   display:flex;align-items:center;justify-content:space-between;text-align:left;width:100%;min-height:36px;gap:.5rem;
+   background:transparent;border:1px solid transparent;border-radius:5px;color:var(--text-muted);font:inherit;font-size:.8rem;
+   line-height:1.45;padding:.35rem .4rem;cursor:pointer;overflow-wrap:anywhere;
+ }
+ .railOutline button:hover,.railOutline button[aria-current="location"],.railNotes button:hover,.railNext button:hover{background:var(--bg-alt);color:var(--accent);}
+ .railOutline button[aria-current="location"]{font-weight:650;border-color:var(--border);}
+ .railNotes p{margin:0 0 .35rem;}
+ .railNotes button,.railNext button{color:var(--accent);padding-inline:0;}
+ .railNext button{font-family:var(--reader-editorial-font,Georgia,serif);font-size:.9rem;align-items:baseline;color:var(--text);}
+ .railNext button span,.railNotes button span{flex:none;}
+}
+@media(min-width:1200px) and (pointer:coarse){
+ .railOutline button,.railNotes button,.railNext button{min-height:44px;}
+}
+@media(max-height:560px){.container:not(.focusMode) .readingRail{position:static;max-height:none;}}
