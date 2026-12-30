@@ -2,34 +2,33 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useDialog } from './useDialog';
-import { Explanation, explainArticle, explainPassage } from '@/lib/api';
+import { Explanation, ExplainPassageMode, explainArticle, explainPassage } from '@/lib/api';
+import { pollExplanation } from '@/lib/explain-poll';
+import { explainSections } from '@/lib/explain-sections';
 import styles from './Reader.module.css';
 
-const ASK_EVERY_MS = 4000;
-const ASK_TIMES = 10; // each ask waits up to 20 s on the server, then 4 s here: about 4 minutes in all
-
-/** Help to understand an article (or a selected passage), from the server's private models. */
-export function Explain({ articleId, passage, onClose, onLookUp }: { articleId: number; passage?: string; onClose: () => void; onLookUp: (term: string) => void }) {
+/** A reading companion: one useful takeaway, then detail and the original evidence on demand. */
+export function Explain({ articleId, passage, initialMode = 'simpler', writerAvailable, onClose, onLookUp, onJump }: {
+  articleId: number; passage?: string; initialMode?: ExplainPassageMode; writerAvailable: boolean;
+  onClose: () => void; onLookUp: (term: string) => void; onJump: (quote: string) => boolean;
+}) {
+  const [mode, setMode] = useState<ExplainPassageMode>(initialMode);
   const [result, setResult] = useState<Explanation | { simpler: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [sourceProblem, setSourceProblem] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let live = true;
     setResult(null);
     setProblem(null);
-    // The server answers "pending" while its models work (requests can't wait past 30 s): ask again until ready.
-    (async () => {
-      for (let tries = 0; tries < ASK_TIMES && live; tries++) {
-        const r = await (passage ? explainPassage(articleId, passage) : explainArticle(articleId));
-        if (!('pending' in r)) return live && setResult(r);
-        await new Promise((done) => setTimeout(done, ASK_EVERY_MS));
-      }
-      if (live) setProblem('This is taking longer than usual. Close the panel and try again in a few minutes.');
-    })().catch((e: Error) => live && setProblem(e.message));
-    return () => {
-      live = false;
-    };
-  }, [articleId, passage]);
+    setSourceProblem(null);
+    const controller = new AbortController();
+    pollExplanation<Explanation | { simpler: string }>(signal => passage ? explainPassage(articleId, passage, mode, signal) : explainArticle(articleId, signal), controller.signal)
+      .then(r => live && setResult(r))
+      .catch((e: Error) => live && !controller.signal.aborted && setProblem(e.message));
+    return () => { live = false; controller.abort(); };
+  }, [articleId, passage, mode, retry]);
 
   const panel = useRef<HTMLElement>(null);
   useDialog(panel);
@@ -44,54 +43,93 @@ export function Explain({ articleId, passage, onClose, onLookUp }: { articleId: 
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const articleResult = result && 'mainPoint' in result ? result : null;
+  const sections = articleResult && explainSections(articleResult.plain, articleResult.mainPoint);
+  const sources = articleResult ? articleResult.evidence ?? articleResult.mainPoint : [];
+  const locate = (quote: string) => {
+    setSourceProblem(null);
+    if (!onJump(quote)) setSourceProblem('That exact passage could not be uniquely located in the displayed article. You can still read it here.');
+  };
+
   return (
     <div className={styles.contentsBackdrop} onClick={onClose}>
-      <aside ref={panel} role="dialog" aria-modal="true" aria-labelledby="explain-title" className={`${styles.contents} ${styles.lookUp}`} onClick={(e) => e.stopPropagation()}>
+      <aside ref={panel} role="dialog" aria-modal="true" aria-labelledby="explain-title" className={`${styles.contents} ${styles.lookUp} ${styles.explainPanel}`} onClick={(e) => e.stopPropagation()}>
         <div className={styles.contentsHeader}>
-          <h2 id="explain-title">{passage ? 'In simpler words' : 'Explain'}</h2>
-          <button onClick={onClose} aria-label="Close explain">
-            ✕
-          </button>
+          <h2 id="explain-title">{passage ? 'Selected passage' : 'Explain article'}</h2>
+          <button onClick={onClose} aria-label="Close explain">✕</button>
         </div>
-        <p className={styles.srOnly} role="status">
-          {problem ?? (result ? 'Explanation ready.' : 'Explaining…')}
-        </p>
         <div className={styles.lookUpBody}>
-          {!result && !problem && <p className={styles.lookUpMuted}>Thinking it over… the private models on your server can take a minute or two. You can keep reading: close this and open it again later.</p>}
-          {problem && <p className={styles.lookUpMuted}>{problem}</p>}
-          {result && 'simpler' in result && (
+          <header className={styles.explainIntro}>
+            <p>Understand the {passage ? 'passage' : 'article'} without leaving your reading flow.</p>
+            <span className={styles.explainPrivate}>Private models on your server</span>
+          </header>
+          {passage && (
             <>
-              <p>{result.simpler}</p>
-              <p className={styles.lookUpMuted}>Written by a small private model: check the article for anything important.</p>
+              <blockquote className={styles.explainSelected}>{passage}</blockquote>
+              <div className={styles.explainModes} role="group" aria-label="Explain selected passage">
+                <button type="button" aria-pressed={mode === 'simpler'} onClick={() => setMode('simpler')}>Simplify</button>
+                <button type="button" aria-pressed={mode === 'detail'} onClick={() => setMode('detail')}>Explain further</button>
+              </div>
             </>
           )}
-          {result && 'mainPoint' in result && (
+          <div role="status" aria-live="polite" className={!result && !problem ? styles.explainLoading : styles.srOnly}>
+            {problem ?? (result ? 'Explanation ready.' : 'Reading the source… private models can take a minute or two. You can close this panel and return later.')}
+          </div>
+          {problem && (
+            <div className={styles.explainError}>
+              <p>{problem}</p>
+              <button type="button" onClick={() => setRetry(n => n + 1)}>Try again</button>
+            </div>
+          )}
+          {result && 'simpler' in result && (
+            <section className={styles.explainTakeaway}>
+              <h3>{mode === 'simpler' ? 'In simpler words' : 'How to understand it'}</h3>
+              <p className={styles.explainPlain}>{result.simpler}</p>
+              <p className={styles.lookUpMuted}>Generated by a small private model. Verify important facts against the article.</p>
+            </section>
+          )}
+          {articleResult && sections && (
             <>
-              {result.plain && (
-                <section>
-                  <h3>In plain words</h3>
-                  <p>{result.plain}</p>
-                  <p className={styles.lookUpMuted}>Written by a small private model: check the article for anything important.</p>
-                </section>
-              )}
-              <section>
-                <h3>The main point, from the article</h3>
-                {result.mainPoint.map((s) => (
-                  <blockquote key={s}>{s}</blockquote>
-                ))}
+              <section className={styles.explainTakeaway}>
+                <h3>Quick takeaway</h3>
+                {sections.takeaway && <p className={styles.explainPlain}>{sections.takeaway}</p>}
+                <p className={styles.lookUpMuted}>{sections.fromSource || articleResult.sourceStructured ? 'Source-led explanation using exact article wording.' : 'Private model explanation. Verify important facts in the article.'}</p>
+                {!articleResult.plain && writerAvailable && <button className={styles.explainRetry} onClick={() => setRetry(n => n + 1)}>Try the detailed explanation again</button>}
               </section>
-              {result.keyTerms.length > 0 && (
-                <section>
-                  <h3>Key terms</h3>
-                  <p className={styles.lookUpMuted}>Tap one to look it up.</p>
-                  <div className={styles.explainTerms}>
-                    {result.keyTerms.map((t) => (
-                      <button key={t} onClick={() => onLookUp(t)}>
-                        {t}
+              {sections.deepDive && (
+                <details className={styles.explainDisclosure}>
+                  <summary>Technical deep dive <span>How it works</span></summary>
+                  <p className={styles.explainPlain}>{sections.deepDive}</p>
+                </details>
+              )}
+              {sections.whyItMatters && (
+                <details className={styles.explainDisclosure}>
+                  <summary>Why it matters <span>Implications & limitations</span></summary>
+                  <p className={styles.explainPlain}>{sections.whyItMatters}</p>
+                </details>
+              )}
+              {sources.length > 0 && (
+                <details className={styles.explainDisclosure} open={!articleResult.plain ? true : undefined}>
+                  <summary>Source evidence <span>{sources.length} original excerpts</span></summary>
+                  <p className={styles.lookUpMuted}>These are exact excerpts from the article, not model-generated citations. Tap one to find it in the text.</p>
+                  <div className={styles.explainQuotes}>
+                    {sources.map((source, i) => (
+                      <button key={`${i}-${source}`} type="button" className={styles.explainQuote} onClick={() => locate(source)}>
+                        <span>{source}</span><span className={styles.explainFind}>Find passage ↗</span>
                       </button>
                     ))}
                   </div>
-                </section>
+                  {sourceProblem && <p className={styles.lookUpMuted} role="status">{sourceProblem}</p>}
+                </details>
+              )}
+              {articleResult.keyTerms.length > 0 && (
+                <details className={styles.explainDisclosure}>
+                  <summary>Key terms <span>{articleResult.keyTerms.length} to look up</span></summary>
+                  <p className={styles.lookUpMuted}>Tap a term to look up its meaning.</p>
+                  <div className={styles.explainTerms}>
+                    {articleResult.keyTerms.map(term => <button key={term} onClick={() => onLookUp(term)}>{term}</button>)}
+                  </div>
+                </details>
               )}
             </>
           )}

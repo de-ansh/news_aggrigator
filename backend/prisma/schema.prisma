@@ -200,6 +200,7 @@ model ArticleExplanation {
   mainPoint String   @map("main_point") // JSON array of sentences, in article order
   keyTerms  String   @map("key_terms") // JSON array of terms
   plain     String?
+  inputHash String?  @map("input_hash") // regenerate when article text or explanation algorithm changes
   createdAt DateTime @default(now()) @map("created_at")
   article   Article  @relation(fields: [articleId], references: [id], onDelete: Cascade)
 
