@@ -4,7 +4,8 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = "file:../data/reader.db"
+  // Preserve the database path and rollback journal; avoid competing app connections.
+  url      = "file:../data/reader.db?connection_limit=1"
 }
 
 model Source {

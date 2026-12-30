@@ -1,3 +1,4 @@
+import type { MaintenanceQueue } from '../lib/maintenance.js';
 import { francAll } from 'franc-min';
 import type { PrismaClient } from '@prisma/client';
 
@@ -100,11 +101,13 @@ export async function classifyUnclassifiedArticles(db: PrismaClient, requested =
   return rows.length;
 }
 
-export function startArticleLanguageBackfill(db: PrismaClient) {
+export function startArticleLanguageBackfill(db: PrismaClient, queue: MaintenanceQueue) {
   const run = async () => {
     let delay = 5*60_000;
     try {
-      if (await classifyUnclassifiedArticles(db) > 0) delay = 2000;
+      await queue.schedule('language', async () => {
+        if (await classifyUnclassifiedArticles(db) > 0) delay = 2000;
+      });
     } catch {
       console.warn('[Language] Could not classify article metadata; will retry.');
       delay = 60_000;
