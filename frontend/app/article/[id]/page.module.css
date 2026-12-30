@@ -284,3 +284,28 @@
 @media(prefers-reduced-motion:reduce){.progress>div{transition:none;}}
 
 .moreMenu .navigateAction{justify-content:space-between;color:var(--accent);font-weight:650;border-bottom:1px solid var(--border);border-radius:0;}
+
+
+/* Focus mode keeps only the position, typography and exit in the reading chrome.
+   Preserve the article's own canvas, summaries, podcast links and selection tools. */
+.focusExit{display:inline-flex;align-items:center;justify-content:center;gap:.45rem;min-height:44px;padding:.35rem .65rem;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:.84rem;font-weight:650;white-space:nowrap;cursor:pointer;}
+.focusExit svg{width:18px;height:18px;flex:none;}
+.focusExit:hover{background:var(--bg-alt);}
+.focusExit:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+.focusMode .backBtn,.focusMode .explainAction,.focusMode .more,.focusMode .listenAction[aria-pressed='false'],.focusMode .headerActions,.focusMode .keyboardHints{display:none;}
+.focusMode .readerHeader{border-color:transparent;}
+.focusMode .chromeTitle{font-weight:500;}
+.focusMode .chromeProgress{font-variant-numeric:tabular-nums;}
+@media(max-width:767px){
+ .focusMode .chromeContext{display:flex;flex:1;min-width:0;}
+ .focusMode .chromeTitle{font-size:.75rem;}
+ .focusMode .chromeProgress{font-size:.72rem;white-space:nowrap;}
+ .focusMode .chromeTools{gap:.35rem;}
+ .focusMode .settingsWrap > div > [role='dialog']{position:fixed;top:64px;right:.5rem;left:auto;width:min(330px,calc(100vw - 1rem));max-height:calc(100dvh - 74px);overflow:auto;overscroll-behavior:contain;}
+ .focusExit{padding-inline:.5rem;}
+}
+@media(max-width:380px){
+ .focusMode .chromeTitle{display:none;}
+ .focusMode .chromeProgress{white-space:normal;}
+ .focusExit svg{display:none;}
+}

@@ -7,7 +7,7 @@ import { Article, ExplainPassageMode, ExplainStatus, explainStatus, fetchArticle
 import { EpisodeLinks } from '@/components/EpisodeLinks';
 import { visibleMedia } from '@/lib/article-media';
 import { PasteText } from './PasteText';
-import { ALIGN_CSS, FONTS, LINE_HEIGHT, LIST_KEY, Positions, WIDTH_PX, minutesLeft, neighbours, rememberPosition } from '@/lib/reading';
+import { ALIGN_CSS, FONTS, LINE_HEIGHT, LIST_KEY, Positions, WIDTH_PX, minutesLeft, neighbours, rememberPosition, type Settings } from '@/lib/reading';
 import { debounce } from '@/lib/debounce';
 import { ReadingSettings, useReadingSettings } from '@/components/ReadingSettings';
 import { useMarks } from '@/lib/useMarks';
@@ -64,6 +64,11 @@ export default function ArticlePage() {
 
   const [showMarks, setShowMarks] = useState<{ editId: number | null } | null>(null);
   const [showOutline, setShowOutline] = useState(false);
+  const [focusMode,setFocusMode]=useState(false);
+  const focusExit=useRef<HTMLButtonElement>(null);
+  const focusLayout=useRef<{top:number;atStart:boolean;entering:boolean}|null>(null);
+  const layoutSuppressUntil=useRef(0);
+  const typographyLayout=useRef<{range:Range|null;block:Element|null;top:number}|null>(null);
   const [showNavigation,setShowNavigation]=useState(false);
   const [outline, setOutline] = useState<ArticleOutlineEntry[]>([]);
   const outlineElements=useRef<HTMLElement[]>([]);
@@ -134,6 +139,54 @@ export default function ArticlePage() {
   const markedRead = useRef(false);
   const suppressReadUntil = useRef(0); // jumping to evidence is not the same as reading the article
   const { settings, change } = useReadingSettings();
+  const setReaderFocus=useCallback((entering:boolean)=>{
+    const root=contentRef.current;
+    if(!root)return;
+    focusLayout.current={top:root.getBoundingClientRect().top,atStart:window.scrollY<8,entering};
+    layoutSuppressUntil.current=Date.now()+350;
+    suppressReadUntil.current=Math.max(suppressReadUntil.current,Date.now()+1800);
+    setFocusMode(entering);
+  },[]);
+  useLayoutEffect(()=>{
+    const pending=focusLayout.current,root=contentRef.current;
+    if(!pending||!root)return;
+    focusLayout.current=null;
+    // The toolbar keeps its height; collapsing secondary header actions cannot move the passage.
+    if(!pending.atStart)window.scrollBy({top:root.getBoundingClientRect().top-pending.top,behavior:'instant'});
+    if(pending.entering)focusExit.current?.focus({preventScroll:true});
+    else moreRef.current?.querySelector('summary')?.focus({preventScroll:true});
+  },[focusMode]);
+
+  const changeReadingLayout=useCallback((next:Partial<Settings>)=>{
+    const root=contentRef.current;
+    // The article HTML is not reinserted on a settings change, so a live text range
+    // tracks the same passage even when the line breaks and paragraph heights change.
+    if(root&&window.scrollY>=8&&Object.keys(next).some(k=>k!=='theme')){
+      const bounds=root.getBoundingClientRect();
+      const y=Math.max(92,Math.min(window.innerHeight*.25,window.innerHeight-24));
+      const x=bounds.left+Math.min(bounds.width*.3,100);
+      let range:Range|null=null;
+      try{
+        const doc=document as Document&{caretRangeFromPoint?:(x:number,y:number)=>Range|null;caretPositionFromPoint?:(x:number,y:number)=>{offsetNode:Node;offset:number}|null};
+        range=doc.caretRangeFromPoint?.(x,y)??null;
+        if(!range){const caret=doc.caretPositionFromPoint?.(x,y);if(caret){range=doc.createRange();range.setStart(caret.offsetNode,caret.offset);range.collapse(true);}}
+        if(!range||!root.contains(range.startContainer)||!range.getClientRects().length)range=null;
+      }catch{range=null;}
+      const block=range?null:[...root.querySelectorAll('p,h2,h3,h4,li,pre,blockquote,figcaption')].find(el=>el.getBoundingClientRect().bottom>y)??null;
+      const rect=range?.getBoundingClientRect()??block?.getBoundingClientRect();
+      typographyLayout.current=rect?{range,block,top:rect.top}:null;
+      layoutSuppressUntil.current=Date.now()+350;
+      suppressReadUntil.current=Math.max(suppressReadUntil.current,Date.now()+1800);
+    }
+    change(next);
+  },[change]);
+  useLayoutEffect(()=>{
+    const pending=typographyLayout.current,root=contentRef.current;
+    typographyLayout.current=null;
+    if(!pending||!root)return;
+    const rect=pending.range&&root.contains(pending.range.startContainer)?pending.range.getBoundingClientRect():pending.block&&root.contains(pending.block)?pending.block.getBoundingClientRect():null;
+    if(rect)window.scrollBy({top:rect.top-pending.top,behavior:'instant'});
+  },[settings]);
 
   const loadArticle = useCallback(async () => {
     try {
@@ -149,6 +202,10 @@ export default function ArticlePage() {
     markedRead.current = false;
     suppressReadUntil.current = 0;
     setResumed(false);
+    setFocusMode(false);
+    focusLayout.current=null;
+    typographyLayout.current=null;
+    layoutSuppressUntil.current=0;
     setFraction(0);
     loadArticle();
     try {
@@ -192,6 +249,8 @@ export default function ArticlePage() {
       frame = requestAnimationFrame(() => {
         const f = measure();
         setFraction(f);
+        // An explicit layout toggle is not reading or moving to a new passage.
+        if(Date.now()<layoutSuppressUntil.current)return;
         save.call(f);
         if (f >= READ_AT && !episodeOnly && !markedRead.current && Date.now() >= suppressReadUntil.current) {
           markedRead.current = true;
@@ -238,7 +297,7 @@ export default function ArticlePage() {
       if (showMarks || showOutline || showNavigation || explaining || lookingUp) return; // an open panel has the keyboard (Escape closes it, not the article)
       if (e.key === 'Escape') {
         e.preventDefault();
-        router.push('/');
+        if(focusMode)setReaderFocus(false);else router.push('/');
       } else if (e.key === 's' && article) {
         e.preventDefault();
         handleStar();
@@ -250,7 +309,7 @@ export default function ArticlePage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [article, router, handleStar, next, showMarks, showOutline, showNavigation, explaining, lookingUp]);
+  }, [article, router, handleStar, next, showMarks, showOutline, showNavigation, explaining, lookingUp,focusMode,setReaderFocus]);
 
   // Selected text in the article: where it is in the article's text, for a highlight.
   useEffect(() => {
@@ -414,7 +473,7 @@ export default function ArticlePage() {
   const left = article.word_count ? minutesLeft(article.word_count, fraction) : null;
 
   return (
-    <div className={styles.container}>
+    <div className={`${styles.container} ${focusMode?styles.focusMode:''}`}>
       <div className={styles.readerChrome}>
         <div className={styles.chromeInner}>
           <button className={styles.backBtn} onClick={() => router.push('/')} aria-label="Back to the article list">
@@ -429,11 +488,12 @@ export default function ArticlePage() {
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">{listening?<rect x="6" y="6" width="12" height="12" rx="1.5"/>:<path d="m9 5 11 7-11 7Z"/>}</svg><span>{listening?'Stop':'Listen'}</span>
             </button>}
             {explainOn.enabled&&Boolean(article.word_count)&&<button type="button" className={styles.explainAction} onClick={()=>setExplaining({})} title="Quick takeaway, technical details and source evidence from your private models"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3h5"/></svg><span>Explain</span></button>}
-            <div className={styles.settingsWrap}><ReadingSettings settings={settings} change={change}/></div>
+            <div className={styles.settingsWrap}><ReadingSettings settings={settings} change={changeReadingLayout}/></div>
             <details ref={moreRef} className={styles.more}>
               <summary aria-label="More actions" title="More reading actions">⋯</summary>
               <div className={styles.moreMenu}>
                 <button className={styles.navigateAction} type="button" onClick={()=>{closeMore();setShowNavigation(true);}}>Navigate workspace <span aria-hidden="true">→</span></button><p className={styles.menuLabel}>Reading tools</p>
+                {Boolean(article.word_count)&&!episodeOnly&&<button type="button" onClick={()=>{closeMore();setReaderFocus(true);}}>Focus mode</button>}
                 <button type="button" onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)}>{article.is_starred?'Remove from saved':'Save for later'}</button>
                 <button type="button" onClick={()=>{closeMore();setShowMarks({editId:null});}}>Notes{marks.length?` (${marks.length})`:''}</button>
                 {outline.length>=2&&<button type="button" onClick={()=>{closeMore();setShowOutline(true);}}>Contents ({outline.length})</button>}
@@ -444,6 +504,7 @@ export default function ArticlePage() {
                 <OfflineArticleButton key={article.id} id={article.id}/>
               </div>
             </details>
+            {focusMode&&<button type="button" ref={focusExit} className={styles.focusExit} onClick={()=>setReaderFocus(false)} aria-label="Exit focus mode" title="Exit focus (Esc)"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3v6H3m12-6v6h6M3 15h6v6m12-6h-6v6"/></svg><span>Exit focus</span></button>}
           </div>
         </div>
         {!episodeOnly&&<div className={styles.progress} role="progressbar" aria-label="Reading progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fraction*100)}><div style={{width:`${fraction*100}%`}}/></div>}
@@ -458,6 +519,7 @@ export default function ArticlePage() {
             {!!article.word_count&&<span>{Math.ceil(article.word_count/230)} min read · {article.word_count.toLocaleString()} words</span>}
           </div>
           <div className={styles.headerActions}>
+            {Boolean(article.word_count)&&!episodeOnly&&<button type="button" onClick={()=>setReaderFocus(true)} title="Read without distractions"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></svg>Focus mode</button>}
             <button type="button" onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)} title="Save this article to your reading list"><svg aria-hidden="true" viewBox="0 0 24 24" fill={article.is_starred?'currentColor':'none'} stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M6 4h12v16l-6-4-6 4Z"/></svg>{article.is_starred?'Saved':'Save for later'}</button>
             <button type="button" onClick={()=>setShowMarks({editId:null})} title="Select text in the article to highlight it">Notes{marks.length?` (${marks.length})`:''}</button>
             {outline.length>=2&&<button type="button" onClick={()=>setShowOutline(true)}>Contents <span className={styles.actionCount}>{outline.length}</span></button>}
