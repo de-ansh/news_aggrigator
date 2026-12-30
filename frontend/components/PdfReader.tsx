@@ -24,6 +24,8 @@ import {verifiedSpan} from '@/lib/vault-visit';
 import {rangeIn} from '@/lib/text-search';
 import { findMatches, parsePdfMark, pdfMarkPosition, snippet } from '@/lib/text-search';
 import { BookSearch, type SearchRun } from './BookSearch';
+import PdfReflowPage from './PdfReflowPage';
+import reflowStyles from './PdfReflowPage.module.css';
 
 type Dest = string | unknown[];
 
@@ -62,6 +64,9 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
   const [spreadChoice, setSpreadChoice] = useState<'1' | '2' | null>(null);
   const [turning, setTurning] = useState(false); // the new page is still being drawn: the old one is dimmed
   const [chromeHidden, setChromeHidden] = useState(false);
+  const [reflow, setReflow] = useState(false);
+  const [reflowSize, setReflowSize] = useState(1);
+  const [reflowWide, setReflowWide] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dark, setDark] = useState(false);
   const [zoomIndex, setZoomIndex] = useState(0);
@@ -149,6 +154,16 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
   }, []);
   const [stageW, stageH] = stageSize.split('x').map(Number);
   const spread = spreadChoice ? spreadChoice === '2' : defaultSpread(stageW || 0, stageH || 0);
+  const changeMode = (next: boolean) => {
+    if (middleTap.current !== null) clearTimeout(middleTap.current);
+    middleTap.current = null;
+    document.getSelection()?.removeAllRanges();
+    setPicked(null);
+    setChromeHidden(false);
+    setReflow(next);
+    // The original PDF page number is the shared cursor. Mode/zoom changes
+    // never write progress or reinterpret existing highlight offsets.
+  };
   const chooseSpread = () => {
     const next = spread ? '1' : '2';
     localStorage.setItem(SPREAD_KEY, next);
@@ -208,7 +223,7 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
   // Render the current page (and the next one in a two-page spread), then draw the following view ahead of time.
   useEffect(() => {
     const stage = stageRef.current;
-    if (!pdf || !stage || !stageSize) return;
+    if (!pdf || !stage || !stageSize || reflow || stage.clientWidth === 0 || stage.clientHeight === 0) return;
     let cancelled = false;
     const per = spread ? 2 : 1;
     const view = (first: number) => (spread && first < pdf.numPages ? [first, first + 1] : [first]);
@@ -229,16 +244,29 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
       if ((e as { status?: number }).status === 401) onAuthError(); // token expired while loading pages
       else setError('Could not render this page.');
     });
-    if (String(page) !== reported.current) {
-      reported.current = String(page);
-      onLocation(String(page), pages[pages.length - 1] / pdf.numPages);
-    }
     return () => {
       cancelled = true;
     };
-  }, [pdf, page, spread, zoom, draw, stageSize, onLocation, onAuthError]);
+  }, [pdf, page, spread, zoom, draw, stageSize, onAuthError, reflow]);
 
-  const step = spread ? 2 : 1;
+  useEffect(() => {
+    if (!reflow) return;
+    // Reading text needs no canvas cache; let previous high-resolution pages go.
+    stageRef.current?.replaceChildren();
+    rendered.current.clear();
+    setTurning(false);
+  }, [reflow]);
+
+  // The page cursor remains unchanged when opening text view or going back to
+  // the canvas. Only actual turns/jumps update owner-scoped progress as before.
+  useEffect(() => {
+    if (!pdf || String(page) === reported.current) return;
+    reported.current = String(page);
+    const last = !reflow && spread ? Math.min(page + 1, pdf.numPages) : page;
+    onLocation(String(page), last / pdf.numPages);
+  }, [pdf, page, spread, reflow, onLocation]);
+
+  const step = !reflow && spread ? 2 : 1;
   const go = useCallback(
     (delta: number) => setPage((p) => (pdf ? Math.min(pdf.numPages, Math.max(1, p + delta)) : p)),
     [pdf],
@@ -305,16 +333,18 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, select')) return; // typing a search or a note
-      if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') go(step);
-      if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(-step);
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement | null)?.closest?.('input, textarea, select, button, a, [contenteditable]')) return;
+      // PageDown, PageUp and Space scroll text naturally; arrow keys keep PDF navigation.
+      if (reflow && !document.getSelection()?.isCollapsed) return;
+      if (e.key === 'ArrowRight' || (!reflow && (e.key === 'PageDown' || e.key === ' '))) { e.preventDefault(); go(step); }
+      if (e.key === 'ArrowLeft' || (!reflow && e.key === 'PageUp')) { e.preventDefault(); go(-step); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [go, step]);
+  }, [go, step, reflow]);
 
   // Marks: page bookmarks ("12") and highlights of a page's text ("12:40-95"), each with an optional note.
-  const onScreen = useMemo(() => (spread && pdf && page < pdf.numPages ? [page, page + 1] : [page]), [spread, pdf, page]);
+  const onScreen = useMemo(() => (!reflow && spread && pdf && page < pdf.numPages ? [page, page + 1] : [page]), [spread, pdf, page, reflow]);
   const bookmarksHere = marks.filter((m) => m.kind === 'bookmark' && onScreen.includes(Number(m.position)));
   const sortedMarks = useMemo(() => {
     const at = (position: string) => {
@@ -385,12 +415,13 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
     visitPdf.current={mark:visitMark,done:false};
     const at=parsePdfMark(visitMark.position);
     if(!at||!Number.isSafeInteger(at.page)||at.page<1||at.page>pdf.numPages){visitPdf.current.done=true;onVisitResult?.('changed');return;}
+    changeMode(false);
     setPage(at.page);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[pdf,visitMark]);
   useEffect(()=>{
     const pending=visitPdf.current;
-    if(!pdf||!visitMark||!pending||pending.done||pending.mark!==visitMark)return;
+    if(!pdf||reflow||!visitMark||!pending||pending.done||pending.mark!==visitMark)return;
     const at=parsePdfMark(visitMark.position);
     if(!at||at.page!==page)return;
     const box=stageRef.current?.querySelector<HTMLElement>(`[data-page="${page}"]`);
@@ -406,7 +437,7 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
     if(stage)stage.scrollBy({top:range.getBoundingClientRect().top-stage.getBoundingClientRect().top-stage.clientHeight/2,behavior:'instant'});
     onVisitResult?.('found');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[pdf,visitMark,page,shown]);
+  },[pdf,visitMark,page,shown,reflow]);
 
   // Search: page by page through the text, results as they come.
   const runSearch = useCallback<SearchRun<number>>(
@@ -450,7 +481,8 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
       <div className={styles.reader}>
         <div
           ref={stageRef}
-          className={`${styles.stage} ${dark ? styles.dark : ''} ${zoom > 1 ? styles.zoomed : ''} ${turning ? styles.turning : ''}`}
+          hidden={reflow}
+          className={`${styles.stage} ${reflow ? reflowStyles.hideCanvas : ''} ${dark ? styles.dark : ''} ${zoom > 1 ? styles.zoomed : ''} ${turning ? styles.turning : ''}`}
           onPointerDownCapture={() => (hadSelection.current = !document.getSelection()?.isCollapsed)}
           onClick={(e) => {
             // A click that ends selecting text, or one that clears a selection, neither turns the page nor shows the toolbar.
@@ -515,6 +547,11 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
         >
           {!pdf && <p className={styles.message}>Opening…</p>}
         </div>
+        {pdf && reflow && <PdfReflowPage
+          pdf={pdf} page={page} dark={dark} sizeIndex={reflowSize} setSizeIndex={setReflowSize}
+          wide={reflowWide} setWide={setReflowWide} onPage={setPage}
+          onOriginal={() => changeMode(false)} onAuthError={onAuthError}
+        />}
         {pdf && (
           <div className={`${styles.footerBar} ${chromeHidden ? styles.chromeHidden : ''}`}>
             {outline.length > 0 && (
@@ -527,18 +564,23 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
               min={1}
               max={pdf.numPages}
               label="Page"
-              format={(v) => `Page ${v}${spread && v < pdf.numPages ? `–${v + 1}` : ''} of ${pdf.numPages}`}
+              format={(v) => `Page ${v}${!reflow && spread && v < pdf.numPages ? `–${v + 1}` : ''} of ${pdf.numPages}`}
               onJump={jumpTo}
             />
-            <button onClick={chooseSpread} aria-label={spread ? 'Show one page at a time' : 'Show two pages side by side'}>
-              {spread ? '1 page' : '2 pages'}
+            <button className={reflowStyles.modeButton} onClick={() => changeMode(!reflow)} aria-label={reflow ? 'Show original PDF' : 'Open text reading view'}>
+              {reflow ? 'Original PDF' : 'Text view'}
             </button>
-            <button onClick={() => zoomBy(-1)} disabled={zoomIndex === 0} aria-label="Zoom out">
-              −
-            </button>
-            <button onClick={() => zoomBy(1)} disabled={zoomIndex === ZOOMS.length - 1} aria-label="Zoom in">
-              +
-            </button>
+            {!reflow && <>
+              <button onClick={chooseSpread} aria-label={spread ? 'Show one page at a time' : 'Show two pages side by side'}>
+                {spread ? '1 page' : '2 pages'}
+              </button>
+              <button onClick={() => zoomBy(-1)} disabled={zoomIndex === 0} aria-label="Zoom out">
+                −
+              </button>
+              <button onClick={() => zoomBy(1)} disabled={zoomIndex === ZOOMS.length - 1} aria-label="Zoom in">
+                +
+              </button>
+            </>}
             <button
               onClick={() => {
                 localStorage.setItem(THEME_KEY, dark ? 'light' : 'dark');
@@ -568,7 +610,7 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
             <button onClick={() => setShowMarks({ editId: null })}>Notes</button>
           </div>
         )}
-        {picked && (
+        {!reflow && picked && (
           <div className={styles.selectionBar} role="toolbar" aria-label="Selected text" onMouseDown={(e) => e.preventDefault()}>
             <HighlightButtons onHighlight={highlightPicked} />
             {canLookUp(picked.text) && (
@@ -608,7 +650,10 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
           <Marks
             marks={sortedMarks}
             editId={showMarks.editId}
-            onGo={(m) => jumpTo(Math.min(pdf?.numPages ?? 1, Math.max(1, parsePdfMark(m.position)?.page ?? 1)))}
+            onGo={(m) => {
+              changeMode(false);
+              jumpTo(Math.min(pdf?.numPages ?? 1, Math.max(1, parsePdfMark(m.position)?.page ?? 1)));
+            }}
             onSetNote={setNote}
             onSetColor={setColor}
             onRemove={remove}
@@ -621,6 +666,7 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
           <BookSearch
             run={runSearch}
             onPick={(hit, query) => {
+              changeMode(false); // search highlights use original PDF text-layer offsets
               setFound(query);
               setSearching(false);
               jumpTo(hit.target);
