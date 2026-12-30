@@ -2,55 +2,69 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { fetchBooks, fetchStarredArticles, type Article, type Book, type Section } from '@/lib/api';
+import { fetchBooks, fetchStarredArticles, type Article, type Book } from '@/lib/api';
 import { withoutExtension } from '@/lib/book-formats';
 import styles from './FeedAside.module.css';
 
-/** The home page's side panel on wide screens: books under way, sections, and what's saved for later. */
-export default function FeedAside({ sections, active, onSection }: { sections: Section[]; active: string; onSection: (name: string) => void }) {
+/** A reading shelf, not a duplicate category navigator. Do not fetch its private lists on narrow screens. */
+export default function FeedAside({ savedRevision = 0 }: { savedRevision?: number }) {
+  const [wide, setWide] = useState(false);
   const [books, setBooks] = useState<Book[]>([]);
   const [saved, setSaved] = useState<Article[]>([]);
   useEffect(() => {
-    fetchBooks().then((all) => setBooks(all.filter((b) => b.progress && !b.progress.finished && b.progress.percent > 0).sort((a, b) => Date.parse(b.progress!.updatedAt) - Date.parse(a.progress!.updatedAt)).slice(0, 3))).catch(() => {});
-    fetchStarredArticles().then((all) => setSaved(all.slice(0, 3))).catch(() => {});
+    const media = window.matchMedia('(min-width: 1440px)');
+    const sync = () => setWide(media.matches);
+    sync(); media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
   }, []);
+  useEffect(() => {
+    if (!wide) return;
+    let live = true;
+    fetchBooks().then(all => {
+      if (live) setBooks(all.filter(b => b.progress && !b.progress.finished && b.progress.percent > 0 && b.progress.percent < 1)
+        .sort((a, b) => Date.parse(b.progress!.updatedAt) - Date.parse(a.progress!.updatedAt)).slice(0, 3));
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [wide]);
+  useEffect(() => {
+    if (!wide) return;
+    const controller = new AbortController();
+    fetchStarredArticles(undefined, controller.signal).then(all => {
+      if (!controller.signal.aborted) setSaved(all.slice(0, 3));
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [wide, savedRevision]);
 
+  if (!wide) return null;
   return (
-    <aside className={styles.aside} aria-label="More to read">
+    <aside className={styles.aside} aria-label="Reading shelf">
+      <header className={styles.heading}><p>Reading shelf</p><Link href="/reading">My reading →</Link></header>
       {books.length > 0 && (
-        <section className={styles.box}>
+        <section className={styles.section}>
           <h2>Continue reading</h2>
-          {books.map((b) => (
-            <Link key={b.id} href={`/book/${b.id}`} className={styles.row}>
+          {books.map(b => {
+            const percent = Math.round(Math.min(1, Math.max(0, b.progress!.percent)) * 100);
+            return <Link key={b.id} href={`/book/${b.id}`} className={styles.row}>
               <span>{withoutExtension(b.title)}</span>
-              <small>{Math.round(b.progress!.percent * 100)}%</small>
-            </Link>
-          ))}
-        </section>
-      )}
-      {sections.length > 0 && (
-        <section className={styles.box}>
-          <h2>Sections</h2>
-          {sections.map((s) => (
-            <button key={s.name} className={styles.row} aria-pressed={active === s.name} onClick={() => onSection(active === s.name ? '' : s.name)}>
-              <span>{s.name}</span>
-              <small>{s.sources} {s.sources === 1 ? 'source' : 'sources'}</small>
-            </button>
-          ))}
+              <span className={styles.progressLine}><span className={styles.progress} aria-hidden="true"><span style={{width:`${percent}%`}}/></span><small>{percent}% read</small></span>
+            </Link>;
+          })}
         </section>
       )}
       {saved.length > 0 && (
-        <section className={styles.box}>
+        <section className={styles.section}>
           <h2>Saved for later</h2>
-          {saved.map((a) => (
-            <Link key={a.id} href={`/article/${a.id}`} className={styles.row}>
-              <span>{a.title}</span>
-              <small>{a.source_title}</small>
-            </Link>
-          ))}
-          <Link href="/reading" className={styles.more}>See all →</Link>
+          {saved.map(a => <Link key={a.id} href={`/article/${a.id}`} className={styles.row}>
+            <span>{a.title}</span><small>{a.source_title}</small>
+          </Link>)}
+          <Link href="/reading" className={styles.more}>View reading list →</Link>
         </section>
       )}
+      {books.length===0&&saved.length===0&&<p className={styles.empty}>Your current books and recently saved articles appear here.</p>}
+      <div className={styles.quickActions}>
+        <Link href="/edition">Daily edition <span aria-hidden="true">→</span></Link>
+        <Link href="/listen">Listening queue <span aria-hidden="true">→</span></Link>
+      </div>
     </aside>
   );
 }
