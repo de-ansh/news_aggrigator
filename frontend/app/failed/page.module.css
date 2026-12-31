@@ -1,0 +1,11 @@
+.page { max-width: 760px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+.page h1 { margin: .5rem 0 .25rem; }
+.back { color: var(--accent); text-decoration: none; font-size: .9rem; }
+.note { color: var(--text-muted); }
+.list { list-style: none; padding: 0; margin: 1rem 0; }
+.list li { padding: .85rem 0; border-bottom: 1px solid var(--border); }
+.list h2 { font-size: 1rem; margin: 0 0 .2rem; }
+.meta { color: var(--text-muted); font-size: .82rem; }
+.actions { display: flex; gap: 1rem; align-items: center; margin-top: .4rem; font-size: .88rem; }
+.actions a { color: var(--accent); }
+.actions button, .more { border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--text); font: inherit; padding: .35rem .8rem; min-height: 36px; cursor: pointer; }

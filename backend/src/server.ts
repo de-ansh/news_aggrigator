@@ -6,6 +6,7 @@ import { SCALE_ENGINEER_BLOG } from './services/scale-engineer.js';
 import { articleMedia } from './services/article-media.js';
 import { episodeTranscriptRoutes } from './services/episode-transcripts.js';
 import { articleFeedRoutes } from './articles/feed-routes.js';
+import { failedArticleRoutes } from './articles/failed.js';
 import { classifyUnclassifiedArticles } from './articles/language.js';
 import Fastify, { FastifyReply, FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
@@ -40,6 +41,7 @@ import { speechAudioRoutes } from './services/speech-audio.js';
 import { newsletterRoutes } from './services/newsletter-routes.js';
 import { semanticRoutes, localEmbedding } from './services/semantic-search.js';
 import { explainRoutes, localWriter } from './explain.js';
+import { explainAhead, activity } from './explain-ahead.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -52,6 +54,8 @@ await fastify.register(cors, {
 // In production, oauth2-proxy signs users in with Google and passes their email in X-Forwarded-Email; Caddy strips any copy
 // the browser sends, and only the proxy can reach this app. Without ADMIN_EMAIL (local dev) there is no login: everyone is admin.
 installOwnerAuth(fastify, process.env.ADMIN_EMAIL);
+// Background model work waits while the app is in use (health checks don't count).
+fastify.addHook('onRequest', async (request) => { if (request.url.startsWith('/api/')) activity.note(); });
 fastify.get('/healthz', async (_request, reply) => {
   if (process.env.READER_DATABASE_ENGINE === 'postgresql') {
     try { await prisma.$queryRaw`SELECT 1`; }
@@ -76,6 +80,7 @@ await fastify.register(listenQueueRoutes, { db: prisma });
 await fastify.register(pastedTextRoutes, { db: prisma });
 await fastify.register(muteRoutes, { db: prisma });
 await fastify.register(articleFeedRoutes, { db: prisma });
+await fastify.register(failedArticleRoutes, { db: prisma });
 await fastify.register(sourceToolRoutes, { db: prisma });
 await fastify.register(sourceHealthRoutes, { db: prisma, refresh: feedRefresh });
 await fastify.register(saveLinkRoutes, { db: prisma });
@@ -139,7 +144,8 @@ await fastify.register(newsletterRoutes, { db: prisma });
 await fastify.register(speechAudioRoutes, {});
 const embed = localEmbedding(process.env);
 await fastify.register(semanticRoutes, { db: prisma, embed });
-await fastify.register(explainRoutes, { db: prisma, embed, write: localWriter(process.env) });
+let prepareAhead: ((id: number) => Promise<boolean>) | undefined;
+await fastify.register(explainRoutes, { db: prisma, embed, write: localWriter(process.env), ahead: (p) => { prepareAhead = p; } });
 
 fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, reply) => {
   const article = await prisma.article.findUnique({
@@ -241,7 +247,7 @@ try {
   console.log(`Backend running at http://localhost:${PORT}`);
   
   // Start the scheduler for auto-fetching
-  startScheduler();
+  startScheduler({ explainAhead: process.env.READER_EXPLAIN_AHEAD === '1' && prepareAhead ? explainAhead({ db: prisma, prepare: prepareAhead, isQuiet: () => activity.quietFor(120_000) }) : undefined });
 } catch (err) {
   fastify.log.error(err);
   await disconnectPrisma();

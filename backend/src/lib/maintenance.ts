@@ -1,6 +1,6 @@
 // A bounded, fair queue for background maintenance, not a lock around user requests.
 // Coalesce repeated ticks for the same job while queued or running.
-export type MaintenanceKind = 'feed' | 'extract' | 'language';
+export type MaintenanceKind = 'feed' | 'extract' | 'language' | 'explain';
 export class MaintenanceQueue {
   private active = false;
   private scheduled = new Set<MaintenanceKind>();

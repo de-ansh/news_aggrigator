@@ -45,7 +45,8 @@ export function useMarks(owner: string) {
     window.addEventListener('online', refresh);
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
-    const timer = setInterval(refresh, REFRESH_INTERVAL);
+    // only while the tab is visible: a forgotten tab shouldn't keep the server busy
+    const timer = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, REFRESH_INTERVAL);
     return () => {
       gate.dispose();
       if (scope.current === s) scope.current = null;
