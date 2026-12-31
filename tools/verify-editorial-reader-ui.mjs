@@ -34,7 +34,7 @@ try{
   const family=await title.evaluate(e=>getComputedStyle(e).fontFamily);
   assert.match(family,/Georgia/);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
-  for(const name of ['Back to the article list','Listen','Explain','Find in article','Reading settings']){
+  for(const name of ['Back to the article list','Navigate workspace','Listen','Explain','Find in article','Reading settings']){
     const control=page.getByRole('button',{name,exact:true});await control.waitFor();
     const box=await control.boundingBox();assert.ok(box.width>=43&&box.height>=43&&box.x>=0&&box.x+box.width<=width+1,name+' touch target clipped');
   }
@@ -44,15 +44,15 @@ try{
   if(shots)await page.screenshot({path:shots+'/editorial-'+width+'-'+theme+'.png'});
   await header.getByRole('button',{name:'Save for later'}).click();await header.getByRole('button',{name:'Saved',exact:true}).waitFor();assert.equal(stars,1);
   await header.getByRole('button',{name:'Notes',exact:true}).click();await page.getByRole('heading',{name:'Notes & bookmarks'}).waitFor();await page.getByRole('button',{name:'Close notes'}).click();
-  await header.getByRole('button',{name:/Contents/}).click();await page.getByRole('dialog',{name:'In this article'}).waitFor();await page.getByRole('button',{name:'Close contents'}).click();
+  await header.getByRole('button',{name:/Contents/}).click();const contents=page.getByRole('dialog',{name:'In this article'});await contents.waitFor();assert.ok((await contents.boundingBox()).x+(await contents.boundingBox()).width>=width-2,'contextual contents should open right');if(shots)await page.screenshot({path:shots+'/contents-right-'+width+'-'+theme+'.png'});await page.getByRole('button',{name:'Close contents'}).click();
   await page.getByRole('button',{name:'Reading settings'}).click();
   const settings=page.getByRole('dialog',{name:'Reading settings'});await settings.waitFor();
   await settings.getByRole('group',{name:'Font'}).getByRole('button',{name:'Sans'}).click();
   assert.doesNotMatch(await title.evaluate(e=>getComputedStyle(e).fontFamily),/Georgia/);
   await settings.getByRole('group',{name:'Font'}).getByRole('button',{name:'Serif'}).click();
   await page.keyboard.press('Escape');
-  await page.getByLabel('More actions').click();await page.getByRole('button',{name:'Navigate workspace'}).click();
-  await page.getByRole('button',{name:'Close navigation'}).waitFor();await page.getByRole('button',{name:'Close navigation'}).click();
+  const navButton=page.getByRole('button',{name:'Navigate workspace'});assert.ok((await navButton.boundingBox()).x<(await page.getByRole('button',{name:'Listen',exact:true}).boundingBox()).x,'workspace navigation must precede reading actions');await navButton.click();const drawer=page.getByRole('dialog',{name:'Go to page'});await drawer.waitFor();assert.ok((await drawer.boundingBox()).x<2,'workspace navigation opens on left');
+  if(shots)await page.screenshot({path:shots+'/navigation-left-'+width+'-'+theme+'.png'});await page.getByRole('button',{name:'Close navigation'}).waitFor();await page.getByRole('button',{name:'Close navigation'}).click();
   assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
   console.log(width,theme,'editorial headline/byline, typography, touch navigation, saved state, notes, contents, no overflow passed');
   await context.close();

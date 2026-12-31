@@ -6,13 +6,13 @@
 .primary a { display:flex; align-items:center; min-height:44px; color:var(--text-muted); font-size:.86rem; font-weight:550; padding:0 .65rem; border-radius:6px; white-space:nowrap; text-decoration:none; }
 .primary a[aria-current='page'],.primary a:hover { color:var(--accent); background:var(--bg-alt); }
 .current { display:none; }
-.menu { position:relative; margin-left:auto; flex:none; }
+.menu { position:relative; flex:none; }
 .menu summary { display:flex; align-items:center; justify-content:center; gap:.4rem; min-height:44px; border:1px solid transparent; border-radius:999px; padding:0 .7rem; color:var(--text); background:transparent; cursor:pointer; font-size:.85rem; font-weight:600; list-style:none; white-space:nowrap; }
 .menu summary::-webkit-details-marker { display:none; }
 .menu summary:hover,.menu[open] summary { color:var(--accent); background:var(--bg-alt); }
 .menu summary svg { width:19px; height:19px; flex:none; }
 .compact summary { width:44px; padding:0; }
-.panel { position:absolute; right:0; top:calc(100% + .45rem); width:min(300px,calc(100vw - 1rem)); max-height:calc(100dvh - 80px); overflow:auto; overscroll-behavior:contain; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:10px; box-shadow:0 8px 25px #0002; padding:.65rem; z-index:95; }
+.panel { position:absolute; left:0; top:calc(100% + .45rem); width:min(300px,calc(100vw - 1rem)); max-height:calc(100dvh - 80px); overflow:auto; overscroll-behavior:contain; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:10px; box-shadow:0 8px 25px #0002; padding:.65rem; z-index:95; }
 .groups { display:grid; gap:.75rem; min-width:0; }
 .groups > section { display:grid; gap:.05rem; }
 .groups h3 { margin:.3rem .55rem; color:var(--text-muted); font-size:.7rem; text-transform:uppercase; font-weight:650; letter-spacing:.07em; }
@@ -24,9 +24,10 @@
  .primary { display:none; }
  .current { display:block; min-width:0; flex:1; font-size:.82rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }
-@media(max-width:480px){.current { display:none; }.barInner{justify-content:space-between;}.groups a{min-height:44px;}}
+@media(max-width:480px){.current { display:none; }.barInner{justify-content:flex-start;}.groups a{min-height:44px;}}
 
-.compact .panel{position:fixed;top:59px;right:.5rem;}
+.compact .panel{position:fixed;top:59px;left:.5rem;}
+@media(min-width:768px){.compact .panel{position:absolute;top:calc(100% + .45rem);left:0;}}
 .dialogLinks{padding:.75rem;}
 
 /* Substack-like destination tabs on phones and portrait tablets. Readers keep their own immersive chrome. */

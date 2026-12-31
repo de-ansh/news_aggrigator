@@ -56,7 +56,7 @@ export function WorkspaceNavigationDialog({onClose}:{onClose:()=>void}){
     document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);
   },[onClose]);
   return <div className={readerStyles.contentsBackdrop} onClick={onClose}>
-    <aside ref={panel} role="dialog" aria-modal="true" aria-labelledby="workspace-dialog-title" className={readerStyles.contents} onClick={e=>e.stopPropagation()}>
+    <aside ref={panel} role="dialog" aria-modal="true" aria-labelledby="workspace-dialog-title" className={readerStyles.contents} data-workspace-nav="" onClick={e=>e.stopPropagation()}>
       <div className={readerStyles.contentsHeader}><h2 id="workspace-dialog-title">Go to page</h2><button type="button" aria-label="Close navigation" onClick={onClose}>✕</button></div>
       <div className={styles.dialogLinks}><WorkspaceLinks onNavigate={onClose}/></div>
     </aside>
@@ -80,10 +80,10 @@ export default function WorkspaceNavigation(){
   return <>
     {hasBar&&<header className={styles.bar} aria-label="Clean Reader navigation">
       <div className={styles.barInner}>
+        <WorkspaceMenu compact/>
         <Link href="/" className={styles.brand} aria-label="Clean Reader articles"><img src="/icon.svg" alt="" width={28} height={28}/> <span>Clean Reader</span></Link>
         <nav className={styles.primary} aria-label="Main navigation">{WORKSPACE_PRIMARY.map(link=><Link key={link.href} href={link.href} aria-current={current===link.href?'page':undefined}>{link.label}</Link>)}</nav>
         <span className={styles.current}>{workspaceLabel(path)}</span>
-        <WorkspaceMenu/>
       </div>
     </header>}
     <nav className={styles.mobileTabs} data-reader-tabs="" data-reader-route={path} aria-label="Reading tabs">

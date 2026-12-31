@@ -128,14 +128,17 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
+  right: 0;
   width: min(360px, 88vw);
   background: var(--bg);
   color: var(--text);
   overflow-y: auto;
-  box-shadow: 2px 0 16px rgba(0, 0, 0, 0.2);
+  box-shadow: -2px 0 16px rgba(0, 0, 0, 0.2);
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+.contents[data-workspace-nav]{right:auto;left:0;box-shadow:2px 0 16px #0003;}
+.contentsBackdrop:has([data-workspace-nav]){z-index:90;}
 
 .contentsHeader {
   position: sticky;
@@ -344,7 +347,7 @@
   width: 300px;
   flex-shrink: 0;
   overflow-y: auto;
-  border-right: 1px solid var(--border);
+  border-left: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
 }

@@ -17,7 +17,7 @@ const paragraphs=[
  '0.1 0.1 0.1 rg 40 40 80 80 re f', // image/drawing only, no text
  [draw(40,700,'Left column first.'),draw(40,680,'Left column second.'),draw(320,700,'Right column first.'),draw(320,680,'Right column second.')].join('\n'),
 ];
-const objects=['<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /JavaScript /JS (app.alert\\(\\\"fictional\\\"\\)) >> >>',
+const objects=['<< /Type /Catalog /Pages 2 0 R /Outlines 12 0 R /OpenAction << /S /JavaScript /JS (app.alert\\(\\\"fictional\\\"\\)) >> >>',
   '<< /Type /Pages /Count 4 /Kids [3 0 R 5 0 R 7 0 R 9 0 R] >>'];
 for(let i=0;i<paragraphs.length;i++){
  const stream=paragraphs[i];
@@ -25,6 +25,7 @@ for(let i=0;i<paragraphs.length;i++){
  objects.push(`<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`);
 }
 objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+objects.push('<< /Type /Outlines /First 13 0 R /Last 13 0 R /Count 1 >>','<< /Title (First chapter) /Parent 12 0 R /Dest [3 0 R /Fit] >>');
 let data='%PDF-1.4\n',offsets=[0];
 for(let i=0;i<objects.length;i++){
  offsets.push(Buffer.byteLength(data));data+=`${i+1} 0 obj\n${objects[i]}\nendobj\n`;
@@ -56,6 +57,12 @@ try {
   await page.evaluate(async bytes=>{const cache=await caches.open('reader-books-v1');await cache.put('/offline-book/fictional-reflow-pdf',new Response(Uint8Array.from(atob(bytes),c=>c.charCodeAt(0))));},bytes);
   await page.goto(origin+'/book/2');
   const canvas=page.locator('[data-page="1"] canvas');await canvas.waitFor({timeout:30000});
+  const outline=page.getByRole('navigation',{name:'Contents',exact:true});
+  if(width<1000){await page.getByRole('button',{name:'Contents',exact:true}).click();}
+  await outline.getByRole('button',{name:'First chapter',exact:true}).waitFor();
+  const box=await outline.boundingBox();assert.ok(box.x>0&&box.x+box.width>=width-2,'PDF outline must be on right');
+  if(shot)await page.screenshot({path:shot+'/pdf-contents-right-'+width+'.png'});
+  await page.getByRole('button',{name:width<1000?'Close contents':'Hide contents',exact:true}).click();
   const openText=page.getByRole('button',{name:'Open text reading view'});
   await openText.click();
   const region=page.getByRole('region',{name:'Reflowed page text'});

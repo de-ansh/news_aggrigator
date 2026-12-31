@@ -712,6 +712,7 @@ export default function ArticlePage() {
           <button className={styles.backBtn} onClick={() => router.push('/')} aria-label="Back to the article list">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m14 6-6 6 6 6M8 12h12" strokeLinecap="round" strokeLinejoin="round"/></svg><span>Articles</span>
           </button>
+          <button className={styles.workspaceAction} type="button" aria-label="Navigate workspace" aria-haspopup="dialog" title="Navigate workspace" onClick={()=>{closeMore();setShowNavigation(true);}}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
           <div className={styles.chromeContext}>
             <span className={styles.chromeTitle} title={article.title}>{article.title}</span>
             <span className={styles.chromeSource} title={article.source_title}>{article.source_title}</span>
@@ -730,7 +731,7 @@ export default function ArticlePage() {
             <details ref={moreRef} className={styles.more}>
               <summary aria-label="More actions" title="More reading actions"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></summary>
               <div className={styles.moreMenu}>
-                <button className={styles.navigateAction} type="button" onClick={()=>{closeMore();setShowNavigation(true);}}>Navigate workspace <span aria-hidden="true">→</span></button><p className={styles.menuLabel}>Reading tools</p>
+                <p className={styles.menuLabel}>Reading tools</p>
                 {Boolean(article.word_count)&&!episodeOnly&&<button type="button" onClick={()=>{closeMore();setReaderFocus(true);}}>Focus mode</button>}
                 <button type="button" onClick={handleStar} disabled={saveBusy} aria-pressed={Boolean(article.is_starred)}>{article.is_starred?'Remove from saved':'Save for later'}</button>
                 {Boolean(article.is_starred)&&<button type="button" onClick={()=>router.push('/reading/saved')}>Saved articles &amp; collections</button>}
