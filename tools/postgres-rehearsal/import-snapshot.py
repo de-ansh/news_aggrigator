@@ -35,6 +35,7 @@ def main():
             if c.execute('PRAGMA quick_check').fetchall()!=[('ok',)] or c.execute('PRAGMA foreign_key_check').fetchone() is not None:
                 raise ValueError('Snapshot integrity/foreign keys failed')
             columns=schema(c);expected=sqlite_manifest(c,columns)
+            print('Snapshot integrity and canonical source manifest verified.',flush=True)
             env={**os.environ,'POSTGRES_PASSWORD':secrets.token_hex(24)}
             run(['docker','run','--rm','-d','--name',container,'--label','reader.migration=isolated','--network','none','--memory','1024m','--cpus','1','--cap-drop','ALL','--security-opt','no-new-privileges:true','-e','POSTGRES_PASSWORD','-e','POSTGRES_USER=reader_admin','-e','POSTGRES_DB=reader',a.db_image],env=env)
             for _ in range(60):
@@ -43,13 +44,16 @@ def main():
             else:raise RuntimeError('Isolated import database did not become ready')
             ddl=run(['docker','run','--rm','--network','none','--entrypoint','sh',a.app_image,'-c',
                 'test "$(cat prisma/.reader-provider)" = postgresql && node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script'])
+            print('Generated PostgreSQL schema from qualified application image.',flush=True)
             run(['docker','exec','-i',container,'psql','-X','-q','-v','ON_ERROR_STOP=1','-U','reader_admin','-d','reader'],input=ddl)
             # Strict column/type parity against actual generated PG schema; order not significant.
             pgcols=query(container,"SELECT table_name||'|'||column_name||'|'||data_type FROM information_schema.columns WHERE table_schema='public' ORDER BY 1")
             typemap={'INTEGER':'integer','TEXT':'text','DATETIME':'timestamp without time zone','REAL':'double precision','BOOLEAN':'boolean'}
             required={f'{t}|{col}|{typemap[k]}' for t,cols in columns.items() for col,k in cols}
             if set(pgcols)!=required:raise ValueError('SQLite/PG column contract differs')
+            print('Column contract matches; starting isolated import.',flush=True)
             copy_snapshot(c,columns,container,'reader','reader_admin')
+            print('Isolated import completed; verifying canonical row hashes.',flush=True)
             if pg_manifest(container,'reader',columns,'reader_admin')!=expected:raise ValueError('Imported hash parity failed')
             for table,seq in c.execute('SELECT name,seq FROM sqlite_sequence'):
                 if table not in TABLES or not isinstance(seq,int) or seq<0:raise ValueError('Invalid sequence metadata')
@@ -67,4 +71,18 @@ def main():
 if __name__=='__main__':
     try:main()
     except (ValueError,RuntimeError) as exc:raise SystemExit(str(exc)) from None
+    except subprocess.CalledProcessError as exc:
+        # Only fixed command category, SQLSTATE and schema identifiers; never
+        # echo arbitrary DB error text containing article content or credentials.
+        raw=(exc.stderr or b'').decode(errors='replace')
+        sqlstate=re.search(r'ERROR:\s+([0-9A-Z]{5}):',raw)
+        location=re.search(r'COPY ([a-z_]+), line ([0-9]+)(?:, column ([a-z_]+))?',raw)
+        category=next((x for x in ('psql','pg_dump','pg_restore','run','inspect','python3') if x in exc.cmd),'subprocess')
+        detail=f'{category} exit {exc.returncode}'
+        if sqlstate:detail+=' SQLSTATE '+sqlstate[1]
+        if location and location[1] in TABLES:detail+=f' table {location[1]} line {location[2]}'
+        if 'No space left on device' in raw:detail+=' insufficient disk'
+        if 'server closed the connection unexpectedly' in raw:detail+=' connection closed'
+        if 'Prisma schema' in raw:detail+=' schema tool error'
+        raise SystemExit('Snapshot import failed: '+detail) from None
     except Exception as exc:raise SystemExit('Snapshot import failed: '+type(exc).__name__) from None

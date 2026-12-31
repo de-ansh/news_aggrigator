@@ -26,7 +26,7 @@ def fixture(c, full_size=False):
     add('sources',id=17,feed_url='https://example.test/rss',title='Fixture café – 技術',section='Engineering Blogs · 2026',last_fetched_at=T,last_attempt_at=T,last_fetch_outcome='success',last_added_count=1,created_at=T)
     add('articles',id=42,source_id=17,guid='fixture-42',title='Article café',canonical_url='https://example.test/article',published_at=T,status='extracted',language='eng',feed_html='<p>Fixture</p>',feed_media_links='[]',created_at=T)
     add('articles',id=43,source_id=17,title='Pending example',canonical_url='https://example.test/pending',status='pending',attempts=2,next_try_at=T+300000,created_at=T)
-    add('article_content',id=91,article_id=42,clean_html='<p>Sample café</p>\n<pre>\\N</pre>',plain_text='Leading "quote"\nsecond line, বাংলা',word_count=8,from_feed=0,created_at=T)
+    add('article_content',id=91,article_id=42,clean_html='<p>Sample café</p>\n<pre>\\N</pre>',plain_text='Leading "quote"\nsecond line, বাংলা\n\\.\n\\N\r\n\tend\b\f\v',word_count=8,from_feed=0,created_at=T)
     add('user_article_state',id=51,article_id=42,user_email=OWNER,is_read=1,is_starred=1,notes='Private synthetic note\n\\N',read_at=T,starred_at=T)
     add('user_article_state',id=52,article_id=42,user_email=OTHER,is_read=0,is_starred=0,notes=None)
     add('article_progress',id=53,article_id=42,user_email=OWNER,fraction=.42,anchor=6,content_hash='fixture-hash',revision=8,updated_at=T)
@@ -85,9 +85,12 @@ def normalized(value,kind):
     raise ValueError('Unsupported type '+kind)
 
 def pg_cell(value):
-    if value is None:return '\\N'
+    # PostgreSQL text COPY: keep all physical record boundaries single-line.
+    # Literal backslash-N and backslash-dot must not be NULL/end-of-COPY.
+    if value is None:return r'\N'
     if isinstance(value,bool):value='true' if value else 'false'
-    return '"'+str(value).replace('"','""')+'"'
+    return (str(value).replace('\\','\\\\').replace('\t',r'\t').replace('\n',r'\n')
+            .replace('\r',r'\r').replace('\b',r'\b').replace('\f',r'\f').replace('\v',r'\v'))
 
 def schema(c):
     tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
@@ -116,22 +119,22 @@ def psql(container,db,sql):
     return run(['docker','exec','-i',container,'psql','-X','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1','-q'],input=sql.encode())
 
 def copy_snapshot(c,columns,container,db,user="postgres"):
-    # One all-or-nothing transaction. Every string is CSV quoted, including literal "\\N"; SQL NULL alone is unquoted.
+    # One all-or-nothing transaction. Text COPY escapes every physical line/tab separator; NULL alone is unescaped.
     with tempfile.TemporaryFile() as sql:
         def emit(value):sql.write(value.encode())
         emit("BEGIN;\nSET LOCAL TIME ZONE 'UTC';\n")
         for table in TABLES:
             names=','.join(ident(col) for col,_ in columns[table])
-            emit(f"COPY {ident(table)} ({names}) FROM STDIN WITH (FORMAT csv, NULL '\\N');\n")
+            emit(f"COPY {ident(table)} ({names}) FROM STDIN WITH (FORMAT text, NULL '\\N');\n")
             for row in c.execute(f'SELECT {names} FROM {ident(table)}'):
-                emit(','.join(pg_cell(normalized(v,kind)) for v,(_,kind) in zip(row,columns[table]))+'\n')
+                emit('\t'.join(pg_cell(normalized(v,kind)) for v,(_,kind) in zip(row,columns[table]))+'\n')
             emit('\\.\n')
         for table,seq in c.execute('SELECT name,seq FROM sqlite_sequence'):
             if table not in TABLES or not isinstance(seq,int) or seq<0:raise ValueError('Unexpected sequence')
             emit(f"SELECT setval(pg_get_serial_sequence('{table}','id'), GREATEST({seq},COALESCE((SELECT max(id) FROM {ident(table)}),0),1), {str(seq>0).upper()});\n")
         emit('COMMIT;\n')
         sql.seek(0)
-        subprocess.run(['docker','exec','-i',container,'psql','-X','-U',user,'-d',db,'-v','ON_ERROR_STOP=1','-q'],stdin=sql,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,check=True,timeout=1800)
+        subprocess.run(['docker','exec','-i',container,'psql','-X','-U',user,'-d',db,'-v','ON_ERROR_STOP=1','-v','VERBOSITY=verbose','-q'],stdin=sql,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,check=True,timeout=1800)
 
 def file_digest(path):
     with path.open('rb') as stream:
