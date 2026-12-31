@@ -1,4 +1,5 @@
 import { sqliteWrite } from './lib/sqlite-write.js';
+import {learningRoutes} from './learning/routes.js';
 import {stopPublisherWorker} from './services/publisher-worker-client.js';
 import { publicDestination } from './services/public-fetch.js';
 import { SCALE_ENGINEER_BLOG } from './services/scale-engineer.js';
@@ -63,6 +64,7 @@ fastify.get('/api/me', async (request) => ({ email: request.userEmail, isAdmin: 
 await fastify.register(bookRoutes, { db: prisma });
 await fastify.register(articleMarkRoutes, { db: prisma });
 await fastify.register(articleProgressRoutes, { db: prisma });
+await fastify.register(learningRoutes, { db: prisma });
 await fastify.register(episodeTranscriptRoutes, { db: prisma });
 await fastify.register(listenQueueRoutes, { db: prisma });
 await fastify.register(pastedTextRoutes, { db: prisma });
