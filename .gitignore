@@ -13,3 +13,6 @@ auth.env
 frontend/public/pdfjs/
 
 drive.env
+
+postgres-app.env
+postgres-admin.env

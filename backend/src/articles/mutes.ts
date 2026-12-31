@@ -1,3 +1,4 @@
+import {textMatch} from '../lib/text-match.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { automaticFeedWhere, feedWhere } from './feed-filter.js';
@@ -27,7 +28,7 @@ export async function muteFilter(db: PrismaClient, userEmail: string, now = new 
   // SQLite LIKE is ASCII case-insensitive. Never accept new wildcard patterns: title
   // matching must be a plain phrase, not an accidental wildcard matching every article.
   // Keep legacy rules' existing behavior until the owner removes them.
-  for (const m of mutes) if (m.kind === 'word' && m.value.trim()) hidden.push({ title: { contains: m.value } });
+  for (const m of mutes) if (m.kind === 'word' && m.value.trim()) hidden.push({ title: textMatch({contains:m.value}) });
   return hidden.length ? { OR: [{ source: { type: 'manual' } }, { NOT: { OR: hidden } }] } : {};
 }
 
@@ -68,15 +69,27 @@ export const muteRoutes: FastifyPluginAsync<{ db: PrismaClient; now?: () => Date
 
       const userEmail = request.userEmail;
       const expiresAt = expiration(period ?? 'forever', now());
-      // Transaction prevents concurrent creates from evading the bounded rule count.
-      // Existing rules remain editable even at the limit.
-      const result = await db.$transaction(async tx => {
+      // Count+create is a predicate/row invariant, not only a uniqueness check.
+      // PostgreSQL's default Read Committed isolation permits two concurrent
+      // transactions to see the same count. Serializable preserves SQLite's
+      // original invariant; retry only a known serialization/duplicate race.
+      const write = () => db.$transaction(async tx => {
         const key = { userEmail_kind_value: { userEmail, kind, value } };
         const existing = await tx.mute.findUnique({ where: key, select: fields });
         if (existing) return period === undefined ? existing : tx.mute.update({ where: key, data: { paused: false, expiresAt }, select: fields });
         if (await tx.mute.count({ where: { userEmail } }) >= MAX_MUTE_RULES) return null;
         return tx.mute.create({ data: { userEmail, kind, value, expiresAt }, select: fields });
-      });
+      }, { isolationLevel: 'Serializable' });
+      let result: Awaited<ReturnType<typeof write>> = null;
+      for (let attempt=0;attempt<3;attempt++) {
+        try { result=await write(); break; }
+        catch(error) {
+          const code=String((error as {code?:unknown}|null)?.code??'');
+          if(code!=='P2034'&&code!=='P2002')throw error;
+          if(attempt===2)return reply.code(409).send({error:'Filters changed concurrently. Please retry.'});
+          await new Promise(resolve=>setTimeout(resolve,25*(attempt+1)));
+        }
+      }
       if (!result) return reply.code(409).send({ error: `You have ${MAX_MUTE_RULES} filters. Remove one before adding another.` });
       return result;
     },

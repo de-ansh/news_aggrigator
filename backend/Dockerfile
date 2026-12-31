@@ -9,7 +9,8 @@ COPY backend/package.json backend/
 RUN pnpm install --frozen-lockfile --filter backend
 
 COPY backend/ backend/
-RUN cd backend && pnpm exec prisma generate && mkdir -p data && chown node:node data
+ARG READER_DATABASE_ENGINE=sqlite
+RUN cd backend && node scripts/select-db-provider.mjs "$READER_DATABASE_ENGINE" && pnpm exec prisma generate && mkdir -p data && chown node:node data
 
 # shortcut: runs TypeScript through tsx instead of a compiled build, because `tsc` fails on pre-existing errors in jobs/extract-content.ts; switch to `pnpm build` + node once those are fixed.
 USER node

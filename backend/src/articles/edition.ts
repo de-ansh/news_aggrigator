@@ -77,7 +77,7 @@ export async function editionRoutes(app: FastifyInstance, { db }: { db: PrismaCl
       {OR:[{publishedAt:{gte:from,lte:to}},{publishedAt:null,createdAt:{gte:from,lte:to}}]},
       await muteFilter(db,request.userEmail),
     ]};
-    const rows=await db.article.findMany({where,take:EDITION_WINDOW+1,orderBy:[{publishedAt:'desc'},{createdAt:'desc'},{id:'desc'}],select:{
+    const rows=await db.article.findMany({where,take:EDITION_WINDOW+1,orderBy:[{publishedAt:{sort:'desc',nulls:'last'}},{createdAt:'desc'},{id:'desc'}],select:{
       id:true,title:true,canonicalUrl:true,sourceId:true,publishedAt:true,createdAt:true,source:{select:{title:true}},content:{select:{wordCount:true,fromFeed:true}},states:{where:{userEmail:request.userEmail},select:{isStarred:true}},
     }});
     const recent=rows.slice(0,EDITION_WINDOW).map(r=>({id:r.id,title:r.title.slice(0,1000),url:r.canonicalUrl,sourceId:r.sourceId,source:r.source.title.slice(0,200),published:(r.publishedAt??r.createdAt).toISOString(),read:false,saved:!!r.states[0]?.isStarred,full:!!r.content&&!r.content.fromFeed,words:r.content?.wordCount??null}));
