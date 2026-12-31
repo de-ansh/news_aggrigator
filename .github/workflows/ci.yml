@@ -41,6 +41,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter backend
       - run: pnpm --filter backend db:generate
       - run: pnpm --filter backend typecheck
+      - run: python3 -m unittest discover -s tools/postgres-rehearsal -p 'test_*.py'
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends espeak-ng
       - run: pnpm --filter backend test
         env:

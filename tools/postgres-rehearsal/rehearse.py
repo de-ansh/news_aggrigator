@@ -108,11 +108,15 @@ def pg_manifest(container,db,columns,user="postgres"):
     result={}
     for table in TABLES:
         with tempfile.TemporaryFile() as errors:
-            with subprocess.Popen(['docker','exec',container,'psql','-X','-U',user,'-d',db,'-A','-t','-v','ON_ERROR_STOP=1','-c','SELECT row_to_json(t)::text FROM '+ident(table)+' AS t'],stdout=subprocess.PIPE,stderr=errors) as proc:
+            with subprocess.Popen(['docker','exec',container,'psql','-X','-U',user,'-d',db,'-A','-t','-v','ON_ERROR_STOP=1','-v','FETCH_COUNT=100','-v','VERBOSITY=verbose','-c','SELECT row_to_json(t)::text FROM '+ident(table)+' AS t'],stdout=subprocess.PIPE,stderr=errors) as proc:
                 rows=([normalized(row[col],kind) for col,kind in columns[table]] for row in map(json.loads,proc.stdout))
                 result[table]=digest_rows(rows)
                 if proc.wait(timeout=120)!=0:
-                    raise RuntimeError('PostgreSQL manifest query failed')
+                    errors.seek(0)
+                    raw=errors.read().decode(errors='replace')
+                    code=re.search(r'ERROR:\s+([0-9A-Z]{5}):',raw)
+                    # No row/error text from a real database.
+                    raise RuntimeError('PostgreSQL manifest query failed for '+table+((' SQLSTATE '+code[1]) if code else ' (bounded client exited)'))
     return result
 
 def psql(container,db,sql):

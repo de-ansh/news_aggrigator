@@ -7,21 +7,25 @@ TABLES={'sources','articles','article_content','user_article_state','article_pro
 def command(args, **kwargs):
     return subprocess.run(args,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=kwargs.pop('timeout',180),**kwargs).stdout
 def sql_args(container, database, query=None):
-    args=['docker','exec','-i','-e','PGOPTIONS=-c statement_timeout=0 -c idle_in_transaction_session_timeout=0',container,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-U','reader_admin','-d',database]
+    args=['docker','exec','-i','-e','PGOPTIONS=-c statement_timeout=0 -c idle_in_transaction_session_timeout=0',container,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-v','FETCH_COUNT=100','-U','reader_admin','-d',database]
     return args+(['-c',query] if query else [])
 def query(container,db,statement):
     return command(sql_args(container,db,statement)).decode().splitlines()
 def manifest(container,db,snapshot=None):
-    prefix="BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; "
-    if snapshot:prefix+=f"SET TRANSACTION SNAPSHOT '{snapshot}'; "
+    prefix="BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n"
+    if snapshot:prefix+=f"SET TRANSACTION SNAPSHOT '{snapshot}';\n"
     tables=query(container,db,prefix+"SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename; COMMIT;")
     if set(tables)!=TABLES:raise ValueError('Unexpected schema; update the verified backup contract')
     result={}
     for table in tables:
         with tempfile.TemporaryFile() as errors:
-            with subprocess.Popen(sql_args(container,db,prefix+f'SELECT row_to_json(t)::text FROM public."{table}" AS t; COMMIT;'),stdout=subprocess.PIPE,stderr=errors) as proc:
+            # Send statements separately over stdin so psql's FETCH_COUNT
+            # cursor actually limits libpq buffering even for a huge table.
+            with subprocess.Popen(sql_args(container,db),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=errors) as proc:
+                proc.stdin.write((prefix+f'SELECT row_to_json(t)::text FROM public."{table}" AS t;\nCOMMIT;\n').encode())
+                proc.stdin.close()
                 digests=sorted(hashlib.sha256(line.removesuffix(b'\n')).digest() for line in proc.stdout)
-                if proc.wait(timeout=180)!=0:raise RuntimeError('Failed to read snapshot manifest')
+                if proc.wait(timeout=180)!=0:raise RuntimeError('Failed to read snapshot manifest: '+table)
                 result[table]=(len(digests),hashlib.sha256(b''.join(digests)).hexdigest())
     return result
 def main():
