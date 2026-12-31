@@ -41,7 +41,7 @@ INSERT INTO user_article_state(article_id,user_email,is_starred,notes) VALUES(1,
             current=mod.manifest(n,'reader')
             assert set(current)==set(baseline)|{'learning_progress'}
             assert all(current[k]==v for k,v in baseline.items()) and current['learning_progress'][0]==0
-            assert cmd(ps+['-Atc',"SELECT has_table_privilege('reader_app','learning_progress','SELECT,INSERT,UPDATE,DELETE') AND NOT has_table_privilege('reader_app','learning_progress','TRUNCATE') AND NOT has_schema_privilege('reader_app','public','CREATE')"]).strip()==b't'
+            assert cmd(ps+['-Atc',"SELECT has_table_privilege('reader_app','learning_progress','SELECT') AND has_table_privilege('reader_app','learning_progress','INSERT') AND has_table_privilege('reader_app','learning_progress','UPDATE') AND has_table_privilege('reader_app','learning_progress','DELETE') AND NOT has_table_privilege('reader_app','learning_progress','TRUNCATE') AND NOT has_schema_privilege('reader_app','public','CREATE')"]).strip()==b't'
             # Exercise the newly granted role; not admin.
             cmd(ps,input=b"""SET ROLE reader_app; INSERT INTO learning_progress(user_email,path_id,step_id,notes,updated_at) VALUES('owner@example.test','karpathy-ai-engineering','micrograd','Synthetic note',now()); RESET ROLE;""")
             after=cmd(['python3',str(script),'--source',n,'--image',a.db_image,'--output',str(d/'after.dump')],timeout=300)
