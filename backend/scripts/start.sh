@@ -4,6 +4,19 @@
 # Before each one, the database is copied to data/reader.db.before-<migration>, so a bad migration can be undone by hand.
 set -eu
 cd /app/backend
+# The build records the provider; PostgreSQL never runs SQLite manual SQL or
+# falls back to a local database. A dedicated migration operator initializes PG.
+provider=$(cat prisma/.reader-provider)
+case "$provider" in
+  postgresql)
+    test -n "${ADMIN_EMAIL:-}" || { echo "PostgreSQL deployment requires owner authentication" >&2; exit 1; }
+    test -n "${DATABASE_URL:-}" || { echo "Missing PostgreSQL database configuration" >&2; exit 1; }
+    export READER_DATABASE_ENGINE=postgresql
+    exec node_modules/.bin/tsx src/server.ts
+    ;;
+  sqlite) :;;
+  *) echo "Unrecognized database provider" >&2; exit 1;;
+esac
 applied=data/.applied-migrations
 touch "$applied"
 for f in prisma/manual/*.sql; do

@@ -6,6 +6,8 @@ import styles from '@/app/page.module.css';
 import {fetchEdition,type ReadingEdition,editionFeedRows} from '@/lib/edition';
 import {ENGINEERING_SECTION} from '@/lib/engineering-picks';
 import EngineeringPicks from '@/components/EngineeringPicks';
+import {STUDY_SECTION} from '@/lib/ihatereading-study';
+import StudyCollection from '@/components/StudyCollection';
 import Sidebar from '@/components/Sidebar';
 import MediumImport from '@/components/MediumImport';
 import SaveLink from '@/components/SaveLink';
@@ -37,13 +39,15 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
   useEffect(()=>{if(!section||allSources)return;let live=true;void fetchSources().then(list=>{if(live)setAllSources(list);}).catch(()=>{});return()=>{live=false;};},[section,allSources]);
   const [edition,setEdition]=useState<ReadingEdition|null>(null);
   const [sectionList,setSectionList]=useState<Section[]>([]);
-  const sections=sectionList.map(x=>x.name);
+  const sections=[...new Set([...sectionList.map(x=>x.name),STUDY_SECTION])];
+  const studyMode=!editionMode&&section===STUDY_SECTION;
   useEffect(()=>{let live=true;void fetchSections().then(list=>{if(live)setSectionList(list);}).catch(()=>{});return()=>{live=false;};},[]);
-  useEffect(()=>{const params=new URLSearchParams(location.search);const search=params.get('q');if(search)setQuery(search.slice(0,120));if(editionMode)return;const f=params.get('filter');if(f==='unread'||f==='starred')setFilter(f);const selected=params.get('section');if(selected&&selected.length<=40&&f!=='starred'){setSection(selected);const from=Number(params.get('source'));if(Number.isSafeInteger(from)&&from>0)setSource(from);}},[editionMode]);
+  const [addressReady,setAddressReady]=useState(false);
+  useEffect(()=>{setAddressReady(true);const params=new URLSearchParams(location.search);const search=params.get('q');if(search)setQuery(search.slice(0,120));if(editionMode)return;const f=params.get('filter');if(f==='unread'||f==='starred')setFilter(f);const selected=params.get('section');if(selected&&selected.length<=40&&f!=='starred'){setSection(selected);const from=Number(params.get('source'));if(selected===STUDY_SECTION)setFilter('all');else if(Number.isSafeInteger(from)&&from>0)setSource(from);}},[editionMode]);
   // The address follows the list, so a reload, the back button or a shared link keep it.
-  useEffect(()=>{if(editionMode)return;const next=feedAddress(location.search,{filter,section,source});if(next!==location.pathname+location.search)history.replaceState(history.state,'',next);},[editionMode,filter,section,source]);
-  const changeFilter=(value:Filter)=>{if(editionMode){window.location.assign('/?filter='+value);return;}if(value==='starred')setSection('');setFilter(value);};
-  const changeSection=(value:string)=>{if(editionMode){window.location.assign('/?section='+encodeURIComponent(value));return;}setSection(value);setSource(null);if(value&&filter==='starred')setFilter('all');};
+  useEffect(()=>{if(editionMode||!addressReady)return;const next=feedAddress(location.search,{filter,section,source});if(next!==location.pathname+location.search)history.replaceState(history.state,'',next);},[editionMode,addressReady,filter,section,source]);
+  const changeFilter=(value:Filter)=>{if(editionMode){window.location.assign('/?filter='+value);return;}if(value==='starred'||studyMode){setSection('');setSource(null);}setFilter(value);};
+  const changeSection=(value:string)=>{if(editionMode){window.location.assign('/?section='+encodeURIComponent(value));return;}setSection(value);setSource(null);if(value&&(filter==='starred'||value===STUDY_SECTION))setFilter('all');};
   const [query,setQuery]=useState('');
   const [layout,setLayout]=useState<FeedLayout>('list');
   const searchRef=useRef<HTMLInputElement>(null);
@@ -74,7 +78,8 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
     const id=++generation.current;
     const controller=new AbortController();
     more.current?.abort();more.current=null;nextOffset.current=0;savedCursor.current=null;loadedAt.current=null;
-    setArticles([]);setSelected(-1);setHasMore(false);setLoading(true);setLoadingMore(false);setError('');setActionError('');
+    setArticles([]);setSelected(-1);setHasMore(false);setLoading(!studyMode);setLoadingMore(false);setError('');setActionError('');
+    if(studyMode){setEdition(null);return()=>controller.abort();}
     const timer=setTimeout(async()=>{
       const before=new Date().toISOString();
       try{
@@ -87,7 +92,7 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
       finally{if(!controller.signal.aborted&&id===generation.current)setLoading(false);}
     },query.trim()?240:0);
     return()=>{clearTimeout(timer);controller.abort();more.current?.abort();more.current=null;};
-  },[filter,query,reload,section,source,editionMode]);
+  },[filter,query,reload,section,source,editionMode,studyMode]);
 
   const loadMore=useCallback(async()=>{
     if(editionMode||more.current||!hasMore||loading||(filter==='starred'&&!savedCursor.current))return;
@@ -145,7 +150,7 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
     window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key);
   },[articles,selected,filter,drawerOpen]);
 
-  const feedTitle=editionMode?'Daily edition':filter==='starred'?'Saved articles':section?(filter==='unread'?`Unread · ${section}`:section):filter==='unread'?'Unread articles':'Latest articles';
+  const feedTitle=studyMode?STUDY_SECTION:editionMode?'Daily edition':filter==='starred'?'Saved articles':section?(filter==='unread'?`Unread · ${section}`:section):filter==='unread'?'Unread articles':'Latest articles';
   const title=query.trim()?'Search results':feedTitle;
   return <div className={styles.pageWrapper}>
     <Sidebar activeEdition={editionMode} activeFilter={filter} onFilterChange={changeFilter} onDrawerChange={setDrawerOpen} sections={sections} activeSection={section} onSectionChange={changeSection}/>
@@ -156,43 +161,43 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
       </header>
       <main className={styles.main}>
         <nav aria-label="Reading shortcuts" className={styles.shortcuts}>
-          <Link href="/reading">My reading</Link><Link href="/library">Library</Link><Link href="/listen">Listen</Link><Link href="/inbox">Smart inbox</Link>
+          <Link href="/reading">My reading</Link><Link href="/library">Library</Link><Link href={'/?section='+encodeURIComponent(STUDY_SECTION)} onClick={e=>{if(!editionMode&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.button===0){e.preventDefault();changeSection(STUDY_SECTION);}}}>Study</Link><Link href="/listen">Listen</Link><Link href="/inbox">Smart inbox</Link>
         </nav>
         <header className={styles.feedHeading}>
           <div className={styles.titleBlock}>
             <h1>{title}</h1>
-            <p className={styles.feedContext}>{query.trim()?`${feedTitle} · `:''}{loading?'Loading feed…':error?'Feed unavailable':`${articles.length} ${articles.length===1?'article':'articles'} shown`}</p>
+            <p className={styles.feedContext}>{query.trim()?`${feedTitle} · `:''}{studyMode?'Books, roadmaps, tutorials and articles':loading?'Loading feed…':error?'Feed unavailable':`${articles.length} ${articles.length===1?'article':'articles'} shown`}</p>
           </div>
-          {!editionMode&&me?.isAdmin&&<details className={styles.importDetails}><summary><span aria-hidden="true">＋</span> Add article</summary><div className={styles.imports}><SaveLink/><MediumImport/><NewsletterImport/></div></details>}
+          {!editionMode&&!studyMode&&me?.isAdmin&&<details className={styles.importDetails}><summary><span aria-hidden="true">＋</span> Add article</summary><div className={styles.imports}><SaveLink/><MediumImport/><NewsletterImport/></div></details>}
         </header>
-        <ContinueArticle/>
+        {!studyMode&&<ContinueArticle/>}
         {editionMode&&edition&&<p className={styles.editionNotice}>Unread English stories from the past {edition.hours} hours · {edition.sourceCount} {edition.sourceCount===1?'source':'sources'} · Selected by technical title matches.</p>}
         {!editionMode&&section===ENGINEERING_SECTION&&<EngineeringPicks query={query}/>}
         <div className={styles.toolbar}>
           <div className={styles.search}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4" strokeLinecap="round"/></svg>
-            <input ref={searchRef} type="search" maxLength={120} aria-label="Search articles" placeholder={editionMode?"Search today’s picks":"Search your articles"} value={query} onChange={e=>setQuery(e.target.value)}/>
+            <input ref={searchRef} type="search" maxLength={120} aria-label={studyMode?'Search study resources':'Search articles'} placeholder={studyMode?'Search study resources':editionMode?"Search today’s picks":"Search your articles"} value={query} onChange={e=>setQuery(e.target.value)}/>
             {!query&&<kbd className={styles.searchKey} aria-hidden="true">/</kbd>}
           </div>
-          <div className={styles.toolbarRow}>
+          {!studyMode&&<div className={styles.toolbarRow}>
             <div className={styles.filters} role="group" aria-label="Article filter">{editionMode?<Link href="/" className={styles.sourceLink}>All articles</Link>:FILTERS.map(([value,label])=><button type="button" key={value} aria-pressed={filter===value} onClick={()=>changeFilter(value)}>{label}</button>)}</div>
             <Link href="/grouped" className={styles.sourceLink}>By source <span aria-hidden="true">→</span></Link>
-          </div>
+          </div>}
           <div className={styles.options}>
-            {!editionMode&&filter!=='starred'&&<Link href={section?`/failed?section=${encodeURIComponent(section)}`:'/failed'} className={styles.sourceLink}>Couldn&rsquo;t load <span aria-hidden="true">→</span></Link>}
-            {!editionMode&&me?.isAdmin&&filter!=='starred'&&!query.trim()&&<Link href="/sources#mute-filters" className={styles.sourceLink}>Mute filters</Link>}
+            {!editionMode&&!studyMode&&filter!=='starred'&&<Link href={section?`/failed?section=${encodeURIComponent(section)}`:'/failed'} className={styles.sourceLink}>Couldn&rsquo;t load <span aria-hidden="true">→</span></Link>}
+            {!editionMode&&!studyMode&&me?.isAdmin&&filter!=='starred'&&!query.trim()&&<Link href="/sources#mute-filters" className={styles.sourceLink}>Mute filters</Link>}
             {!editionMode&&sections.length>0&&<label className={styles.sectionControl}><span>Section</span><select aria-label="Filter by section" value={section} onChange={e=>changeSection(e.target.value)}><option value="">Everything</option>{sections.map(name=><option key={name} value={name}>{name}</option>)}</select></label>}
-            <div className={styles.layoutSwitch} role="group" aria-label="Article layout">
+            {!studyMode&&<div className={styles.layoutSwitch} role="group" aria-label="Article layout">
               <button type="button" aria-pressed={layout==='list'} onClick={()=>changeLayout('list')} title="Compact article list"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" strokeLinecap="round"/></svg>List</button>
               <button type="button" aria-pressed={layout==='cards'} onClick={()=>changeLayout('cards')} title="Expanded article cards"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/></svg>Cards</button>
-            </div>
+            </div>}
           </div>
         </div>
-        {!editionMode&&filter!=='starred'&&chips.length>0&&<div className={styles.sourceChips} role="group" aria-label={`Narrow ${section}`}>
+        {!editionMode&&!studyMode&&filter!=='starred'&&chips.length>0&&<div className={styles.sourceChips} role="group" aria-label={`Narrow ${section}`}>
           <button type="button" aria-pressed={source===null} onClick={()=>setSource(null)}>All</button>
           {chips.map(x=><button type="button" key={x.id} aria-pressed={source===x.id} onClick={()=>setSource(x.id)}>{x.title.startsWith(section+': ')?x.title.slice(section.length+2):x.title}</button>)}
         </div>}
-        <section aria-label={title} aria-busy={loading} className={styles.feed}>
+        {studyMode?<StudyCollection query={query}/>:<section aria-label={title} aria-busy={loading} className={styles.feed}>
           <div className={styles.resultsBar}>
             <span role="status">{loading?'Loading articles…':error?'Feed unavailable':query.trim()?`${articles.length} matching ${articles.length===1?'article':'articles'} shown`:`${editionMode?'Daily picks':filter==='unread'?'Unread':filter==='starred'?'Saved':'All'} · ${layout==='list'?'List':'Cards'}`}</span>
             {!editionMode&&me?.isAdmin&&!loading&&!query.trim()&&filter!=='starred'&&articles.some(a=>!a.is_read)&&<button type="button" className={styles.markAll} disabled={marking||loadingMore} onClick={()=>void markAll()}>{marking?'Marking…':'Mark all as read'}</button>}
@@ -220,7 +225,7 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
             </li>)}</ul>
             {hasMore?<button type="button" className={styles.loadMore} disabled={loadingMore||marking} onClick={()=>void loadMore()}>{loadingMore?'Loading…':'Load more articles'}</button>:<p className={styles.end}>You’ve reached the end.</p>}
           </>}
-        </section>
+        </section>}
         <FeedAside savedRevision={savedRevision} editionMode={editionMode}/>
       </main>
     </div>

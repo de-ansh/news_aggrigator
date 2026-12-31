@@ -9,3 +9,6 @@ backend/data
 
 **/drive.env
 **/auth.env
+
+**/postgres-app.env
+**/postgres-admin.env
