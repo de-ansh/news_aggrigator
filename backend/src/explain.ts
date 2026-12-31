@@ -274,7 +274,7 @@ function jobs<K, T>(within: number) {
   };
 }
 
-export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null; savedWriteMs?: number; answerWithinMs?: number }> = async (fastify, { db, embed, write, savedWriteMs = 20_000, answerWithinMs = 20_000 }) => {
+export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; write: Write | null; savedWriteMs?: number; answerWithinMs?: number; ahead?: (prepare: (id: number) => Promise<boolean>) => void }> = async (fastify, { db, embed, write, savedWriteMs = 20_000, answerWithinMs = 20_000, ahead }) => {
   const passages = new Map<string, string>();
   const plainWords = async (title: string, evidence: string, points:string[], ms: number) => {
     const lines=sourceSentences(evidence);
@@ -330,6 +330,15 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     }
     return { ...saved, evidence: sourceExcerpts(list, saved.mainPoint, evidence), sourceStructured: Boolean(saved.plain) };
   }
+
+  // Background preparation saves the same explanation a tap would (see explain-ahead.ts).
+  // shortcut: not shared with a tap's job, so a tap on the article being prepared does the work twice.
+  if (embed) ahead?.(async (id) => {
+    const article = await readSource(id);
+    const text = article?.content?.plainText?.trim();
+    if (!article || !text) return false;
+    return !('code' in await explainOne(id, article, text, fingerprint(article.title, text)));
+  });
 
   fastify.post<{ Params: { id: string } }>('/api/articles/:id/explain', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');

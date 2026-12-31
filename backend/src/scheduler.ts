@@ -7,7 +7,7 @@ import { fetchAllFeeds, extractPendingArticles } from './services/feed-service.j
 const FETCH_SCHEDULE = process.env.FETCH_CRON || '*/30 * * * *'; // Every 30 minutes
 const EXTRACT_SCHEDULE = process.env.EXTRACT_CRON || '*/5 * * * *'; // Every 5 minutes
 
-export function startScheduler() {
+export function startScheduler({ explainAhead }: { explainAhead?: () => Promise<number | null> } = {}) {
   startArticleLanguageBackfill(prisma, maintenance);
   console.log('Starting scheduler...');
   console.log(`  Fetch schedule: ${FETCH_SCHEDULE}`);
@@ -40,6 +40,16 @@ export function startScheduler() {
       console.log(`[Scheduler] Extract complete: ${result.success} success, ${result.failed} failed, ${result.deferred} deferred`);
     } catch (error) {
       console.error('[Scheduler] Extract error:', error);
+    }
+  }));
+
+  // One article at a time, sharing the maintenance lane so it never runs over extraction.
+  if (explainAhead) cron.schedule('*/3 * * * *', () => maintenance.schedule('explain', async () => {
+    try {
+      const id = await explainAhead();
+      if (id) console.log(`[Scheduler] Explanation prepared for article ${id}`);
+    } catch (error) {
+      console.error('[Scheduler] Explain-ahead error:', error);
     }
   }));
 

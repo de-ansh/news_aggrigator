@@ -39,6 +39,7 @@ import { speechAudioRoutes } from './services/speech-audio.js';
 import { newsletterRoutes } from './services/newsletter-routes.js';
 import { semanticRoutes, localEmbedding } from './services/semantic-search.js';
 import { explainRoutes, localWriter } from './explain.js';
+import { explainAhead, activity } from './explain-ahead.js';
 
 const fastify = Fastify({ logger: true });
 
@@ -51,6 +52,8 @@ await fastify.register(cors, {
 // In production, oauth2-proxy signs users in with Google and passes their email in X-Forwarded-Email; Caddy strips any copy
 // the browser sends, and only the proxy can reach this app. Without ADMIN_EMAIL (local dev) there is no login: everyone is admin.
 installOwnerAuth(fastify, process.env.ADMIN_EMAIL);
+// Background model work waits while the app is in use (health checks don't count).
+fastify.addHook('onRequest', async (request) => { if (request.url.startsWith('/api/')) activity.note(); });
 fastify.get('/healthz', async () => ({ ok: true }));
 
 async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
@@ -131,7 +134,8 @@ await fastify.register(newsletterRoutes, { db: prisma });
 await fastify.register(speechAudioRoutes, {});
 const embed = localEmbedding(process.env);
 await fastify.register(semanticRoutes, { db: prisma, embed });
-await fastify.register(explainRoutes, { db: prisma, embed, write: localWriter(process.env) });
+let prepareAhead: ((id: number) => Promise<boolean>) | undefined;
+await fastify.register(explainRoutes, { db: prisma, embed, write: localWriter(process.env), ahead: (p) => { prepareAhead = p; } });
 
 fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, reply) => {
   const article = await prisma.article.findUnique({
@@ -230,7 +234,7 @@ try {
   console.log(`Backend running at http://localhost:${PORT}`);
   
   // Start the scheduler for auto-fetching
-  startScheduler();
+  startScheduler({ explainAhead: prepareAhead && explainAhead({ db: prisma, prepare: prepareAhead, isQuiet: () => activity.quietFor(120_000) }) });
 } catch (err) {
   fastify.log.error(err);
   await disconnectPrisma();
