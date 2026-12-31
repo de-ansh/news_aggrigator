@@ -475,9 +475,6 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
 
   return (
     <div className={styles.layout}>
-      {panel.docked && outline.length > 0 && (
-        <Contents docked entries={outline} onPick={(d) => void openDest(d).catch(() => {})} onClose={panel.toggle} activeIndex={activeSection} />
-      )}
       <div className={styles.reader}>
         <div
           ref={stageRef}
@@ -686,6 +683,9 @@ export default function PdfReader({ bookId, title, fileId, token, data, startPos
           <Contents entries={outline} onPick={(d) => void openDest(d).catch(() => {})} onClose={panel.closeOverlay} activeIndex={activeSection} />
         )}
       </div>
+      {panel.docked && outline.length > 0 && (
+        <Contents docked entries={outline} onPick={(d) => void openDest(d).catch(() => {})} onClose={panel.toggle} activeIndex={activeSection} />
+      )}
     </div>
   );
 }

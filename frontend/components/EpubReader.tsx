@@ -489,7 +489,6 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
 
   return (
     <div className={styles.layout} style={themeVars}>
-      {panel.docked && toc.length > 0 && <Contents docked entries={toc} onPick={jump} onClose={panel.toggle} activeIndex={activeChapter} />}
       <div className={styles.reader}>
         <div className={styles.controls}>
           {toc.length > 0 && (
@@ -620,6 +619,7 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
           </div>
         )}
       </div>
+      {panel.docked && toc.length > 0 && <Contents docked entries={toc} onPick={jump} onClose={panel.toggle} activeIndex={activeChapter} />}
     </div>
   );
 }

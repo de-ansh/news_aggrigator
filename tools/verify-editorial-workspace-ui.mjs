@@ -82,9 +82,9 @@ try{
    if(shots&&width===390&&['/','/reading','/library','/listen','/vault','/sources'].includes(path))await page.screenshot({path:shots+'/workspace-'+(path.replaceAll('/','-')||'home')+'.png'});
    if(path!=='/'){
     const bar=page.getByRole('banner',{name:'Clean Reader navigation'});await bar.waitFor();
-    await bar.getByLabel('Navigate workspace').click();
+    const trigger=bar.getByLabel('Navigate workspace');assert.ok((await trigger.boundingBox()).x<(await bar.getByLabel('Clean Reader articles').boundingBox()).x,path+' workspace trigger should be left');await trigger.click();
     const menu=bar.getByRole('navigation',{name:'Workspace destinations'});await menu.waitFor();
-    await menu.getByRole('link',{name:'Manage sources',exact:true}).waitFor();
+    await menu.getByRole('link',{name:'Manage sources',exact:true}).waitFor();if(shots&&path==='/reading')await page.screenshot({path:shots+'/workspace-navigation-'+width+'-'+theme+'.png'});
     assert.ok(await menu.getByRole('link',{name:'Downloads',exact:true}).isVisible());
     await page.keyboard.press('Escape');await menu.waitFor({state:'hidden'});
    }

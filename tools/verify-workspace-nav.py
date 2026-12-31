@@ -45,7 +45,9 @@ with sync_playwright() as pw:
             page.wait_for_url(ORIGIN+path,timeout=90000)
             bar=page.locator('header[aria-label="Clean Reader navigation"]');bar.wait_for(timeout=90000)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),(width,path)
-            bar.get_by_label('Navigate workspace',exact=True).click()
+            trigger=bar.get_by_label('Navigate workspace',exact=True)
+            assert trigger.bounding_box()['x']<bar.get_by_label('Clean Reader articles').bounding_box()['x'],(width,path,'workspace menu not on left')
+            trigger.click()
             links=bar.get_by_role('navigation',name='Workspace destinations');links.wait_for()
             links.get_by_role('link',name='Manage sources',exact=True).wait_for(timeout=10000)
             assert links.get_by_role('link',name=label,exact=True).get_attribute('aria-current')=='page',(path,label)
@@ -56,9 +58,8 @@ with sync_playwright() as pw:
                 page.keyboard.press('Escape');links.wait_for(state='hidden');assert page.url==ORIGIN+path
         # Readers have their own compact menu rather than a second app header.
         page.goto(ORIGIN+'/article/1',wait_until='domcontentloaded');page.get_by_role('button',name='More actions',exact=True).count()
-        page.get_by_label('More actions',exact=True).click(timeout=90000)
-        page.get_by_role('button',name='Navigate workspace',exact=False).click()
-        nav=page.get_by_role('dialog',name='Go to page');nav.wait_for();assert nav.get_by_role('link',name='Articles',exact=True).get_attribute('aria-current')=='page'
+        page.get_by_role('button',name='Navigate workspace',exact=True).click(timeout=90000)
+        nav=page.get_by_role('dialog',name='Go to page');nav.wait_for();assert nav.bounding_box()['x']<2;assert nav.get_by_role('link',name='Articles',exact=True).get_attribute('aria-current')=='page'
         nav.get_by_role('link',name='My reading',exact=True).click();page.wait_for_url(ORIGIN+'/reading')
         page.goto(ORIGIN+'/book/10',wait_until='domcontentloaded');page.get_by_role('heading',name='Fictional book',exact=True).wait_for(timeout=90000)
         page.get_by_label('Navigate workspace',exact=True).click();links=page.get_by_role('navigation',name='Workspace destinations');links.wait_for();assert links.get_by_role('link',name='Book library',exact=True).get_attribute('aria-current')=='page'
