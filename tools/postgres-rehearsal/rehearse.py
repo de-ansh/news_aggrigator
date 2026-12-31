@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Disposable, synthetic-only SQLite -> PostgreSQL migration and dump/restore rehearsal.
+No input database path, no production connection string, no published ports.
+Use a previously installed immutable local test image. This is NOT a cutover tool.
+"""
+import argparse, datetime as dt, hashlib, io, json, pathlib, re, sqlite3, subprocess, tempfile, time, uuid, secrets
+
+ROOT=pathlib.Path(__file__).resolve().parents[2]
+TABLES=['sources','articles','article_content','user_article_state','article_progress','books','book_progress','book_marks','drive_logins','article_marks','collections','collection_books','collection_articles','mutes','article_explanations','listen_queues']
+T=1798704000123
+OWNER='owner@example.test'
+OTHER='other@example.test'
+
+def run(args,*,input=None,timeout=90):
+    return subprocess.run(args,input=input,stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=True,timeout=timeout).stdout
+
+def ident(value):
+    if not re.fullmatch(r'[a-z_][a-z_0-9]*', value): raise ValueError('Unexpected schema identifier')
+    return '"'+value+'"'
+
+def fixture(c):
+    c.execute('PRAGMA foreign_keys=ON')
+    def add(table,**values):
+        cols=list(values)
+        c.execute(f'INSERT INTO {ident(table)} ({",".join(map(ident,cols))}) VALUES ({",".join("?" for _ in cols)})', tuple(values.values()))
+    add('sources',id=17,feed_url='https://example.test/rss',title='Fixture café – 技術',section='Engineering Blogs · 2026',last_fetched_at=T,last_attempt_at=T,last_fetch_outcome='success',last_added_count=1,created_at=T)
+    add('articles',id=42,source_id=17,guid='fixture-42',title='Article café',canonical_url='https://example.test/article',published_at=T,status='extracted',language='eng',feed_html='<p>Fixture</p>',feed_media_links='[]',created_at=T)
+    add('articles',id=43,source_id=17,title='Pending example',canonical_url='https://example.test/pending',status='pending',attempts=2,next_try_at=T+300000,created_at=T)
+    add('article_content',id=91,article_id=42,clean_html='<p>Sample café</p>\n<pre>\\N</pre>',plain_text='Leading "quote"\nsecond line, বাংলা',word_count=8,from_feed=0,created_at=T)
+    add('user_article_state',id=51,article_id=42,user_email=OWNER,is_read=1,is_starred=1,notes='Private synthetic note\n\\N',read_at=T,starred_at=T)
+    add('user_article_state',id=52,article_id=42,user_email=OTHER,is_read=0,is_starred=0,notes=None)
+    add('article_progress',id=53,article_id=42,user_email=OWNER,fraction=.42,anchor=6,content_hash='fixture-hash',revision=8,updated_at=T)
+    add('books',id=61,user_email=OWNER,drive_file_id='synthetic-drive-book',title='Book café 📚',author='Fixture',mime_type='application/epub+zip',added_at=T)
+    add('book_progress',id=62,book_id=61,position='epubcfi(/6/4)',percent=.3333333333333333,finished=0,updated_at=T)
+    add('book_marks',id=63,book_id=61,kind='highlight',position='epubcfi(/6/4)',excerpt='Synthetic excerpt',note='Note',color='blue',created_at=T,updated_at=T)
+    add('drive_logins',user_email=OWNER,refresh_token='FAKE-ENCRYPTED-FIXTURE-NOT-A-CREDENTIAL',created_at=T,updated_at=T)
+    add('article_marks',id=71,article_id=42,user_email=OWNER,position='0-7',excerpt='Leading',note='Fixture note',color='pink',created_at=T,updated_at=T)
+    add('collections',id=81,user_email=OWNER,name='Research',name_key='research',created_at=T)
+    add('collection_books',collection_id=81,book_id=61)
+    add('collection_articles',collection_id=81,state_id=51)
+    add('mutes',id=82,user_email=OWNER,kind='source',value='17',created_at=T,paused=1,expires_at=T+86400000)
+    add('article_explanations',id=83,article_id=42,main_point='["Synthetic fact"]',key_terms='["fixture"]',plain='Synthetic explanation',input_hash='fixture-hash',created_at=T)
+    add('listen_queues',user_email=OWNER,article_ids='[42,43]',revision=4,updated_at=T)
+    for i in range(1000):
+        aid=1000+i
+        add('articles',id=aid,source_id=17,title=f'Synthetic article {i}',canonical_url=f'https://example.test/{aid}',status='extracted',language='eng',published_at=T-i,created_at=T)
+        add('article_content',id=3000+i,article_id=aid,plain_text=f'Synthetic content {i} '+('This is a fixture sentence. '*100),word_count=500,from_feed=i%2,created_at=T)
+    # Deleted high IDs must never be reused after migration.
+    add('articles',id=9000,source_id=17,title='Deleted fixture',canonical_url='https://example.test/deleted',created_at=T)
+    c.execute('DELETE FROM articles WHERE id=9000')
+    c.commit()
+
+def normalized(value,kind):
+    if value is None:return None
+    if kind=='DATETIME':
+        if isinstance(value,(int,float)):
+            instant=dt.datetime.fromtimestamp(value/1000,dt.timezone.utc)
+        elif isinstance(value,str):
+            try:
+                instant=dt.datetime.fromisoformat(value.replace('Z','+00:00'))
+                if instant.tzinfo is None:instant=instant.replace(tzinfo=dt.timezone.utc)
+            except ValueError as e:raise ValueError('Invalid timestamp') from e
+        else:raise ValueError('Unexpected timestamp')
+        return instant.astimezone(dt.timezone.utc).isoformat(timespec='milliseconds').replace('+00:00','Z')
+    if kind=='BOOLEAN':
+        if value not in (0,1,True,False):raise ValueError('Invalid boolean')
+        return bool(value)
+    if kind=='INTEGER':
+        if not isinstance(value,int) or isinstance(value,bool):raise ValueError('Invalid integer')
+        return value
+    if kind=='REAL':return float(value)
+    if kind=='TEXT':
+        if not isinstance(value,str) or '\x00' in value:raise ValueError('Invalid text; cannot silently truncate')
+        return value
+    raise ValueError('Unsupported type '+kind)
+
+def pg_cell(value):
+    if value is None:return '\\N'
+    if isinstance(value,bool):value='true' if value else 'false'
+    return '"'+str(value).replace('"','""')+'"'
+
+def schema(c):
+    tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+    if tables!=set(TABLES):raise ValueError('Unexpected SQLite tables; update migration order deliberately')
+    return {table:[(r[1],r[2].upper()) for r in c.execute('PRAGMA table_info('+ident(table)+')')] for table in TABLES}
+
+def digest_rows(rows):
+    hashes=sorted(hashlib.sha256(json.dumps(row,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode()).digest() for row in rows)
+    return len(hashes),hashlib.sha256(b''.join(hashes)).hexdigest()
+
+def sqlite_manifest(c,columns):
+    return {table:digest_rows([normalized(v,kind) for v,(_,kind) in zip(row,columns[table])] for row in c.execute('SELECT '+','.join(ident(col) for col,_ in columns[table])+' FROM '+ident(table))) for table in TABLES}
+
+def pg_manifest(container,db,columns):
+    result={}
+    for table in TABLES:
+        out=run(['docker','exec',container,'psql','-X','-U','postgres','-d',db,'-A','-t','-v','ON_ERROR_STOP=1','-c','SELECT row_to_json(t)::text FROM '+ident(table)+' AS t'])
+        result[table]=digest_rows([normalized(row[col],kind) for col,kind in columns[table]] for row in map(json.loads,out.decode().splitlines()))
+    return result
+
+def psql(container,db,sql):
+    return run(['docker','exec','-i',container,'psql','-X','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1','-q'],input=sql.encode())
+
+def copy_snapshot(c,columns,container,db):
+    # One all-or-nothing transaction. Every string is CSV quoted, including literal "\\N"; SQL NULL alone is unquoted.
+    sql=io.StringIO();sql.write("BEGIN;\nSET LOCAL TIME ZONE 'UTC';\n")
+    for table in TABLES:
+        names=','.join(ident(col) for col,_ in columns[table])
+        sql.write(f"COPY {ident(table)} ({names}) FROM STDIN WITH (FORMAT csv, NULL '\\N');\n")
+        for row in c.execute(f'SELECT {names} FROM {ident(table)}'):
+            sql.write(','.join(pg_cell(normalized(v,kind)) for v,(_,kind) in zip(row,columns[table]))+'\n')
+        sql.write('\\.\n')
+    for table,seq in c.execute('SELECT name,seq FROM sqlite_sequence'):
+        if table not in TABLES or not isinstance(seq,int) or seq<0:raise ValueError('Unexpected sequence')
+        sql.write(f"SELECT setval(pg_get_serial_sequence('{table}','id'), GREATEST({seq},COALESCE((SELECT max(id) FROM {ident(table)}),0),1), {str(seq>0).upper()});\n")
+    sql.write('COMMIT;\n')
+    psql(container,db,sql.getvalue())
+
+def main():
+    arg=argparse.ArgumentParser(description=__doc__)
+    arg.add_argument('--image',required=True,help='immutable local test image ID (sha256:...)')
+    arg.add_argument('--prisma',default=str(ROOT/'backend/node_modules/.bin/prisma'))
+    a=arg.parse_args()
+    if not re.fullmatch(r'sha256:[a-f0-9]{64}',a.image):raise SystemExit('Pass an immutable local image ID')
+    run(['docker','image','inspect',a.image])
+    container='reader-pg-rehearsal-'+uuid.uuid4().hex[:12]
+    with tempfile.TemporaryDirectory(prefix='reader-pg-rehearsal-') as td:
+        p=pathlib.Path(td);source=p/'synthetic.db';pgschema=p/'schema.prisma'
+        original=(ROOT/'backend/prisma/schema.prisma').read_text()
+        pg=re.sub(r'datasource db \{.*?\n\}', 'datasource db {\n  provider = "postgresql"\n  url = "postgresql://fixture:fixture@127.0.0.1:5432/fixture"\n}',original,count=1,flags=re.S)
+        if pg==original:raise ValueError('Cannot derive PostgreSQL schema')
+        pgschema.write_text(pg)
+        sqlite_ddl=run([a.prisma,'migrate','diff','--from-empty','--to-schema-datamodel',str(ROOT/'backend/prisma/schema.prisma'),'--script']).decode()
+        pg_ddl=run([a.prisma,'migrate','diff','--from-empty','--to-schema-datamodel',str(pgschema),'--script']).decode()
+        with sqlite3.connect(source) as c:
+            c.executescript(sqlite_ddl);fixture(c)
+        initial=hashlib.sha256(source.read_bytes()).hexdigest()
+        with sqlite3.connect(source.as_uri()+'?mode=ro',uri=True) as c:
+            c.execute('PRAGMA query_only=ON')
+            assert c.execute('PRAGMA quick_check').fetchall()==[('ok',)]
+            assert c.execute('PRAGMA foreign_key_check').fetchall()==[]
+            columns=schema(c);expected=sqlite_manifest(c,columns)
+            try:
+                run(['docker','run','--rm','-d','--name',container,'--label','reader.postgres-rehearsal=synthetic','--network','none','--memory','768m','--cpus','1','-e','POSTGRES_PASSWORD='+secrets.token_hex(24),a.image],timeout=60)
+                for _ in range(60):
+                    probe=subprocess.run(['docker','exec',container,'pg_isready','-U','postgres'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    if probe.returncode==0:break
+                    time.sleep(.5)
+                else:raise RuntimeError('Local rehearsal database not ready')
+                version=run(['docker','exec',container,'psql','-X','-U','postgres','-Atc','SHOW server_version']).decode().strip()
+                print('Isolated PostgreSQL:',version)
+                for db in ['reader_migration','reader_restore']:
+                    run(['docker','exec',container,'createdb','-U','postgres',db])
+                psql(container,'reader_migration',pg_ddl)
+                copy_snapshot(c,columns,container,'reader_migration')
+                assert pg_manifest(container,'reader_migration',columns)==expected,'Migration row/hash mismatch'
+                dump=run(['docker','exec',container,'pg_dump','-U','postgres','-F','c','reader_migration'],timeout=120)
+                run(['docker','exec','-i',container,'pg_restore','-U','postgres','-d','reader_restore','--exit-on-error'],input=dump,timeout=120)
+                assert pg_manifest(container,'reader_restore',columns)==expected,'Restore row/hash mismatch'
+                assert b'9000' in run(['docker','exec',container,'psql','-X','-U','postgres','-d','reader_restore','-Atc',"SELECT last_value FROM articles_id_seq"])
+                result=run(['docker','exec',container,'psql','-X','-U','postgres','-d','reader_restore','-Atc',"INSERT INTO articles(source_id,title,canonical_url) VALUES(17,'Fixture after restore','https://example.test/new') RETURNING id"])
+                assert result.splitlines()[0]==b'9001',result
+                print(f'PASS: {len(expected)} tables, {sum(n for n,_ in expected.values())} rows, per-table canonical SHA-256 parity after copy and pg_dump/pg_restore; next article ID 9001.')
+                # An extraction transaction holds an article-content row for four seconds;
+                # a separate connection must still read the saved state and update another owner's progress.
+                writer=subprocess.Popen(['docker','exec',container,'psql','-X','-U','postgres','-d','reader_restore','-v','ON_ERROR_STOP=1','-c',
+                    "SET application_name='reader_rehearsal_writer'; BEGIN; UPDATE article_content SET plain_text='temporary fixture' WHERE article_id=42; SELECT pg_sleep(4); ROLLBACK;"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                try:
+                    for _ in range(40):
+                        observed=run(['docker','exec',container,'psql','-X','-U','postgres','-d','reader_restore','-Atc',"SELECT count(*) FROM pg_stat_activity WHERE application_name='reader_rehearsal_writer' AND wait_event='PgSleep'"])
+                        if observed.strip()==b'1':break
+                        time.sleep(.05)
+                    else:raise AssertionError('Did not observe held transaction')
+                    started=time.monotonic()
+                    read=run(['docker','exec',container,'psql','-X','-U','postgres','-d','reader_restore','-Atc',"SET statement_timeout='1500ms'; SELECT count(*) FROM user_article_state WHERE user_email='owner@example.test' AND is_starred=true; UPDATE article_progress SET revision=revision+1 WHERE user_email='owner@example.test';"])
+                    elapsed=(time.monotonic()-started)*1000
+                    assert b'\n1\n' in read,read
+                    assert writer.poll() is None and elapsed<3000,'Reader was blocked by extraction'
+                    print(f'PASS: independent read and progress write finished in {elapsed:.0f}ms during a held extraction transaction.')
+                finally:
+                    assert writer.wait(timeout=15)==0
+
+            finally:
+                subprocess.run(['docker','rm','-f','-v',container],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
+        assert hashlib.sha256(source.read_bytes()).hexdigest()==initial,'Source modified'
+        with sqlite3.connect(source.as_uri()+'?mode=ro',uri=True) as c:assert sqlite_manifest(c,columns)==expected
+        print('PASS: original SQLite file byte-identical and independently readable; rollback baseline retained.')
+if __name__=='__main__':main()
