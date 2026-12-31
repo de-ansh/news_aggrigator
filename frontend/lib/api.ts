@@ -112,10 +112,11 @@ export async function prepareBackgroundAudio(parts: string[], signal: AbortSigna
   return {blob,offsets};
 }
 
-export async function fetchArticles(query?: string, limit = 50, offset = 0, options:{unread?:boolean;signal?:AbortSignal;section?:string}={}): Promise<Article[]> {
+export async function fetchArticles(query?: string, limit = 50, offset = 0, options:{unread?:boolean;signal?:AbortSignal;section?:string;source?:number}={}): Promise<Article[]> {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
   if (options.section) params.set('section', options.section);
+  if (options.section && options.source) params.set('source', String(options.source));
   params.set('limit', String(limit));
   params.set('offset', String(offset));
   if(options.unread)params.set('unread','1');

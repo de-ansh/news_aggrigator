@@ -36,6 +36,9 @@
 .sourceLink:hover { color:var(--accent); text-decoration:none; }
 .options { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; min-width:0; }
 .sectionControl { display:flex; align-items:center; gap:.5rem; color:var(--text-muted); font-size:.82rem; min-width:0; flex:1 1 12rem; max-width:320px; }
+.sourceChips { display:flex; flex-wrap:wrap; gap:.4rem; margin:0 0 1rem; }
+.sourceChips button { border:1px solid var(--border); border-radius:999px; padding:.3rem .8rem; min-height:36px; background:var(--bg); color:var(--text-muted); font:inherit; font-size:.85rem; cursor:pointer; }
+.sourceChips button[aria-pressed="true"] { background:var(--text); color:var(--bg); border-color:var(--text); }
 .sectionControl select { flex:1; min-width:0; max-width:100%; border:1px solid var(--border); border-radius:7px; padding:.42rem .55rem; min-height:44px; color:var(--text); background:var(--bg); font:inherit; font-size:.9rem; }
 .layoutSwitch { display:flex; align-items:center; margin-left:auto; border:1px solid var(--border); border-radius:8px; padding:2px; background:var(--bg-alt); flex:none; }
 .layoutSwitch button { display:flex; align-items:center; justify-content:center; gap:.3rem; color:var(--text-muted); border:1px solid transparent; border-radius:5px; background:none; font:inherit; font-size:.78rem; padding:0 .56rem; min-height:40px; }

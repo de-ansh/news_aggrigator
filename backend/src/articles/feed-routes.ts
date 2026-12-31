@@ -8,7 +8,7 @@ import { excerpts } from './excerpt.js';
 export async function articleFeedRoutes(app: FastifyInstance, { db, now = () => new Date() }: { db: PrismaClient; now?: () => Date }) {
   // Articles
   app.get<{
-    Querystring: { since?: string; limit?: string; offset?: string; q?: string; unread?: string; section?: string };
+    Querystring: { since?: string; limit?: string; offset?: string; q?: string; unread?: string; section?: string; source?: string };
   }>('/api/articles', async (request) => {
     const { since, limit = '50', offset = '0', unread, section } = request.query;
     const q = typeof request.query.q === 'string' ? request.query.q.trim() : undefined;
@@ -19,6 +19,9 @@ export async function articleFeedRoutes(app: FastifyInstance, { db, now = () => 
       where.publishedAt = { gt: new Date(since) };
     }
     if (section) where.source = { section };
+    // one source inside the section (a postmortem cause, say); never on its own
+    const sourceId = Number(request.query.source);
+    if (section && Number.isSafeInteger(sourceId) && sourceId > 0) where.sourceId = sourceId;
 
     const articles = await db.article.findMany({
       // Mutes tidy the list; a search still finds everything.

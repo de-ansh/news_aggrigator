@@ -1,7 +1,7 @@
 'use client';
 
 import {useState,useEffect,useCallback,useRef} from 'react';
-import {type Article,type Section,fetchArticles,fetchSections,fetchStarredPage,formatDate,getReadingTime,toggleArticleStar,markAllRead} from '@/lib/api';
+import {type Article,type Section,type Source,fetchSources,fetchArticles,fetchSections,fetchStarredPage,formatDate,getReadingTime,toggleArticleStar,markAllRead} from '@/lib/api';
 import styles from '@/app/page.module.css';
 import {fetchEdition,type ReadingEdition,editionFeedRows} from '@/lib/edition';
 import {ENGINEERING_SECTION} from '@/lib/engineering-picks';
@@ -13,7 +13,7 @@ import NewsletterImport from '@/components/NewsletterImport';
 import {useMe} from '@/lib/useMe';
 import Link from 'next/link';
 import {LIST_KEY} from '@/lib/reading';
-import {FEED_RETURN_KEY} from '@/lib/feed-return';
+import {FEED_RETURN_KEY,feedAddress} from '@/lib/feed-return';
 import FeedAside from '@/components/FeedAside';
 import ContinueArticle from '@/components/ContinueArticle';
 import {QueueButton} from '@/components/QueueButton';
@@ -29,13 +29,21 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
   const [articles,setArticles]=useState<FeedArticle[]>([]);
   const [filter,setFilter]=useState<Filter>('all');
   const [section,setSection]=useState('');
+  const [source,setSource]=useState<number|null>(null);
+  const [allSources,setAllSources]=useState<Source[]|null>(null);
+  // A small section (postmortems by cause) gets one chip per source; big ones keep the By source page.
+  const sectionSources=section&&allSources?allSources.filter(x=>x.section===section):[];
+  const chips=sectionSources.length>1&&sectionSources.length<=8?sectionSources:[];
+  useEffect(()=>{if(!section||allSources)return;let live=true;void fetchSources().then(list=>{if(live)setAllSources(list);}).catch(()=>{});return()=>{live=false;};},[section,allSources]);
   const [edition,setEdition]=useState<ReadingEdition|null>(null);
   const [sectionList,setSectionList]=useState<Section[]>([]);
   const sections=sectionList.map(x=>x.name);
   useEffect(()=>{let live=true;void fetchSections().then(list=>{if(live)setSectionList(list);}).catch(()=>{});return()=>{live=false;};},[]);
-  useEffect(()=>{const params=new URLSearchParams(location.search);const search=params.get('q');if(search)setQuery(search.slice(0,120));if(editionMode)return;const f=params.get('filter');if(f==='unread'||f==='starred')setFilter(f);const selected=params.get('section');if(selected&&selected.length<=40&&f!=='starred')setSection(selected);},[editionMode]);
+  useEffect(()=>{const params=new URLSearchParams(location.search);const search=params.get('q');if(search)setQuery(search.slice(0,120));if(editionMode)return;const f=params.get('filter');if(f==='unread'||f==='starred')setFilter(f);const selected=params.get('section');if(selected&&selected.length<=40&&f!=='starred'){setSection(selected);const from=Number(params.get('source'));if(Number.isSafeInteger(from)&&from>0)setSource(from);}},[editionMode]);
+  // The address follows the list, so a reload, the back button or a shared link keep it.
+  useEffect(()=>{if(editionMode)return;const next=feedAddress(location.search,{filter,section,source});if(next!==location.pathname+location.search)history.replaceState(history.state,'',next);},[editionMode,filter,section,source]);
   const changeFilter=(value:Filter)=>{if(editionMode){window.location.assign('/?filter='+value);return;}if(value==='starred')setSection('');setFilter(value);};
-  const changeSection=(value:string)=>{if(editionMode){window.location.assign('/?section='+encodeURIComponent(value));return;}setSection(value);if(value&&filter==='starred')setFilter('all');};
+  const changeSection=(value:string)=>{if(editionMode){window.location.assign('/?section='+encodeURIComponent(value));return;}setSection(value);setSource(null);if(value&&filter==='starred')setFilter('all');};
   const [query,setQuery]=useState('');
   const [layout,setLayout]=useState<FeedLayout>('list');
   const searchRef=useRef<HTMLInputElement>(null);
@@ -71,7 +79,7 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
       const before=new Date().toISOString();
       try{
         const daily=editionMode?await fetchEdition(controller.signal):null;
-        const result=daily?{items:editionFeedRows(daily,query),next:null}:filter==='starred'?await fetchStarredPage(query.trim(),PAGE_SIZE,null,controller.signal):{items:await fetchArticles(query.trim(),PAGE_SIZE,0,{unread:filter==='unread',signal:controller.signal,section:section||undefined}),next:null};
+        const result=daily?{items:editionFeedRows(daily,query),next:null}:filter==='starred'?await fetchStarredPage(query.trim(),PAGE_SIZE,null,controller.signal):{items:await fetchArticles(query.trim(),PAGE_SIZE,0,{unread:filter==='unread',signal:controller.signal,section:section||undefined,source:source??undefined}),next:null};
         const data=result.items;
         if(controller.signal.aborted||id!==generation.current)return;
         setEdition(daily);loadedAt.current=before;nextOffset.current=data.length;savedCursor.current=result.next;setArticles(data);setHasMore(!editionMode&&(filter==='starred'?Boolean(result.next):data.length===PAGE_SIZE));
@@ -79,7 +87,7 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
       finally{if(!controller.signal.aborted&&id===generation.current)setLoading(false);}
     },query.trim()?240:0);
     return()=>{clearTimeout(timer);controller.abort();more.current?.abort();more.current=null;};
-  },[filter,query,reload,section,editionMode]);
+  },[filter,query,reload,section,source,editionMode]);
 
   const loadMore=useCallback(async()=>{
     if(editionMode||more.current||!hasMore||loading||(filter==='starred'&&!savedCursor.current))return;
@@ -87,7 +95,7 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
     const id=generation.current;
     setLoadingMore(true);setActionError('');
     try{
-      const result=filter==='starred'?await fetchStarredPage(query.trim(),PAGE_SIZE,savedCursor.current,controller.signal):{items:await fetchArticles(query.trim(),PAGE_SIZE,nextOffset.current,{unread:filter==='unread',signal:controller.signal,section:section||undefined}),next:null};
+      const result=filter==='starred'?await fetchStarredPage(query.trim(),PAGE_SIZE,savedCursor.current,controller.signal):{items:await fetchArticles(query.trim(),PAGE_SIZE,nextOffset.current,{unread:filter==='unread',signal:controller.signal,section:section||undefined,source:source??undefined}),next:null};
       const data=result.items;
       if(controller.signal.aborted||id!==generation.current)return;
       nextOffset.current+=data.length;savedCursor.current=result.next;
@@ -95,7 +103,7 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
       setHasMore(filter==='starred'?Boolean(result.next):data.length===PAGE_SIZE);
     }catch{if(!controller.signal.aborted&&id===generation.current)setActionError('Could not load more articles. Try again.');}
     finally{if(more.current===controller){more.current=null;setLoadingMore(false);}}
-  },[articles.length,filter,hasMore,loading,query,section,editionMode]);
+  },[articles.length,filter,hasMore,loading,query,section,source,editionMode]);
 
   const markAll=async()=>{
     const before=loadedAt.current;
@@ -179,6 +187,10 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
             </div>
           </div>
         </div>
+        {!editionMode&&filter!=='starred'&&chips.length>0&&<div className={styles.sourceChips} role="group" aria-label={`Narrow ${section}`}>
+          <button type="button" aria-pressed={source===null} onClick={()=>setSource(null)}>All</button>
+          {chips.map(x=><button type="button" key={x.id} aria-pressed={source===x.id} onClick={()=>setSource(x.id)}>{x.title.startsWith(section+': ')?x.title.slice(section.length+2):x.title}</button>)}
+        </div>}
         <section aria-label={title} aria-busy={loading} className={styles.feed}>
           <div className={styles.resultsBar}>
             <span role="status">{loading?'Loading articles…':error?'Feed unavailable':query.trim()?`${articles.length} matching ${articles.length===1?'article':'articles'} shown`:`${editionMode?'Daily picks':filter==='unread'?'Unread':filter==='starred'?'Saved':'All'} · ${layout==='list'?'List':'Cards'}`}</span>
