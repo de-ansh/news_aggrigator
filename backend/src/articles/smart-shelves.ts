@@ -1,3 +1,4 @@
+import {textMatch} from '../lib/text-match.js';
 import type { FastifyInstance } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { feedWhere } from './feed-filter.js';
@@ -15,9 +16,9 @@ const aiSignals = [
   'model inference', 'fine-tuning', 'prompt engineering', 'AI evaluation', 'AI engineering',
 ];
 const aiTitleHint: Prisma.ArticleWhereInput = { OR: [
-  ...aiSignals.map(contains => ({ title: { contains } })),
-  { title: { startsWith: 'AI ' } }, { title: { contains: ' AI ' } },
-  { title: { endsWith: ' AI' } },
+  ...aiSignals.map(contains => ({ title: textMatch({contains}) })),
+  { title: textMatch({startsWith:'AI '}) }, { title: textMatch({contains:' AI '}) },
+  { title: textMatch({endsWith:' AI'}) },
 ] };
 
 export async function smartShelfRoutes(app: FastifyInstance, { db }: { db: PrismaClient }) {

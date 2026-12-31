@@ -1,3 +1,4 @@
+import {textMatch} from '../lib/text-match.js';
 import type {FastifyInstance} from 'fastify';
 import type {Prisma,PrismaClient} from '@prisma/client';
 import {excerpts} from './excerpt.js';
@@ -25,14 +26,14 @@ export async function savedFeedRoutes(app:FastifyInstance,{db}:{db:PrismaClient}
     const boundary=cursor===undefined?null:decode(cursor);
     if(cursor!==undefined&&!boundary)return reply.code(400).send({error:'Invalid saved article cursor'});
     const clauses:Prisma.UserArticleStateWhereInput[]=[];
-    if(q.trim()){const match={contains:q.trim()};clauses.push({article:{OR:[{title:match},{content:{plainText:match}}]}});}
+    if(q.trim()){const match=textMatch({contains:q.trim()});clauses.push({article:{OR:[{title:match},{content:{plainText:match}}]}});}
     if(boundary){
       const at=boundary.at?new Date(boundary.at):null;
       clauses.push(at?{OR:[{starredAt:{lt:at}},{starredAt:at,id:{lt:boundary.id}},{starredAt:null}]}:{starredAt:null,id:{lt:boundary.id}});
     }
     const size=Number(limit);
     const rows=await db.userArticleState.findMany({
-      where:{userEmail:req.userEmail,isStarred:true,AND:clauses},orderBy:[{starredAt:'desc'},{id:'desc'}],take:size+1,
+      where:{userEmail:req.userEmail,isStarred:true,AND:clauses},orderBy:[{starredAt:{sort:'desc',nulls:'last'}},{id:'desc'}],take:size+1,
       select:{id:true,isRead:true,starredAt:true,article:{select:{id:true,sourceId:true,guid:true,title:true,canonicalUrl:true,publishedAt:true,status:true,createdAt:true,feedMediaLinks:true,source:{select:{title:true}},content:{select:{leadImage:true,author:true,wordCount:true,mediaLinks:true}}}}}
     });
     const page=rows.slice(0,size),last=page.at(-1);

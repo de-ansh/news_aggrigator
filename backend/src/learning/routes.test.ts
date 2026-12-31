@@ -24,8 +24,15 @@ test('additive migration preserves existing saved state and is idempotent',async
   // Rehearse old schema: only drop the newly introduced empty table from a disposable fixture.
   await db.$executeRawUnsafe('DROP TABLE learning_progress');
   const b=fileURLToPath(new URL('../..',import.meta.url));
-  for(let i=0;i<2;i++)execFileSync(b+'/node_modules/.bin/prisma',['db','execute','--url',f.url,'--file',b+'/prisma/manual/2027-01-18-learning-progress.sql'],{cwd:b,stdio:'pipe'});
+  const dir=f.url.startsWith('postgresql:')?'postgres':'manual';
+  for(let i=0;i<2;i++)execFileSync(b+'/node_modules/.bin/prisma',['db','execute','--url',f.url,'--file',b+'/prisma/'+dir+'/2027-01-18-learning-progress.sql'],{cwd:b,stdio:'pipe'});
   assert.equal(await db.learningProgress.count(),0);assert.equal(await db.userArticleState.count({where:{articleId:article.id,isStarred:true,notes:'Existing synthetic note'}}),1);
+  if(dir==='postgres'){
+   await db.$executeRawUnsafe('DROP TABLE learning_progress');
+   await db.$executeRawUnsafe('CREATE TABLE learning_progress (wrong integer)');
+   assert.throws(()=>execFileSync(b+'/node_modules/.bin/prisma',['db','execute','--url',f.url,'--file',b+'/prisma/postgres/2027-01-18-learning-progress.sql'],{cwd:b,stdio:'pipe'}));
+   assert.equal(await db.userArticleState.count({where:{articleId:article.id,isStarred:true,notes:'Existing synthetic note'}}),1);
+  }
  }finally{await f.cleanup()}
 });
 test('private learning progress and notes are revision-safe, owner-isolated, idempotent and no-store',async()=>{

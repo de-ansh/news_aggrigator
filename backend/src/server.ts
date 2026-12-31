@@ -52,7 +52,13 @@ await fastify.register(cors, {
 // In production, oauth2-proxy signs users in with Google and passes their email in X-Forwarded-Email; Caddy strips any copy
 // the browser sends, and only the proxy can reach this app. Without ADMIN_EMAIL (local dev) there is no login: everyone is admin.
 installOwnerAuth(fastify, process.env.ADMIN_EMAIL);
-fastify.get('/healthz', async () => ({ ok: true }));
+fastify.get('/healthz', async (_request, reply) => {
+  if (process.env.READER_DATABASE_ENGINE === 'postgresql') {
+    try { await prisma.$queryRaw`SELECT 1`; }
+    catch { return reply.code(503).send({ ok: false }); }
+  }
+  return { ok: true };
+});
 
 async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
   if (!request.isAdmin) return reply.status(403).send({ error: 'Admins only' });
@@ -228,6 +234,9 @@ try {
   // Fill the first pages before accepting requests; continue older rows in
   // small scheduled batches, and keep the app available if classification fails.
   try { await classifyUnclassifiedArticles(prisma, 100); } catch { console.warn('[Language] Initial classification deferred.'); }
+  if (process.env.READER_DATABASE_ENGINE === 'postgresql') {
+    await prisma.source.findFirst({ select: { id: true } });
+  }
   await fastify.listen({ port: PORT, host: '0.0.0.0' });
   console.log(`Backend running at http://localhost:${PORT}`);
   

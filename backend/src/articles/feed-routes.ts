@@ -28,7 +28,7 @@ export async function articleFeedRoutes(app: FastifyInstance, { db, now = () => 
         content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
         states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
       },
-      orderBy: [{ publishedAt: 'desc' },{id:'desc'}],
+      orderBy: [{ publishedAt: {sort:'desc',nulls:'last'} },{id:'desc'}],
       take: parseInt(limit),
       skip: parseInt(offset),
     });
@@ -65,7 +65,7 @@ export async function articleFeedRoutes(app: FastifyInstance, { db, now = () => 
             content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
             states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
           },
-          orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+          orderBy: [{ publishedAt: {sort:'desc',nulls:'last'} }, { id: 'desc' }],
           take: 10,
         },
         _count: {
@@ -122,7 +122,7 @@ export async function articleFeedRoutes(app: FastifyInstance, { db, now = () => 
         content: { select: { leadImage: true, author: true, wordCount: true, mediaLinks: true } },
         states: { where: { userEmail: request.userEmail }, select: { isRead: true, isStarred: true } },
       },
-      orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ publishedAt: {sort:'desc',nulls:'last'} }, { id: 'desc' }],
       take: parseInt(limit),
       skip: parseInt(offset),
     });

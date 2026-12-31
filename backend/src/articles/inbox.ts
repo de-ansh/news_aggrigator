@@ -77,7 +77,7 @@ export async function inboxRoutes(app: FastifyInstance, { db }: { db: PrismaClie
     const selection = { ...feedWhere(request.userEmail,state), status: 'extracted', ...(source ? { sourceId: source } : {}) };
     const where: Prisma.ArticleWhereInput = state === 'saved' ? selection : { AND: [selection, await muteFilter(db, request.userEmail)] };
     const [rows, sources] = await Promise.all([
-      db.article.findMany({ where, take: WINDOW+1, orderBy: [{ publishedAt: 'desc' }, {createdAt:'desc'}, {id:'desc'}],
+      db.article.findMany({ where, take: WINDOW+1, orderBy: [{ publishedAt: {sort:'desc',nulls:'last'} }, {createdAt:'desc'}, {id:'desc'}],
         select: { id:true,title:true,canonicalUrl:true,sourceId:true,publishedAt:true,createdAt:true,
           source:{select:{title:true}}, content:{select:{wordCount:true,fromFeed:true}},
           states:{where:{userEmail:request.userEmail},select:{isRead:true,isStarred:true}} } }),
