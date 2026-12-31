@@ -258,3 +258,17 @@ model ListenQueue {
 
   @@map("listen_queues")
 }
+
+// Static curated lessons; row keys and revisions are owner-scoped, never course-wide.
+model LearningProgress {
+  userEmail String   @map("user_email")
+  pathId    String   @map("path_id")
+  stepId    String   @map("step_id")
+  status    String   @default("not_started")
+  notes     String   @default("")
+  revision  Int      @default(1)
+  updatedAt DateTime @map("updated_at")
+
+  @@id([userEmail,pathId,stepId])
+  @@map("learning_progress")
+}

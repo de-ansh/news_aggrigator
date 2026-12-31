@@ -40,6 +40,7 @@ export default function ReadingPage(){
     <h1 className={styles.title}>My reading</h1><p><Link href="/semantic">Find by meaning →</Link><> · <Link href="/listen">Listening queue ({items.length}){status==='conflict'?' · review changes':''}</Link></></p><p className={styles.subtitle}>Pick up where you left off. Your books, saved articles and listening list, together.</p>
     {loading?<p>Loading…</p>:<>
       {partial&&<p className={styles.empty} role="status">Some items could not be loaded. Showing the available library.</p>}
+      <section className={styles.section}><div className={styles.sectionHeading}><h2>Learning paths</h2><Link href="/reading/learning">Continue learning →</Link></div><p className={styles.meta}>Build AI engineering skills with ordered, practical projects and private notes.</p></section>
       <div className={styles.readingGrid}><div className={styles.readingColumn}>
       <section className={styles.section}><div className={styles.sectionHeading}><h2>Continue reading</h2><Link href="/reading/history">Reading history</Link></div>
         {ongoing.length?ongoing.map(row):<p className={styles.empty}>Start a book or article and it will appear here.</p>}</section>

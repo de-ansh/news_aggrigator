@@ -1,7 +1,7 @@
 export type WorkspaceDestination = { href: string; label: string; admin?: true };
 export const WORKSPACE_GROUPS: {label: string; links: WorkspaceDestination[]}[] = [
   {label:'Browse',links:[{href:'/',label:'Articles'},{href:'/edition',label:'Daily edition'},{href:'/inbox',label:'Smart inbox'},{href:'/grouped',label:'By source'}]},
-  {label:'Your reading',links:[{href:'/reading',label:'My reading'},{href:'/reading/shelves',label:'Smart shelves'},{href:'/reading/history',label:'Reading history'},{href:'/reading/saved',label:'Saved articles'},{href:'/reading/downloads',label:'Downloads'},{href:'/library',label:'Book library'},{href:'/listen',label:'Listening queue'},{href:'/vault',label:'Knowledge Vault'},{href:'/semantic',label:'Find by meaning'}]},
+  {label:'Your reading',links:[{href:'/reading',label:'My reading'},{href:'/reading/shelves',label:'Smart shelves'},{href:'/reading/learning',label:'Learning paths'},{href:'/reading/history',label:'Reading history'},{href:'/reading/saved',label:'Saved articles'},{href:'/reading/downloads',label:'Downloads'},{href:'/library',label:'Book library'},{href:'/listen',label:'Listening queue'},{href:'/vault',label:'Knowledge Vault'},{href:'/semantic',label:'Find by meaning'}]},
   {label:'Manage',links:[{href:'/stats',label:'Reading stats'},{href:'/save',label:'Add article',admin:true},{href:'/sources',label:'Manage sources',admin:true}]},
 ];
 export const WORKSPACE_PRIMARY = [

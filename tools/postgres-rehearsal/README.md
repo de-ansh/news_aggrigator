@@ -73,3 +73,32 @@ deployment controller and daily encrypted Drive workflow call this verified
 helper before enabling PostgreSQL, preserve the app-role setup and migration
 history, and retain the old SQLite backup. Never automatically roll back to
 SQLite after accepting PostgreSQL writes.
+
+## Learning Paths additive PostgreSQL migration
+
+The active database has 16 tables before Learning Paths. The reviewed SQL in
+`backend/prisma/postgres/2027-01-18-learning-progress.sql` adds the one
+owner-scoped composite-key table and validates existing shape and defaults on
+a repeat invocation. The previous SQLite migration remains for SQLite
+rehearsal/recovery only. No SQLite SQL should run on PostgreSQL.
+
+`qualify-learning-migration.py` uses the already qualified *old* application
+image and the exact rootless PG image. It checks the 16-table independent dump
+restore, adds the table idempotently, verifies all pre-existing table hashes
+are unchanged, checks restricted role grants, writes synthetic study progress,
+and independently restores the 17-table dump. The verified backup helper
+admits exactly these two known table sets during transition and still rejects
+any unknown schema. The portable PG API suite also runs the live learning
+owner-isolation, CAS, and additive migration tests.
+
+The installed production controller holds schema and backup contract changes.
+After explicit review, install the exact new verified-backup helper first
+(compatible with both 16/17 tables) with root-owned rollback copy, verify a
+current pre-migration PostgreSQL backup/restore, and apply only this reviewed
+additive PG SQL as reader_admin. Preserve the existing private database and
+role restrictions. Validate the column and primary key contract, test the
+candidate image and owner authorization, verify a fresh 17-table restore, and
+update the admitted schema marker with the exact candidate schema digest.
+Do not run SQLite SQL, swap back to SQLite, loosen checks, or auto-rollback
+database contents once PostgreSQL writes continue. If app activation fails,
+keep the additive table and revert only to a compatible previous PG app.

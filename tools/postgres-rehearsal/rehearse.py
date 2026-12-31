@@ -6,7 +6,7 @@ Use a previously installed immutable local test image. This is NOT a cutover too
 import argparse, base64, datetime as dt, hashlib, json, pathlib, re, sqlite3, subprocess, tempfile, time, uuid, secrets, random
 
 ROOT=pathlib.Path(__file__).resolve().parents[2]
-TABLES=['sources','articles','article_content','user_article_state','article_progress','books','book_progress','book_marks','drive_logins','article_marks','collections','collection_books','collection_articles','mutes','article_explanations','listen_queues']
+TABLES=['sources','articles','article_content','user_article_state','article_progress','books','book_progress','book_marks','drive_logins','article_marks','collections','collection_books','collection_articles','mutes','article_explanations','listen_queues','learning_progress']
 T=1798704000123
 OWNER='owner@example.test'
 OTHER='other@example.test'
@@ -41,6 +41,7 @@ def fixture(c, full_size=False):
     add('mutes',id=82,user_email=OWNER,kind='source',value='17',created_at=T,paused=1,expires_at=T+86400000)
     add('article_explanations',id=83,article_id=42,main_point='["Synthetic fact"]',key_terms='["fixture"]',plain='Synthetic explanation',input_hash='fixture-hash',created_at=T)
     add('listen_queues',user_email=OWNER,article_ids='[42,43]',revision=4,updated_at=T)
+    add('learning_progress',user_email=OWNER,path_id='karpathy-ai-engineering',step_id='micrograd',status='in_progress',notes='Synthetic study note café',revision=2,updated_at=T)
     count=30600 if full_size else 1000
     extracted=25900 if full_size else count
     rng=random.Random(431)

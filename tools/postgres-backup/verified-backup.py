@@ -3,7 +3,9 @@
 No raw rows or credentials are emitted. The target must be an exact reviewed local image.
 """
 import argparse, hashlib, os, pathlib, re, secrets, subprocess, tempfile, time, uuid
-TABLES={'sources','articles','article_content','user_article_state','article_progress','books','book_progress','book_marks','drive_logins','article_marks','collections','collection_books','collection_articles','mutes','article_explanations','listen_queues'}
+BASE_TABLES=frozenset({'sources','articles','article_content','user_article_state','article_progress','books','book_progress','book_marks','drive_logins','article_marks','collections','collection_books','collection_articles','mutes','article_explanations','listen_queues'})
+# Explicit two-version transition. No arbitrary or unreviewed table accepted.
+SUPPORTED_TABLES=(BASE_TABLES, BASE_TABLES|{'learning_progress'})
 def command(args, **kwargs):
     return subprocess.run(args,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=kwargs.pop('timeout',180),**kwargs).stdout
 def sql_args(container, database, query=None):
@@ -15,7 +17,7 @@ def manifest(container,db,snapshot=None):
     prefix="BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n"
     if snapshot:prefix+=f"SET TRANSACTION SNAPSHOT '{snapshot}';\n"
     tables=query(container,db,prefix+"SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename; COMMIT;")
-    if set(tables)!=TABLES:raise ValueError('Unexpected schema; update the verified backup contract')
+    if frozenset(tables) not in SUPPORTED_TABLES:raise ValueError('Unexpected schema; update the verified backup contract')
     result={}
     for table in tables:
         with tempfile.TemporaryFile() as errors:
