@@ -1,4 +1,5 @@
 import { sqliteWrite } from './lib/sqlite-write.js';
+import {stopPublisherWorker} from './services/publisher-worker-client.js';
 import { publicDestination } from './services/public-fetch.js';
 import { SCALE_ENGINEER_BLOG } from './services/scale-engineer.js';
 import { articleMedia } from './services/article-media.js';
@@ -213,6 +214,7 @@ fastify.get('/api/stats', async () => {
 const PORT = parseInt(process.env.PORT || '4000');
 
 const shutdown = async () => {
+  stopPublisherWorker();
   await disconnectPrisma();
   process.exit(0);
 };

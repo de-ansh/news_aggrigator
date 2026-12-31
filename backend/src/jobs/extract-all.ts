@@ -18,10 +18,12 @@ async function extractAll() {
     totalSuccess += result.success;
     totalFailed += result.failed;
     
-    console.log(`  ✓ ${result.success} success, ${result.failed} failed`);
+    console.log(`  ✓ ${result.success} success, ${result.failed} failed, ${result.deferred} deferred`);
     console.log(`  Total: ${totalSuccess} extracted, ${totalFailed} failed\n`);
     
     stats = await getStats();
+    const due=await prisma.article.findFirst({where:{status:'pending',OR:[{nextTryAt:null},{nextTryAt:{lte:new Date()}}]},select:{id:true}});
+    if(!due)break; // A queue of only deferred rows must not spin forever.
     batch++;
     
     // Small delay between batches

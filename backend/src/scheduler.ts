@@ -37,7 +37,7 @@ export function startScheduler() {
       if (!pending) return;
       console.log('[Scheduler] Extracting...');
       const result = await extractPendingArticles(25);
-      console.log(`[Scheduler] Extract complete: ${result.success} success, ${result.failed} failed`);
+      console.log(`[Scheduler] Extract complete: ${result.success} success, ${result.failed} failed, ${result.deferred} deferred`);
     } catch (error) {
       console.error('[Scheduler] Extract error:', error);
     }
