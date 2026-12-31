@@ -112,10 +112,11 @@ export async function prepareBackgroundAudio(parts: string[], signal: AbortSigna
   return {blob,offsets};
 }
 
-export async function fetchArticles(query?: string, limit = 50, offset = 0, options:{unread?:boolean;signal?:AbortSignal;section?:string}={}): Promise<Article[]> {
+export async function fetchArticles(query?: string, limit = 50, offset = 0, options:{unread?:boolean;signal?:AbortSignal;section?:string;source?:number}={}): Promise<Article[]> {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
   if (options.section) params.set('section', options.section);
+  if (options.section && options.source) params.set('source', String(options.source));
   params.set('limit', String(limit));
   params.set('offset', String(offset));
   if(options.unread)params.set('unread','1');
@@ -472,3 +473,8 @@ export const renameCollection = (id: number, name: string) => collectionsCall<{ 
 export const deleteCollection = (id: number) => collectionsCall<{ success: boolean }>(`/${id}`, { method: 'DELETE' });
 export const setInCollection = (id: number, bookId: number, inIt: boolean) =>
   collectionsCall<{ success: boolean }>(`/${id}/books/${bookId}`, { method: inIt ? 'PUT' : 'DELETE' });
+
+export type FailedArticle = { id: number; title: string; canonical_url: string; published_at: string | null; source_title: string };
+export const fetchFailedArticles = (section = '', offset = 0) =>
+  call<{ total: number; items: FailedArticle[] }>(`/api/articles/failed?${new URLSearchParams({ ...(section ? { section } : {}), offset: String(offset) })}`);
+export const retryArticle = (id: number) => call<{ queued: true }>(`/api/articles/${id}/retry`, { method: 'POST' });
