@@ -179,6 +179,7 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
             <Link href="/grouped" className={styles.sourceLink}>By source <span aria-hidden="true">→</span></Link>
           </div>
           <div className={styles.options}>
+            {!editionMode&&filter!=='starred'&&<Link href={section?`/failed?section=${encodeURIComponent(section)}`:'/failed'} className={styles.sourceLink}>Couldn&rsquo;t load <span aria-hidden="true">→</span></Link>}
             {!editionMode&&me?.isAdmin&&filter!=='starred'&&!query.trim()&&<Link href="/sources#mute-filters" className={styles.sourceLink}>Mute filters</Link>}
             {!editionMode&&sections.length>0&&<label className={styles.sectionControl}><span>Section</span><select aria-label="Filter by section" value={section} onChange={e=>changeSection(e.target.value)}><option value="">Everything</option>{sections.map(name=><option key={name} value={name}>{name}</option>)}</select></label>}
             <div className={styles.layoutSwitch} role="group" aria-label="Article layout">

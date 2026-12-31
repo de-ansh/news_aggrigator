@@ -473,3 +473,8 @@ export const renameCollection = (id: number, name: string) => collectionsCall<{ 
 export const deleteCollection = (id: number) => collectionsCall<{ success: boolean }>(`/${id}`, { method: 'DELETE' });
 export const setInCollection = (id: number, bookId: number, inIt: boolean) =>
   collectionsCall<{ success: boolean }>(`/${id}/books/${bookId}`, { method: inIt ? 'PUT' : 'DELETE' });
+
+export type FailedArticle = { id: number; title: string; canonical_url: string; published_at: string | null; source_title: string };
+export const fetchFailedArticles = (section = '', offset = 0) =>
+  call<{ total: number; items: FailedArticle[] }>(`/api/articles/failed?${new URLSearchParams({ ...(section ? { section } : {}), offset: String(offset) })}`);
+export const retryArticle = (id: number) => call<{ queued: true }>(`/api/articles/${id}/retry`, { method: 'POST' });
