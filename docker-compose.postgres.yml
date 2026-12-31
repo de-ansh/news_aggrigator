@@ -25,6 +25,8 @@ services:
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     command: ["postgres", "-c", "max_connections=24", "-c", "shared_buffers=128MB", "-c", "statement_timeout=30000", "-c", "idle_in_transaction_session_timeout=30000"]
     restart: unless-stopped
+    user: "70:70"
+    cap_drop: [ALL]
     cpus: 1.0
     mem_limit: 1024m
     pids_limit: 128

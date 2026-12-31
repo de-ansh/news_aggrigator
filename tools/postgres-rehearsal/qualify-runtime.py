@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Test the actual PostgreSQL backend image and restricted role in an isolated network."""
-import argparse, json, os, pathlib, re, secrets, subprocess, time, uuid
+import argparse, json, os, pathlib, re, secrets, subprocess, tempfile, time, uuid
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 def run(cmd, **kwargs):
     return subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=kwargs.pop('timeout', 90), **kwargs).stdout
@@ -12,7 +12,7 @@ def main():
     for image in (a.db_image,a.app_image):
         if not re.fullmatch(r'sha256:[a-f0-9]{64}',image):raise SystemExit('Only local immutable images are allowed')
         run(['docker','image','inspect',image])
-    token=uuid.uuid4().hex[:12]; network='reader-pg-net-'+token; db='reader-pg-db-'+token; app='reader-pg-app-'+token
+    token=uuid.uuid4().hex[:12]; network='reader-pg-net-'+token; db='reader-pg-backup-fixture-'+token; app='reader-pg-app-'+token
     owner='owner@example.test'; password=secrets.token_hex(24)
     try:
         run(['docker','network','create','--internal',network])
@@ -61,6 +61,18 @@ INSERT INTO user_article_state(article_id,user_email,is_starred) VALUES(1,'{owne
         assert result['status']==200 and any(x['title']=='Synthetic article' and x['is_starred']==1 for x in result['body'])
         assert req('/api/articles',email='other@example.test')['status']==403
         print('PASS: actual app image starts on restricted PostgreSQL role, authenticates requests, and serves DB-backed feed.',flush=True)
+        with tempfile.TemporaryDirectory(prefix='reader-pg-backup-test-') as td:
+            dump=pathlib.Path(td)/'fixture.dump'
+            out=subprocess.run(['python3',str(ROOT/'tools/postgres-backup/verified-backup.py'),'--source',db,'--image',a.db_image,'--output',str(dump)],capture_output=True,timeout=300)
+            if out.returncode:raise RuntimeError(out.stderr.decode())
+            assert dump.stat().st_size>0 and dump.stat().st_mode & 0o777 == 0o600
+            print(out.stdout.decode().strip(),flush=True)
+            # Invalid schema must fail closed without publishing a partial dump.
+            run(['docker','exec',db,'psql','-X','-U','reader_admin','-d','reader','-c','CREATE TABLE unexpected_fixture(id int)'])
+            denied=pathlib.Path(td)/'denied.dump'
+            rejected=subprocess.run(['python3',str(ROOT/'tools/postgres-backup/verified-backup.py'),'--source',db,'--image',a.db_image,'--output',str(denied)],capture_output=True,timeout=300)
+            assert rejected.returncode!=0 and not denied.exists()
+            print('PASS: schema mismatch rejects backup without publishing a file.',flush=True)
         # Losing the DB must not leave a falsely healthy app or switch back to SQLite.
         run(['docker','stop',db])
         assert req('/healthz')['status']==503

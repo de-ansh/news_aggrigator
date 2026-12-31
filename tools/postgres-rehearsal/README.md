@@ -47,3 +47,29 @@ python3 tools/postgres-rehearsal/qualify-runtime.py --db-image sha256:<local-pos
 6. Cut over only during an approved maintenance window: stop all Reader writers, take/fingerprint a final consistent SQLite snapshot, import and verify, smoke-test private access, then allow writes. Roll back to SQLite before writes resume if a gate fails. After PostgreSQL has accepted user writes, a rollback requires an explicit reconciliation or a tested reverse data transfer; never silently discard those writes.
 
 No database provider, Docker compose services, authentication settings, journal settings, backup retention or deployment behavior in the production app is modified by this rehearsal.
+
+## Candidate image and verified PostgreSQL backups
+
+The existing server PostgreSQL 17 ARM64 image failed strict scanning (5 critical,
+50 high). The freshly pulled upstream image was improved but still reported 4
+critical and 33 high from its Go-built gosu helper. Reader does not require a
+root-to-user transition. The dedicated Dockerfile starts as PostgreSQL uid/gid
+70, removes gosu and copies the final filesystem into a new image, so the
+unneeded vulnerable executable is absent from both the live filesystem and
+shipped layers. The candidate local ARM64 image
+`sha256:8dd6c907e89213311fcb79196f56894701f6f21c8e9a9447a8da4fc2fa9faec3`
+passed a strict Docker Scout high/critical scan with zero findings. No ignores
+or severity overrides. Only this exact scanned image is qualified; repeat the
+scan for any rebuild. Confirm the exported image digest after loading on VPS.
+
+`tools/postgres-backup/verified-backup.py` uses a stable exported, read-only
+PostgreSQL snapshot for both the custom-format logical dump and streaming
+per-table hashes, creates an independent network-disabled same-image restore,
+and publishes a new restricted file only after matching hashes. The isolated
+actual-image smoke passed authenticated feed, other-account rejection,
+restricted DB role, independent backup restore, fail-closed unknown-schema
+negative control, and database-unavailable readiness 503. Ensure the
+deployment controller and daily encrypted Drive workflow call this verified
+helper before enabling PostgreSQL, preserve the app-role setup and migration
+history, and retain the old SQLite backup. Never automatically roll back to
+SQLite after accepting PostgreSQL writes.

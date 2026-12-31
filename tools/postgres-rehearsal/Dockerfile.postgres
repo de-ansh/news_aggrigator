@@ -1,0 +1,22 @@
+# Official PostgreSQL 17 ARM64 image (manifest pinned). The upstream gosu binary
+# contains an obsolete Go stdlib. Reader runs postgres as uid 70 from the outset,
+# so root-to-user switching is unnecessary. Remove the binary entirely rather
+# than suppress scanner findings; the PostgreSQL binaries remain vendor-provided.
+FROM postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 AS prepared
+RUN rm /usr/local/bin/gosu && \
+    test ! -e /usr/local/bin/gosu && \
+    mkdir -p /var/lib/postgresql/data /run/postgresql && \
+    chown -R 70:70 /var/lib/postgresql/data /run/postgresql && \
+    chmod 0700 /var/lib/postgresql/data
+# Copy the final filesystem so the removed binary is not present in any shipped
+# layer, including the archive used for recovery. Preserve upstream runtime config.
+FROM scratch
+COPY --from=prepared / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    LANG=en_US.utf8 PG_MAJOR=17 PG_VERSION=17.12 \
+    PGDATA=/var/lib/postgresql/data
+USER 70:70
+VOLUME ["/var/lib/postgresql/data"]
+EXPOSE 5432
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["postgres"]
