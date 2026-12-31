@@ -22,9 +22,14 @@ def manifest(container,db,snapshot=None):
             # Send statements separately over stdin so psql's FETCH_COUNT
             # cursor actually limits libpq buffering even for a huge table.
             with subprocess.Popen(sql_args(container,db),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=errors) as proc:
-                proc.stdin.write((prefix+f'SELECT row_to_json(t)::text FROM public."{table}" AS t;\nCOMMIT;\n').encode())
+                proc.stdin.write((prefix+f"SELECT encode(sha256(convert_to(row_to_json(t)::text, 'UTF8')), 'hex') FROM public.\"{table}\" AS t;\nCOMMIT;\n").encode())
                 proc.stdin.close()
-                digests=sorted(hashlib.sha256(line.removesuffix(b'\n')).digest() for line in proc.stdout)
+                digests=[]
+                for line in proc.stdout:
+                    value=line.removesuffix(b'\n')
+                    if not re.fullmatch(rb'[a-f0-9]{64}',value):raise RuntimeError('Malformed server row hash')
+                    digests.append(bytes.fromhex(value.decode('ascii')))
+                digests.sort()
                 if proc.wait(timeout=180)!=0:raise RuntimeError('Failed to read snapshot manifest: '+table)
                 result[table]=(len(digests),hashlib.sha256(b''.join(digests)).hexdigest())
     return result
@@ -59,7 +64,7 @@ def main():
             env={**os.environ,'POSTGRES_PASSWORD':secrets.token_hex(24)}
             command(['docker','run','--rm','-d','--name',restore,'--label','reader.backup=isolated-restore','--network','none','--memory','1024m','--cpus','1','-e','POSTGRES_PASSWORD','-e','POSTGRES_USER=reader_admin','-e','POSTGRES_DB=reader',a.image],env=env)
             for _ in range(60):
-                if subprocess.run(['docker','exec',restore,'pg_isready','-q','-U','reader_admin','-d','reader'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:break
+                if subprocess.run(['docker','exec',restore,'pg_isready','-q','-h','127.0.0.1','-U','reader_admin','-d','reader'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:break
                 time.sleep(.5)
             else:raise RuntimeError('Restore instance unavailable')
             dump.seek(0)

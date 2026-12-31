@@ -3,7 +3,7 @@
 No input database path, no production connection string, no published ports.
 Use a previously installed immutable local test image. This is NOT a cutover tool.
 """
-import argparse, datetime as dt, hashlib, json, pathlib, re, sqlite3, subprocess, tempfile, time, uuid, secrets, random
+import argparse, base64, datetime as dt, hashlib, json, pathlib, re, sqlite3, subprocess, tempfile, time, uuid, secrets, random
 
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 TABLES=['sources','articles','article_content','user_article_state','article_progress','books','book_progress','book_marks','drive_logins','article_marks','collections','collection_books','collection_articles','mutes','article_explanations','listen_queues']
@@ -101,21 +101,41 @@ def digest_rows(rows):
     hashes=sorted(hashlib.sha256(json.dumps(row,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode()).digest() for row in rows)
     return len(hashes),hashlib.sha256(b''.join(hashes)).hexdigest()
 
+def canonical_field(value,kind,*,pg_digest=False):
+    # Hash the complete UTF-8 representation of each TEXT value; the row-level
+    # manifest still binds every field to its row and distinguishes NULL from "".
+    if kind=='TEXT' and value is not None:
+        if pg_digest:
+            if not isinstance(value,str) or not re.fullmatch(r'[a-f0-9]{64}',value):
+                raise ValueError('Invalid PG text digest')
+            return {'text_sha256':value}
+        return {'text_sha256':hashlib.sha256(normalized(value,kind).encode('utf-8')).hexdigest()}
+    return normalized(value,kind)
+
+def pg_projection(cols):
+    return 'json_build_array('+','.join(
+        f"encode(sha256(convert_to({ident(col)}, 'UTF8')), 'hex')" if kind=='TEXT' else ident(col)
+        for col,kind in cols)+')::text'
+
 def sqlite_manifest(c,columns):
-    return {table:digest_rows([normalized(v,kind) for v,(_,kind) in zip(row,columns[table])] for row in c.execute('SELECT '+','.join(ident(col) for col,_ in columns[table])+' FROM '+ident(table))) for table in TABLES}
+    return {table:digest_rows([canonical_field(v,kind) for v,(_,kind) in zip(row,columns[table])] for row in c.execute('SELECT '+','.join(ident(col) for col,_ in columns[table])+' FROM '+ident(table))) for table in TABLES}
 
 def pg_manifest(container,db,columns,user="postgres"):
     result={}
     for table in TABLES:
+        query='SELECT '+pg_projection(columns[table])+' FROM '+ident(table)
         with tempfile.TemporaryFile() as errors:
-            with subprocess.Popen(['docker','exec',container,'psql','-X','-U',user,'-d',db,'-A','-t','-v','ON_ERROR_STOP=1','-v','FETCH_COUNT=100','-v','VERBOSITY=verbose','-c','SELECT row_to_json(t)::text FROM '+ident(table)+' AS t'],stdout=subprocess.PIPE,stderr=errors) as proc:
-                rows=([normalized(row[col],kind) for col,kind in columns[table]] for row in map(json.loads,proc.stdout))
-                result[table]=digest_rows(rows)
+            with subprocess.Popen(['docker','exec',container,'psql','-X','-U',user,'-d',db,'-A','-t','-v','ON_ERROR_STOP=1','-v','FETCH_COUNT=100','-v','VERBOSITY=verbose','-c',query],stdout=subprocess.PIPE,stderr=errors) as proc:
+                def canonical_rows():
+                    for raw in proc.stdout:
+                        row=json.loads(raw)
+                        if len(row)!=len(columns[table]):raise ValueError('PG row shape mismatch')
+                        yield [canonical_field(v,kind,pg_digest=True) for v,(_,kind) in zip(row,columns[table])]
+                result[table]=digest_rows(canonical_rows())
                 if proc.wait(timeout=120)!=0:
                     errors.seek(0)
                     raw=errors.read().decode(errors='replace')
                     code=re.search(r'ERROR:\s+([0-9A-Z]{5}):',raw)
-                    # No row/error text from a real database.
                     raise RuntimeError('PostgreSQL manifest query failed for '+table+((' SQLSTATE '+code[1]) if code else ' (bounded client exited)'))
     return result
 
@@ -129,10 +149,23 @@ def copy_snapshot(c,columns,container,db,user="postgres"):
         emit("BEGIN;\nSET LOCAL TIME ZONE 'UTC';\n")
         for table in TABLES:
             names=','.join(ident(col) for col,_ in columns[table])
-            emit(f"COPY {ident(table)} ({names}) FROM STDIN WITH (FORMAT text, NULL '\\N');\n")
+            staging=ident('reader_import_'+table)
+            # Stage text as Base64-encoded UTF-8, not arbitrary COPY syntax.
+            # Decode in PG in the same transaction; no substitution or truncation.
+            emit(f'CREATE TEMP TABLE {staging} ON COMMIT DROP AS SELECT {names} FROM {ident(table)} WITH NO DATA;\n')
+            emit(f"COPY {staging} ({names}) FROM STDIN WITH (FORMAT text, NULL '\\N');\n")
             for row in c.execute(f'SELECT {names} FROM {ident(table)}'):
-                emit('\t'.join(pg_cell(normalized(v,kind)) for v,(_,kind) in zip(row,columns[table]))+'\n')
+                vals=[]
+                for v,(_,kind) in zip(row,columns[table]):
+                    value=normalized(v,kind)
+                    if kind=='TEXT' and value is not None:
+                        value=base64.b64encode(value.encode('utf-8')).decode('ascii')
+                    vals.append(pg_cell(value))
+                emit('\t'.join(vals)+'\n')
             emit('\\.\n')
+            decoded=','.join(f"convert_from(decode({ident(col)}, 'base64'), 'UTF8')" if kind=='TEXT' else ident(col) for col,kind in columns[table])
+            emit(f'INSERT INTO {ident(table)} ({names}) SELECT {decoded} FROM {staging};\n')
+            emit(f'DROP TABLE {staging};\n')
         for table,seq in c.execute('SELECT name,seq FROM sqlite_sequence'):
             if table not in TABLES or not isinstance(seq,int) or seq<0:raise ValueError('Unexpected sequence')
             emit(f"SELECT setval(pg_get_serial_sequence('{table}','id'), GREATEST({seq},COALESCE((SELECT max(id) FROM {ident(table)}),0),1), {str(seq>0).upper()});\n")
@@ -175,7 +208,7 @@ def main():
             try:
                 run(['docker','run','--rm','-d','--name',container,'--label','reader.postgres-rehearsal=synthetic','--network','none','--memory',a.memory,'--cpus','1','-e','POSTGRES_PASSWORD='+secrets.token_hex(24),a.image],timeout=60)
                 for _ in range(60):
-                    probe=subprocess.run(['docker','exec',container,'pg_isready','-U','postgres'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    probe=subprocess.run(['docker','exec',container,'pg_isready','-h','127.0.0.1','-U','postgres'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                     if probe.returncode==0:break
                     time.sleep(.5)
                 else:raise RuntimeError('Local rehearsal database not ready')

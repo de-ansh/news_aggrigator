@@ -35,7 +35,7 @@ services:
       - reader-postgres-data:/var/lib/postgresql/data
     networks: [reader-db-private]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -q -U reader_admin -d reader"]
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U reader_admin -d reader"]
       interval: 10s
       timeout: 5s
       retries: 6

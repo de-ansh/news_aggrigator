@@ -19,7 +19,7 @@ def main():
         env={**os.environ,'POSTGRES_PASSWORD':secrets.token_hex(24)}
         run(['docker','run','--rm','-d','--name',db,'--network',network,'--memory','1024m','--cpus','1','-e','POSTGRES_PASSWORD','-e','POSTGRES_USER=reader_admin','-e','POSTGRES_DB=reader',a.db_image],env=env)
         for _ in range(60):
-            if subprocess.run(['docker','exec',db,'pg_isready','-q','-U','reader_admin','-d','reader'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:break
+            if subprocess.run(['docker','exec',db,'pg_isready','-q','-h','127.0.0.1','-U','reader_admin','-d','reader'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:break
             time.sleep(.5)
         else:raise RuntimeError('DB did not become ready')
         ddl=run(['docker','run','--rm','--network','none','--entrypoint','sh',a.app_image,'-c','node_modules/.bin/prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script'],timeout=90)

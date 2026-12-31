@@ -73,7 +73,7 @@ def main():
             dockerenv=env.copy();dockerenv['POSTGRES_PASSWORD']=password
             checked(['docker','run','--rm','-d','--name',name,'--label','reader.pg-api=synthetic','--memory','1024m','--cpus','1.5','-p','127.0.0.1::5432','-e','POSTGRES_PASSWORD','-e','POSTGRES_DB=reader_qualification',a.image],env=dockerenv,stdout=subprocess.DEVNULL,timeout=60)
             for _ in range(60):
-                ready=subprocess.run(['docker','exec',name,'pg_isready','-U','postgres','-d','reader_qualification'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                ready=subprocess.run(['docker','exec',name,'pg_isready','-h','127.0.0.1','-U','postgres','-d','reader_qualification'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                 if ready.returncode==0:break
                 time.sleep(.5)
             else:raise RuntimeError('Disposable Postgres did not start')

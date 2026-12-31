@@ -3,13 +3,39 @@
 Runs entirely on the host of the snapshot, in a disposable isolated database.
 Never touches the active Reader container or source database. No rows emitted.
 """
-import argparse, os, pathlib, re, secrets, sqlite3, subprocess, sys, time, uuid
-from rehearse import TABLES, copy_snapshot, file_digest, pg_manifest, schema, sqlite_manifest, ident
+import argparse, collections, hashlib, json, os, pathlib, re, secrets, sqlite3, subprocess, sys, tempfile, time, uuid
+from rehearse import TABLES, copy_snapshot, file_digest, pg_manifest, schema, sqlite_manifest, ident, normalized, canonical_field, pg_projection
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 def run(args, **kwargs):
     return subprocess.run(args,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=kwargs.pop('timeout',180),**kwargs).stdout
 def query(container,statement):
     return run(['docker','exec',container,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-U','reader_admin','-d','reader','-c',statement]).decode().splitlines()
+def diagnose_mismatch(c,container,table,columns):
+    # Hash per field, keyed by hashed PK; print only counts/column names.
+    # Never retain or emit raw articles, secrets, or owner identifiers.
+    cols=columns[table]
+    keys=[x[1] for x in sorted((r for r in c.execute('PRAGMA table_info('+ident(table)+')') if r[5]),key=lambda r:r[5])]
+    if not keys:raise ValueError('No primary key for diagnostic')
+    keyindices=[next(i for i,(name,_) in enumerate(cols) if name==k) for k in keys]
+    def h(value):return hashlib.sha256(json.dumps(value,ensure_ascii=False,separators=(',',':'),allow_nan=False).encode()).digest()
+    def hashed(row,pg_digest=False):
+        v=[canonical_field(x,kind,pg_digest=pg_digest) for x,(_,kind) in zip(row,cols)]
+        return h([v[i] for i in keyindices]),[h(x) for x in v]
+    names=','.join(ident(col) for col,_ in cols)
+    original=dict(hashed(row) for row in c.execute('SELECT '+names+' FROM '+ident(table)))
+    mismatches=collections.Counter();extra=0
+    with tempfile.TemporaryFile() as errors:
+        args=['docker','exec',container,'psql','-X','-U','reader_admin','-d','reader','-At','-v','ON_ERROR_STOP=1','-v','FETCH_COUNT=100','-c','SELECT '+pg_projection(cols)+' FROM '+ident(table)]
+        with subprocess.Popen(args,stdout=subprocess.PIPE,stderr=errors) as proc:
+            for raw in proc.stdout:
+                row=json.loads(raw);key,values=hashed(row,True);old=original.pop(key,None)
+                if old is None:extra+=1
+                else:
+                    for i,(left,right) in enumerate(zip(old,values)):
+                        if left!=right:mismatches[cols[i][0]]+=1
+            if proc.wait(timeout=120)!=0:raise RuntimeError('Bounded diagnostic query failed')
+    print(f'Parity diagnostic: {table}; missing={len(original)} extra={extra}; differing column counts={dict(mismatches)}',flush=True)
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source',required=True,type=pathlib.Path)
@@ -39,7 +65,7 @@ def main():
             env={**os.environ,'POSTGRES_PASSWORD':secrets.token_hex(24)}
             run(['docker','run','--rm','-d','--name',container,'--label','reader.migration=isolated','--network','none','--memory','1024m','--cpus','1','--cap-drop','ALL','--security-opt','no-new-privileges:true','-e','POSTGRES_PASSWORD','-e','POSTGRES_USER=reader_admin','-e','POSTGRES_DB=reader',a.db_image],env=env)
             for _ in range(60):
-                if subprocess.run(['docker','exec',container,'pg_isready','-q','-U','reader_admin','-d','reader'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:break
+                if subprocess.run(['docker','exec',container,'pg_isready','-q','-h','127.0.0.1','-U','reader_admin','-d','reader'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:break
                 time.sleep(.5)
             else:raise RuntimeError('Isolated import database did not become ready')
             ddl=run(['docker','run','--rm','--network','none','--entrypoint','sh',a.app_image,'-c',
@@ -54,7 +80,13 @@ def main():
             print('Column contract matches; starting isolated import.',flush=True)
             copy_snapshot(c,columns,container,'reader','reader_admin')
             print('Isolated import completed; verifying canonical row hashes.',flush=True)
-            if pg_manifest(container,'reader',columns,'reader_admin')!=expected:raise ValueError('Imported hash parity failed')
+            actual=pg_manifest(container,'reader',columns,'reader_admin')
+            if actual!=expected:
+                for table in TABLES:
+                    if actual[table]!=expected[table]:
+                        print(f'Parity mismatch in {table}: expected {expected[table][0]} rows; got {actual[table][0]}',flush=True)
+                        diagnose_mismatch(c,container,table,columns)
+                raise ValueError('Imported hash parity failed')
             for table,seq in c.execute('SELECT name,seq FROM sqlite_sequence'):
                 if table not in TABLES or not isinstance(seq,int) or seq<0:raise ValueError('Invalid sequence metadata')
                 values=query(container,f"SELECT last_value::text||'|'||is_called::text FROM public.{ident(table+'_id_seq')}")
