@@ -70,9 +70,9 @@ def main():
         key='export function readerDatabaseUrl(url: string): string {'
         if key not in s:raise ValueError('Unexpected fixture database helper')
         prisma.write_text(s.replace(key,key+'\n  if(url.startsWith("postgresql://"))return url;',1))
-        env=os.environ.copy()
-        # Ignore any production database variables inherited from the developer shell.
-        for k in ('DATABASE_URL','DIRECT_URL','READER_TEST_DB','READER_PG_TEST_URL'):env.pop(k,None)
+        # Do not inherit database/model/Drive/API credentials or production flags into fixture children.
+        keys=('PATH','HOME','USER','LOGNAME','TMPDIR','LANG','LC_ALL','COREPACK_HOME','PNPM_HOME','XDG_CACHE_HOME','DOCKER_HOST','DOCKER_CONTEXT')
+        env={k:os.environ[k] for k in keys if k in os.environ}
         install=['corepack','pnpm','install','--frozen-lockfile','--ignore-scripts']+(['--offline'] if a.offline else [])
         checked(install,cwd=dest,env=env,stdout=subprocess.DEVNULL,timeout=180)
         try:
