@@ -3,7 +3,7 @@
 No input database path, no production connection string, no published ports.
 Use a previously installed immutable local test image. This is NOT a cutover tool.
 """
-import argparse, datetime as dt, hashlib, io, json, pathlib, re, sqlite3, subprocess, tempfile, time, uuid, secrets
+import argparse, datetime as dt, hashlib, json, pathlib, re, sqlite3, subprocess, tempfile, time, uuid, secrets, random
 
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 TABLES=['sources','articles','article_content','user_article_state','article_progress','books','book_progress','book_marks','drive_logins','article_marks','collections','collection_books','collection_articles','mutes','article_explanations','listen_queues']
@@ -18,7 +18,7 @@ def ident(value):
     if not re.fullmatch(r'[a-z_][a-z_0-9]*', value): raise ValueError('Unexpected schema identifier')
     return '"'+value+'"'
 
-def fixture(c):
+def fixture(c, full_size=False):
     c.execute('PRAGMA foreign_keys=ON')
     def add(table,**values):
         cols=list(values)
@@ -41,13 +41,23 @@ def fixture(c):
     add('mutes',id=82,user_email=OWNER,kind='source',value='17',created_at=T,paused=1,expires_at=T+86400000)
     add('article_explanations',id=83,article_id=42,main_point='["Synthetic fact"]',key_terms='["fixture"]',plain='Synthetic explanation',input_hash='fixture-hash',created_at=T)
     add('listen_queues',user_email=OWNER,article_ids='[42,43]',revision=4,updated_at=T)
-    for i in range(1000):
+    count=30600 if full_size else 1000
+    extracted=25900 if full_size else count
+    rng=random.Random(431)
+    vocabulary="database transaction retrieval pipeline document context concurrency pattern index implementation engineering storage cache query performance system response memory network retry worker application journal model synthetic fixture statement thread connection runtime schema vector".split()
+    for i in range(count):
         aid=1000+i
-        add('articles',id=aid,source_id=17,title=f'Synthetic article {i}',canonical_url=f'https://example.test/{aid}',status='extracted',language='eng',published_at=T-i,created_at=T)
-        add('article_content',id=3000+i,article_id=aid,plain_text=f'Synthetic content {i} '+('This is a fixture sentence. '*100),word_count=500,from_feed=i%2,created_at=T)
+        # Bounded, varied fictional prose; no external source material.
+        plain=f'Synthetic content {i} '+(' '.join(rng.choices(vocabulary,k=1900)) if full_size else 'This is a fixture sentence. '*100)
+        html='<p>'+plain+'</p>' if full_size else None
+        feed='<p>'+' '.join(rng.choices(vocabulary,k=400))+'</p>' if full_size else None
+        add('articles',id=aid,source_id=17,title=f'Synthetic article {i}',canonical_url=f'https://example.test/{aid}',status='extracted' if i<extracted else 'pending',language='eng',published_at=T-i,created_at=T,feed_html=feed)
+        if i<extracted:
+            add('article_content',id=3000+i,article_id=aid,plain_text=plain,clean_html=html,word_count=1900 if full_size else 500,from_feed=i%2,created_at=T)
     # Deleted high IDs must never be reused after migration.
-    add('articles',id=9000,source_id=17,title='Deleted fixture',canonical_url='https://example.test/deleted',created_at=T)
-    c.execute('DELETE FROM articles WHERE id=9000')
+    high=90000 if full_size else 9000
+    add('articles',id=high,source_id=17,title='Deleted fixture',canonical_url='https://example.test/deleted',created_at=T)
+    c.execute('DELETE FROM articles WHERE id=?',(high,))
     c.commit()
 
 def normalized(value,kind):
@@ -94,8 +104,12 @@ def sqlite_manifest(c,columns):
 def pg_manifest(container,db,columns):
     result={}
     for table in TABLES:
-        out=run(['docker','exec',container,'psql','-X','-U','postgres','-d',db,'-A','-t','-v','ON_ERROR_STOP=1','-c','SELECT row_to_json(t)::text FROM '+ident(table)+' AS t'])
-        result[table]=digest_rows([normalized(row[col],kind) for col,kind in columns[table]] for row in map(json.loads,out.decode().splitlines()))
+        with tempfile.TemporaryFile() as errors:
+            with subprocess.Popen(['docker','exec',container,'psql','-X','-U','postgres','-d',db,'-A','-t','-v','ON_ERROR_STOP=1','-c','SELECT row_to_json(t)::text FROM '+ident(table)+' AS t'],stdout=subprocess.PIPE,stderr=errors) as proc:
+                rows=([normalized(row[col],kind) for col,kind in columns[table]] for row in map(json.loads,proc.stdout))
+                result[table]=digest_rows(rows)
+                if proc.wait(timeout=120)!=0:
+                    raise RuntimeError('PostgreSQL manifest query failed')
     return result
 
 def psql(container,db,sql):
@@ -103,24 +117,34 @@ def psql(container,db,sql):
 
 def copy_snapshot(c,columns,container,db):
     # One all-or-nothing transaction. Every string is CSV quoted, including literal "\\N"; SQL NULL alone is unquoted.
-    sql=io.StringIO();sql.write("BEGIN;\nSET LOCAL TIME ZONE 'UTC';\n")
-    for table in TABLES:
-        names=','.join(ident(col) for col,_ in columns[table])
-        sql.write(f"COPY {ident(table)} ({names}) FROM STDIN WITH (FORMAT csv, NULL '\\N');\n")
-        for row in c.execute(f'SELECT {names} FROM {ident(table)}'):
-            sql.write(','.join(pg_cell(normalized(v,kind)) for v,(_,kind) in zip(row,columns[table]))+'\n')
-        sql.write('\\.\n')
-    for table,seq in c.execute('SELECT name,seq FROM sqlite_sequence'):
-        if table not in TABLES or not isinstance(seq,int) or seq<0:raise ValueError('Unexpected sequence')
-        sql.write(f"SELECT setval(pg_get_serial_sequence('{table}','id'), GREATEST({seq},COALESCE((SELECT max(id) FROM {ident(table)}),0),1), {str(seq>0).upper()});\n")
-    sql.write('COMMIT;\n')
-    psql(container,db,sql.getvalue())
+    with tempfile.TemporaryFile() as sql:
+        def emit(value):sql.write(value.encode())
+        emit("BEGIN;\nSET LOCAL TIME ZONE 'UTC';\n")
+        for table in TABLES:
+            names=','.join(ident(col) for col,_ in columns[table])
+            emit(f"COPY {ident(table)} ({names}) FROM STDIN WITH (FORMAT csv, NULL '\\N');\n")
+            for row in c.execute(f'SELECT {names} FROM {ident(table)}'):
+                emit(','.join(pg_cell(normalized(v,kind)) for v,(_,kind) in zip(row,columns[table]))+'\n')
+            emit('\\.\n')
+        for table,seq in c.execute('SELECT name,seq FROM sqlite_sequence'):
+            if table not in TABLES or not isinstance(seq,int) or seq<0:raise ValueError('Unexpected sequence')
+            emit(f"SELECT setval(pg_get_serial_sequence('{table}','id'), GREATEST({seq},COALESCE((SELECT max(id) FROM {ident(table)}),0),1), {str(seq>0).upper()});\n")
+        emit('COMMIT;\n')
+        sql.seek(0)
+        subprocess.run(['docker','exec','-i',container,'psql','-X','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1','-q'],stdin=sql,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,check=True,timeout=1800)
+
+def file_digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream,'sha256').hexdigest()
 
 def main():
     arg=argparse.ArgumentParser(description=__doc__)
     arg.add_argument('--image',required=True,help='immutable local test image ID (sha256:...)')
     arg.add_argument('--prisma',default=str(ROOT/'backend/node_modules/.bin/prisma'))
+    arg.add_argument('--full-size',action='store_true',help='Generate a roughly 1 GB fictional corpus')
+    arg.add_argument('--memory',default='768m',choices=['768m','1024m','1536m'],help='Bound disposable database memory')
     a=arg.parse_args()
+    high=90000 if a.full_size else 9000
     if not re.fullmatch(r'sha256:[a-f0-9]{64}',a.image):raise SystemExit('Pass an immutable local image ID')
     run(['docker','image','inspect',a.image])
     container='reader-pg-rehearsal-'+uuid.uuid4().hex[:12]
@@ -133,15 +157,16 @@ def main():
         sqlite_ddl=run([a.prisma,'migrate','diff','--from-empty','--to-schema-datamodel',str(ROOT/'backend/prisma/schema.prisma'),'--script']).decode()
         pg_ddl=run([a.prisma,'migrate','diff','--from-empty','--to-schema-datamodel',str(pgschema),'--script']).decode()
         with sqlite3.connect(source) as c:
-            c.executescript(sqlite_ddl);fixture(c)
-        initial=hashlib.sha256(source.read_bytes()).hexdigest()
+            c.executescript(sqlite_ddl);fixture(c,a.full_size)
+        print(f'SQLite fixture: {source.stat().st_size:,} bytes',flush=True)
+        initial=file_digest(source)
         with sqlite3.connect(source.as_uri()+'?mode=ro',uri=True) as c:
             c.execute('PRAGMA query_only=ON')
             assert c.execute('PRAGMA quick_check').fetchall()==[('ok',)]
             assert c.execute('PRAGMA foreign_key_check').fetchall()==[]
             columns=schema(c);expected=sqlite_manifest(c,columns)
             try:
-                run(['docker','run','--rm','-d','--name',container,'--label','reader.postgres-rehearsal=synthetic','--network','none','--memory','768m','--cpus','1','-e','POSTGRES_PASSWORD='+secrets.token_hex(24),a.image],timeout=60)
+                run(['docker','run','--rm','-d','--name',container,'--label','reader.postgres-rehearsal=synthetic','--network','none','--memory',a.memory,'--cpus','1','-e','POSTGRES_PASSWORD='+secrets.token_hex(24),a.image],timeout=60)
                 for _ in range(60):
                     probe=subprocess.run(['docker','exec',container,'pg_isready','-U','postgres'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
                     if probe.returncode==0:break
@@ -152,15 +177,25 @@ def main():
                 for db in ['reader_migration','reader_restore']:
                     run(['docker','exec',container,'createdb','-U','postgres',db])
                 psql(container,'reader_migration',pg_ddl)
-                copy_snapshot(c,columns,container,'reader_migration')
+                try:
+                    copy_snapshot(c,columns,container,'reader_migration')
+                except subprocess.CalledProcessError as e:
+                    # Synthetic-only fixture; redact all row data by reporting just process state.
+                    state=subprocess.run(['docker','inspect','--format','{{.State.Status}} OOM={{.State.OOMKilled}} Exit={{.State.ExitCode}}',container],capture_output=True,text=True)
+                    print('COPY failed:',state.stdout.strip(), 'stderr:', (e.stderr or b'').decode(errors='replace')[:500],flush=True)
+                    raise
                 assert pg_manifest(container,'reader_migration',columns)==expected,'Migration row/hash mismatch'
-                dump=run(['docker','exec',container,'pg_dump','-U','postgres','-F','c','reader_migration'],timeout=120)
-                run(['docker','exec','-i',container,'pg_restore','-U','postgres','-d','reader_restore','--exit-on-error'],input=dump,timeout=120)
+                print('PASS: migrated canonical counts and hashes.',flush=True)
+                with tempfile.TemporaryFile() as dump:
+                    subprocess.run(['docker','exec',container,'pg_dump','-U','postgres','-F','c','reader_migration'],stdout=dump,stderr=subprocess.PIPE,check=True,timeout=1800)
+                    print(f'PostgreSQL dump: {dump.tell():,} bytes',flush=True)
+                    dump.seek(0)
+                    subprocess.run(['docker','exec','-i',container,'pg_restore','-U','postgres','-d','reader_restore','--exit-on-error'],stdin=dump,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,check=True,timeout=1800)
                 assert pg_manifest(container,'reader_restore',columns)==expected,'Restore row/hash mismatch'
-                assert b'9000' in run(['docker','exec',container,'psql','-X','-U','postgres','-d','reader_restore','-Atc',"SELECT last_value FROM articles_id_seq"])
+                assert str(high).encode() == run(['docker','exec',container,'psql','-X','-U','postgres','-d','reader_restore','-Atc',"SELECT last_value FROM articles_id_seq"]).strip()
                 result=run(['docker','exec',container,'psql','-X','-U','postgres','-d','reader_restore','-Atc',"INSERT INTO articles(source_id,title,canonical_url) VALUES(17,'Fixture after restore','https://example.test/new') RETURNING id"])
-                assert result.splitlines()[0]==b'9001',result
-                print(f'PASS: {len(expected)} tables, {sum(n for n,_ in expected.values())} rows, per-table canonical SHA-256 parity after copy and pg_dump/pg_restore; next article ID 9001.')
+                assert result.splitlines()[0]==str(high+1).encode(),result
+                print(f'PASS: {len(expected)} tables, {sum(n for n,_ in expected.values())} rows, per-table canonical SHA-256 parity after copy and pg_dump/pg_restore; next article ID {high+1}.')
                 # An extraction transaction holds an article-content row for four seconds;
                 # a separate connection must still read the saved state and update another owner's progress.
                 writer=subprocess.Popen(['docker','exec',container,'psql','-X','-U','postgres','-d','reader_restore','-v','ON_ERROR_STOP=1','-c',
@@ -182,7 +217,7 @@ def main():
 
             finally:
                 subprocess.run(['docker','rm','-f','-v',container],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30)
-        assert hashlib.sha256(source.read_bytes()).hexdigest()==initial,'Source modified'
+        assert file_digest(source)==initial,'Source modified'
         with sqlite3.connect(source.as_uri()+'?mode=ro',uri=True) as c:assert sqlite_manifest(c,columns)==expected
         print('PASS: original SQLite file byte-identical and independently readable; rollback baseline retained.')
 if __name__=='__main__':main()

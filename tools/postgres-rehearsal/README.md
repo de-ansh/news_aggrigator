@@ -12,7 +12,7 @@ python3 tools/postgres-rehearsal/rehearse.py --image sha256:<local-postgres-test
 
 The harness derives both DDLs from the current Prisma schema, generates a new synthetic SQLite database with all sixteen tables populated, starts a uniquely named local container with no network or published ports, copies all columns and IDs in a transaction, compares canonical per-table row counts and SHA-256 hashes, makes a PostgreSQL custom-format dump, restores it into a second database, verifies every hash and the deleted-ID sequence high-water mark, tests an independent read and progress write while an extraction transaction holds a row, and verifies the original SQLite file is byte-identical. It removes only its own disposable test container and temporary fixture. It accepts no database path or production connection URL and uses no real account, book, article, OAuth token, or credential.
 
-This is a compatibility/data fidelity **prototype**, not a production copy utility: it materializes synthetic results in memory. The production importer must stream a consistent, verified offline SQLite snapshot, compare exact column shapes including manual migration history, preserve timestamp/boolean/null/text/sequence semantics, and fail closed on unsupported text or row mismatch.
+This is a compatibility/data fidelity **prototype**, not a production copy utility. COPY input is spooled to a temporary file and row hashes are streamed (only fixed-size digests retained). Use `--full-size` for 30,600 additional fictional articles and 25,900 content records. The production importer must stream a consistent, verified offline SQLite snapshot, compare exact column shapes including manual migration history, preserve timestamp/boolean/null/text/sequence semantics, and fail closed on unsupported text or row mismatch.
 
 ## Application compatibility qualification
 
@@ -25,6 +25,17 @@ python3 tools/postgres-rehearsal/qualify-api.py --image sha256:<local-postgres-t
 The script builds from a fresh tracked git archive in a temporary directory. It substitutes the provider and the test fixture harness **only inside that copy**, uses a random disposable database credential, loopback-only published port, separate test schemas with bounded four-connection pools, and removes its own disposable container. It never changes the active checkout's Prisma client or uses a production database URL. The four fixture files that intentionally exercise SQLite manual migrations, SQLite locks/online backup, or SQLite deployment-specific behavior are excluded only from this PostgreSQL run; the normal complete SQLite CI remains unchanged.
 
 The unmodified first PostgreSQL run exposed nine failing tests covering date-null cursor pagination, case-insensitive mute/search/smart-shelf rules, and private semantic-search SQL. A follow-up exposed a nondeterministic concurrent mute-rule-cap breach under Read Committed. This draft preserves SQLite behavior while using the generated PostgreSQL client's case-insensitive filters, explicit NULLS LAST ordering, portable bound SQL and a scoped serializable count+create with bounded conflict retries. The full PostgreSQL portable suite subsequently passed 253 tests (2 pre-existing skips, zero failures); the full SQLite suite passed 269 tests (2 pre-existing skips), and the final 21 affected SQLite tests passed after the serialization change. These are synthetic API/DB tests, not production cutover authorization.
+
+## Full-size rehearsal and opt-in runtime
+
+On 31 December the 995,749,888-byte synthetic SQLite fixture passed 16-table / 56,518-row canonical count/hash parity after import and independent pg_dump/pg_restore (79,759,927-byte dump), preserved the sequence high-water mark, and completed a concurrent independent read/progress update in 44 ms during a held extraction row. The source remained byte-identical. This is not a production test.
+
+The separate `docker-compose.postgres.yml` overlay is opt-in; ordinary SQLite builds and the live controller remain unchanged. The backend image generates the provider-specific Prisma client from the canonical schema using a build argument. The PG entrypoint requires an authenticated owner and PostgreSQL URL, does not apply SQLite manual migrations, and cannot silently open a SQLite database. The PG health endpoint checks database connectivity. App-role initialization, security qualification, backup and rollout orchestration are separate gates. Never activate this overlay by itself.
+
+```sh
+docker build -f backend/Dockerfile --build-arg READER_DATABASE_ENGINE=postgresql -t clean-reader-pg-qualification:local .
+python3 tools/postgres-rehearsal/qualify-runtime.py --db-image sha256:<local-postgres> --app-image sha256:<built-backend>
+```
 
 ## Remaining gates before live migration
 

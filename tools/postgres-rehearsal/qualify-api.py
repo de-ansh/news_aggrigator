@@ -64,12 +64,6 @@ def main():
         if converted==text:raise ValueError('Unexpected datasource')
         schema.write_text(converted)
         (b/'src/test/temp-db.ts').write_text(TEMP_DB_HELPER)
-        # Existing application fixture connector forces SQLite connection_limit=1.
-        # Keep that behavior for SQLite; the PG rehearsal preserves the disposable PG URL's 4 connections.
-        prisma=b/'src/lib/prisma.ts';s=prisma.read_text()
-        key='export function readerDatabaseUrl(url: string): string {'
-        if key not in s:raise ValueError('Unexpected fixture database helper')
-        prisma.write_text(s.replace(key,key+'\n  if(url.startsWith("postgresql://"))return url;',1))
         # Do not inherit database/model/Drive/API credentials or production flags into fixture children.
         keys=('PATH','HOME','USER','LOGNAME','TMPDIR','LANG','LC_ALL','COREPACK_HOME','PNPM_HOME','XDG_CACHE_HOME','DOCKER_HOST','DOCKER_CONTEXT')
         env={k:os.environ[k] for k in keys if k in os.environ}

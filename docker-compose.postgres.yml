@@ -1,0 +1,45 @@
+# Explicit opt-in only after a verified migration. Never use this overlay before
+# backup/controller integration and controlled cutover are qualified.
+services:
+  backend:
+    build:
+      args:
+        READER_DATABASE_ENGINE: postgresql
+    env_file:
+      - path: postgres-app.env
+        required: true
+    volumes: !reset []
+    networks: [default, reader-embedding-private, reader-neural-private, reader-writer-private, reader-db-private]
+    depends_on:
+      reader-db:
+        condition: service_healthy
+
+  reader-db:
+    image: ${READER_POSTGRES_IMAGE_ID:?set immutable scanned PostgreSQL image ID}
+    pull_policy: never
+    container_name: news-reader-postgres
+    env_file: postgres-admin.env
+    environment:
+      POSTGRES_DB: reader
+      POSTGRES_USER: reader_admin
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    command: ["postgres", "-c", "max_connections=24", "-c", "shared_buffers=128MB", "-c", "statement_timeout=30000", "-c", "idle_in_transaction_session_timeout=30000"]
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 1024m
+    pids_limit: 128
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - reader-postgres-data:/var/lib/postgresql/data
+    networks: [reader-db-private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -U reader_admin -d reader"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+networks:
+  reader-db-private:
+    internal: true
+volumes:
+  reader-postgres-data:
