@@ -233,3 +233,17 @@ test('undated articles are read before a backlog of dated ones', async () => {
   assert.equal((await db.article.findUniqueOrThrow({ where: { guid: 'dated-new' } })).status, 'extracted');
   assert.equal((await db.article.findUniqueOrThrow({ where: { guid: 'dated-old' } })).status, 'pending');
 });
+
+test('a temporary transaction failure defers one article and continues the remaining extraction batch',async()=>{
+  const bad=await add('https://ok.example/slow'),good=await add('https://ok.example/good');
+  replies[bad.canonicalUrl]=()=>new Response(page(words(200)),{status:200});
+  replies[good.canonicalUrl]=()=>new Response(page(words(200)),{status:200});
+  const {persistExtraction}=await import('../articles/extraction-write.js');
+  const result=await extract(10,0,false,url=>read(url,globalThis.fetch),async(db,id,data,lang)=>{
+    if(id===bad.id)throw Object.assign(new Error('expired transaction'),{code:'P2028'});
+    return persistExtraction(db,id,data,lang);
+  });
+  assert.equal(result.deferred,1);assert.equal(result.success,1);assert.equal(result.failed,0);
+  const a=await get(bad.id);assert.equal(a.status,'pending');assert.equal(a.attempts,0);assert.ok(a.nextTryAt&&a.nextTryAt.getTime()>Date.now());
+  assert.equal((await get(good.id)).status,'extracted');
+});
