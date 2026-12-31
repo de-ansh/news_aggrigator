@@ -101,11 +101,11 @@ def digest_rows(rows):
 def sqlite_manifest(c,columns):
     return {table:digest_rows([normalized(v,kind) for v,(_,kind) in zip(row,columns[table])] for row in c.execute('SELECT '+','.join(ident(col) for col,_ in columns[table])+' FROM '+ident(table))) for table in TABLES}
 
-def pg_manifest(container,db,columns):
+def pg_manifest(container,db,columns,user="postgres"):
     result={}
     for table in TABLES:
         with tempfile.TemporaryFile() as errors:
-            with subprocess.Popen(['docker','exec',container,'psql','-X','-U','postgres','-d',db,'-A','-t','-v','ON_ERROR_STOP=1','-c','SELECT row_to_json(t)::text FROM '+ident(table)+' AS t'],stdout=subprocess.PIPE,stderr=errors) as proc:
+            with subprocess.Popen(['docker','exec',container,'psql','-X','-U',user,'-d',db,'-A','-t','-v','ON_ERROR_STOP=1','-c','SELECT row_to_json(t)::text FROM '+ident(table)+' AS t'],stdout=subprocess.PIPE,stderr=errors) as proc:
                 rows=([normalized(row[col],kind) for col,kind in columns[table]] for row in map(json.loads,proc.stdout))
                 result[table]=digest_rows(rows)
                 if proc.wait(timeout=120)!=0:
@@ -115,7 +115,7 @@ def pg_manifest(container,db,columns):
 def psql(container,db,sql):
     return run(['docker','exec','-i',container,'psql','-X','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1','-q'],input=sql.encode())
 
-def copy_snapshot(c,columns,container,db):
+def copy_snapshot(c,columns,container,db,user="postgres"):
     # One all-or-nothing transaction. Every string is CSV quoted, including literal "\\N"; SQL NULL alone is unquoted.
     with tempfile.TemporaryFile() as sql:
         def emit(value):sql.write(value.encode())
@@ -131,7 +131,7 @@ def copy_snapshot(c,columns,container,db):
             emit(f"SELECT setval(pg_get_serial_sequence('{table}','id'), GREATEST({seq},COALESCE((SELECT max(id) FROM {ident(table)}),0),1), {str(seq>0).upper()});\n")
         emit('COMMIT;\n')
         sql.seek(0)
-        subprocess.run(['docker','exec','-i',container,'psql','-X','-U','postgres','-d',db,'-v','ON_ERROR_STOP=1','-q'],stdin=sql,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,check=True,timeout=1800)
+        subprocess.run(['docker','exec','-i',container,'psql','-X','-U',user,'-d',db,'-v','ON_ERROR_STOP=1','-q'],stdin=sql,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,check=True,timeout=1800)
 
 def file_digest(path):
     with path.open('rb') as stream:

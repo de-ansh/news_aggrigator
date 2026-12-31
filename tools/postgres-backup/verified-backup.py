@@ -7,7 +7,7 @@ TABLES={'sources','articles','article_content','user_article_state','article_pro
 def command(args, **kwargs):
     return subprocess.run(args,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=kwargs.pop('timeout',180),**kwargs).stdout
 def sql_args(container, database, query=None):
-    args=['docker','exec','-i',container,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-U','reader_admin','-d',database]
+    args=['docker','exec','-i','-e','PGOPTIONS=-c statement_timeout=0 -c idle_in_transaction_session_timeout=0',container,'psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-U','reader_admin','-d',database]
     return args+(['-c',query] if query else [])
 def query(container,db,statement):
     return command(sql_args(container,db,statement)).decode().splitlines()
@@ -30,7 +30,7 @@ def main():
     parser.add_argument('--image',required=True,help='Exact locally scanned PostgreSQL image ID')
     parser.add_argument('--output',type=pathlib.Path,required=True)
     a=parser.parse_args()
-    if a.source!='news-reader-postgres' and not re.fullmatch(r'reader-pg-backup-fixture-[a-f0-9]{12}',a.source):raise ValueError('Refusing non-Reader database container')
+    if a.source!='news-reader-postgres' and not re.fullmatch(r'reader-pg-(?:backup-fixture|import)-[a-f0-9]{12}',a.source):raise ValueError('Refusing non-Reader database container')
     if not re.fullmatch(r'sha256:[a-f0-9]{64}',a.image):raise ValueError('Require immutable local image ID')
     image=command(['docker','inspect','--format','{{.Image}}',a.source]).decode().strip()
     if image!=a.image:raise ValueError('Source image does not match approved local image')
@@ -46,7 +46,7 @@ def main():
             holder.stdin.write(b"BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSELECT pg_export_snapshot();\n");holder.stdin.flush()
             snapshot=holder.stdout.readline().decode().strip()
             if not re.fullmatch(r'[A-Fa-f0-9]+-[A-Fa-f0-9]+-[0-9]+',snapshot):raise RuntimeError('No valid exported snapshot')
-            subprocess.run(['docker','exec',a.source,'pg_dump','-Fc','--no-owner','--no-acl','-U','reader_admin','-d','reader','--snapshot',snapshot],stdout=dump,stderr=subprocess.PIPE,check=True,timeout=900)
+            subprocess.run(['docker','exec','-e','PGOPTIONS=-c statement_timeout=0 -c idle_in_transaction_session_timeout=0',a.source,'pg_dump','-Fc','--no-owner','--no-acl','-U','reader_admin','-d','reader','--snapshot',snapshot],stdout=dump,stderr=subprocess.PIPE,check=True,timeout=900)
             dump.flush();os.fsync(dump.fileno())
             expected=manifest(a.source,'reader',snapshot)
             holder.stdin.write(b'ROLLBACK;\n\\q\n');holder.stdin.flush()
