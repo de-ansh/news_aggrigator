@@ -18,5 +18,5 @@ export function workspaceLabel(path: string): string {
 }
 /** The article/book readers provide their own compact menu; the home page has its own full sidebar. Never show private nav on public or OAuth callback routes. */
 export function usesWorkspaceBar(path: string): boolean {
-  return path!=='/'&&!path.startsWith('/article/')&&!path.startsWith('/book/')&&workspaceDestination(path)!==null;
+  return path!=='/'&&path!=='/edition'&&!path.startsWith('/article/')&&!path.startsWith('/book/')&&workspaceDestination(path)!==null;
 }

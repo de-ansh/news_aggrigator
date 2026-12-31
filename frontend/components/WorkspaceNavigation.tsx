@@ -75,7 +75,7 @@ const mobileTabs=[{href:'/',label:'Articles',short:'Read',icon:'articles'},{href
 export default function WorkspaceNavigation(){
   const path=usePathname()??'/';
   const hasBar=usesWorkspaceBar(path);
-  if(!hasBar&&path!=='/')return null; // readers are immersive; public pages and OAuth callbacks stay untouched
+  if(!hasBar&&path!=='/'&&path!=='/edition')return null; // readers are immersive; public pages and OAuth callbacks stay untouched
   const current=primaryTab(path);
   return <>
     {hasBar&&<header className={styles.bar} aria-label="Clean Reader navigation">

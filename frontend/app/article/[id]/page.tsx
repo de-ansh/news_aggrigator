@@ -10,6 +10,7 @@ import { Article, ExplainPassageMode, ExplainStatus, explainStatus, fetchArticle
 import { EpisodeLinks } from '@/components/EpisodeLinks';
 import { visibleMedia } from '@/lib/article-media';
 import { PasteText } from './PasteText';
+import {feedReturn,FEED_RETURN_KEY} from '@/lib/feed-return';
 import { ALIGN_CSS, FONTS, LINE_HEIGHT, LIST_KEY, Positions, WIDTH_PX, minutesLeft, neighbours, rememberPosition, type Settings } from '@/lib/reading';
 import { debounce } from '@/lib/debounce';
 import { ReadingSettings, useReadingSettings } from '@/components/ReadingSettings';
@@ -70,6 +71,7 @@ export default function ArticlePage() {
   const [fraction, setFraction] = useState(0);
   const [resumed, setResumed] = useState(false);
   const [next, setNext] = useState<{ prev: number | null; next: number | null }>({ prev: null, next: null });
+  const [returnFeed,setReturnFeed]=useState({href:'/',label:'Articles'});
   const [nextTitle, setNextTitle] = useState<string | null>(null);
   const { marks, add, setNote, setColor, remove, problem } = useMarks(`articles/${id}`);
   const [picked, setPicked] = useState<{ start: number; end: number; text: string } | null>(null);
@@ -246,8 +248,10 @@ export default function ArticlePage() {
     try {
       const ids = JSON.parse(sessionStorage.getItem(LIST_KEY) ?? '[]');
       setNext(neighbours(Array.isArray(ids) ? ids : [], id));
+      setReturnFeed(feedReturn(sessionStorage.getItem(FEED_RETURN_KEY),ids,id));
     } catch {
       setNext({ prev: null, next: null });
+      setReturnFeed({href:'/',label:'Articles'});
     }
   }, [id, loadArticle]);
 
@@ -694,7 +698,7 @@ export default function ArticlePage() {
       <div className={styles.loading}>
         <p>Article not found.</p>
         <p>
-          <button className={styles.linkButton} onClick={() => router.push('/')}>
+          <button className={styles.linkButton} onClick={() => router.push(returnFeed.href)}>
             ← Back to list
           </button>
         </p>
@@ -709,8 +713,8 @@ export default function ArticlePage() {
     <div className={`${styles.container} ${focusMode?styles.focusMode:''}`} data-find-active={findOpen} data-background-listening={listening} data-reader-audio-dock={!focusMode&&!episodeOnly&&article.word_count?settings.width:undefined}>
       <div className={styles.readerChrome} ref={chromeRef}>
         <div className={styles.chromeInner}>
-          <button className={styles.backBtn} onClick={() => router.push('/')} aria-label="Back to the article list">
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m14 6-6 6 6 6M8 12h12" strokeLinecap="round" strokeLinejoin="round"/></svg><span>Articles</span>
+          <button className={styles.backBtn} onClick={() => router.push(returnFeed.href)} aria-label="Back to the article list">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m14 6-6 6 6 6M8 12h12" strokeLinecap="round" strokeLinejoin="round"/></svg><span>{returnFeed.label}</span>
           </button>
           <button className={styles.workspaceAction} type="button" aria-label="Navigate workspace" aria-haspopup="dialog" title="Navigate workspace" onClick={()=>{closeMore();setShowNavigation(true);}}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
           <div className={styles.chromeContext}>
@@ -815,9 +819,9 @@ export default function ArticlePage() {
               <strong>{nextTitle ?? '…'}</strong>
             </button>
           ) : (
-            <button className={styles.nextCard} onClick={() => router.push('/')}>
+            <button className={styles.nextCard} onClick={() => router.push(returnFeed.href)}>
               <span>You&apos;re at the end of the list</span>
-              <strong>Back to articles</strong>
+              <strong>Back to {returnFeed.label.toLowerCase()}</strong>
             </button>
           )}
           {next.prev && (

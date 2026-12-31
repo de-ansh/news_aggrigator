@@ -46,6 +46,7 @@ before(async()=>{
   const manual=await db.source.create({data:{title:'Saved links',feedUrl:'manual:links',type:'manual'}});
   const mk=(title:string,opts:Record<string,unknown>={})=>db.article.create({data:{sourceId:s.id,title,canonicalUrl:`https://example.test/${encodeURIComponent(title)}?private=hidden`,publishedAt:new Date(now-1000),status:'extracted',language:'eng',...opts}});
   eligible=(await mk('LLM agent evaluation with tool calling')).id;
+  await db.userArticleState.create({data:{articleId:eligible,userEmail:owner,isStarred:true}});
   otherState=(await mk('Distributed systems replication and consistency')).id;
   await db.userArticleState.create({data:{articleId:otherState,userEmail:'other@example.test',isRead:true,isStarred:true}});
   const read=await mk('Vector search reread');await db.userArticleState.create({data:{articleId:read.id,userEmail:owner,isRead:true}});
@@ -63,7 +64,8 @@ test('owner-only endpoint, language and mute filters before bounded selection; n
   const beforeCount=await db.article.count();
   const r=await app.inject({url:'/api/reading-edition',headers});assert.equal(r.statusCode,200);assert.equal(r.headers['cache-control'],'no-store');
   const e=r.json();const ids=e.sections.flatMap((s:{stories:{id:number}[]})=>s.stories.map(a=>a.id));
-  assert.deepEqual(ids,[eligible,otherState]);assert.equal(e.candidates,EDITION_WINDOW);assert.equal(e.limited,true);
+  assert.deepEqual(ids,[eligible,otherState]);
+  assert.deepEqual(e.sections.flatMap((s:{stories:{saved:boolean}[]})=>s.stories).map((a:{saved:boolean})=>a.saved),[true,false]);assert.equal(e.candidates,EDITION_WINDOW);assert.equal(e.limited,true);
   assert.ok(!r.body.includes('private=hidden'));assert.ok(!r.body.includes('other@example.test'));assert.ok(!r.body.includes('kryptonite'));
   assert.equal(await db.article.count(),beforeCount); // selection is read-only
 });

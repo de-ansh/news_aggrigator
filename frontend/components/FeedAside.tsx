@@ -7,7 +7,7 @@ import { withoutExtension } from '@/lib/book-formats';
 import styles from './FeedAside.module.css';
 
 /** A reading shelf, not a duplicate category navigator. Do not fetch its private lists on narrow screens. */
-export default function FeedAside({ savedRevision = 0 }: { savedRevision?: number }) {
+export default function FeedAside({ savedRevision = 0,editionMode=false }: { savedRevision?: number;editionMode?:boolean }) {
   const [wide, setWide] = useState(false);
   const [books, setBooks] = useState<Book[]>([]);
   const [saved, setSaved] = useState<Article[]>([]);
@@ -62,7 +62,7 @@ export default function FeedAside({ savedRevision = 0 }: { savedRevision?: numbe
       )}
       {books.length===0&&saved.length===0&&<p className={styles.empty}>Your current books and recently saved articles appear here.</p>}
       <div className={styles.quickActions}>
-        <Link href="/edition">Daily edition <span aria-hidden="true">→</span></Link>
+        <Link href={editionMode?"/":"/edition"}>{editionMode?"All articles":"Daily edition"} <span aria-hidden="true">→</span></Link>
         <Link href="/listen">Listening queue <span aria-hidden="true">→</span></Link>
       </div>
     </aside>

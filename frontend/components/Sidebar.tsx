@@ -16,6 +16,7 @@ interface Source {
 }
 
 interface SidebarProps {
+  activeEdition?: boolean;
   sources?: Source[];
   activeSource?: number | null;
   activeFilter?: 'all' | 'unread' | 'starred';
@@ -28,6 +29,7 @@ interface SidebarProps {
 }
 
 export default function Sidebar({ 
+  activeEdition = false,
   sources = [], 
   activeSource, 
   activeFilter = 'all',
@@ -129,30 +131,30 @@ export default function Sidebar({
             <h3>Browse</h3>
             <div className={styles.filterButtons}>
               <button 
-                className={`${styles.filterBtn} ${activeFilter === 'all' ? styles.active : ''}`}
-                aria-pressed={activeFilter === 'all'}
+                className={`${styles.filterBtn} ${!activeEdition && activeFilter === 'all' ? styles.active : ''}`}
+                aria-pressed={!activeEdition && activeFilter === 'all'}
                 onClick={() => handleFilterClick('all')}
               >
                 All articles
               </button>
               <button 
-                className={`${styles.filterBtn} ${activeFilter === 'unread' ? styles.active : ''}`}
-                aria-pressed={activeFilter === 'unread'}
+                className={`${styles.filterBtn} ${!activeEdition && activeFilter === 'unread' ? styles.active : ''}`}
+                aria-pressed={!activeEdition && activeFilter === 'unread'}
                 onClick={() => handleFilterClick('unread')}
               >
                 Unread
                 {totalUnread > 0 && <span className={styles.badge}>{totalUnread}</span>}
               </button>
               <button 
-                className={`${styles.filterBtn} ${activeFilter === 'starred' ? styles.active : ''}`}
-                aria-pressed={activeFilter === 'starred'}
+                className={`${styles.filterBtn} ${!activeEdition && activeFilter === 'starred' ? styles.active : ''}`}
+                aria-pressed={!activeEdition && activeFilter === 'starred'}
                 onClick={() => handleFilterClick('starred')}
                 title="Articles saved for later, readable offline"
               >
                 Saved
               </button>
             </div>
-            <Link href="/edition" className={styles.quickLink}>Daily edition</Link>
+            <Link href="/edition" aria-current={activeEdition?"page":undefined} className={`${styles.quickLink} ${activeEdition?styles.active:""}`}>Daily edition</Link>
             <Link href="/inbox" className={styles.quickLink}>Smart inbox</Link>
             <Link href="/grouped" className={styles.quickLink}>By source</Link>
           </nav>
@@ -165,8 +167,8 @@ export default function Sidebar({
                 {['', ...sections].map((name) => (
                   <button
                     key={name || 'everything'}
-                    className={`${styles.filterBtn} ${activeSection === name ? styles.active : ''}`}
-                    aria-pressed={activeSection === name}
+                    className={`${styles.filterBtn} ${!activeEdition && activeSection === name ? styles.active : ''}`}
+                    aria-pressed={!activeEdition && activeSection === name}
                     onClick={() => { onSectionChange?.(name); if (isMobile) setIsOpen(false); }}
                   >
                     {name || 'Everything'}

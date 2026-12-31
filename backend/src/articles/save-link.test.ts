@@ -55,3 +55,12 @@ test('saving a link refuses private addresses, other schemes, a paste without a 
   assert.equal((await save({ url: 'https://example.com/a' }, 'other@example.test')).statusCode, 403);
   assert.equal(reads.length, 0);
 });
+
+test('a curated link opens the existing full publisher article instead of duplicating it',async()=>{
+  const source=await temp.db.source.upsert({where:{feedUrl:'https://blog.example.com/rss'},update:{},create:{title:'Engineering blog',feedUrl:'https://blog.example.com/rss'}});
+  const original=await temp.db.article.create({data:{sourceId:source.id,title:'Rate limiters',canonicalUrl:'https://blog.example.com/rate-limits',status:'extracted',language:'eng',content:{create:{plainText:words(80),wordCount:80,fromFeed:false}}}});
+  await temp.db.userArticleState.create({data:{articleId:original.id,userEmail:owner,isStarred:true,isRead:true}});
+  const result=await save({url:original.canonicalUrl+'?utm_source=yearend'});
+  assert.equal(result.statusCode,200);assert.equal(result.json().id,original.id);assert.equal(reads.length,0);
+  assert.equal(await temp.db.article.count(),1);assert.equal(await temp.db.userArticleState.count({where:{articleId:original.id,isStarred:true,isRead:true}}),1);
+});
