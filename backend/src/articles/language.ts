@@ -85,7 +85,7 @@ export async function classifyUnclassifiedArticles(db: PrismaClient, requested =
     JOIN sources AS s ON s.id = a.source_id
     LEFT JOIN article_content AS c ON c.article_id = a.id
     WHERE a.status = 'extracted' AND a.language IS NULL AND s.type <> 'manual'
-    ORDER BY a.published_at DESC, a.id DESC
+    ORDER BY a.published_at DESC NULLS LAST, a.id DESC
     LIMIT ${limit}`;
   const classified: {id:number;language:ArticleLanguage}[] = [];
   for (const row of rows) {

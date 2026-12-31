@@ -1,3 +1,4 @@
+import {textMatch} from './lib/text-match.js';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 
@@ -31,7 +32,7 @@ export async function vaultRoutes(app: FastifyInstance, { db }: { db: PrismaClie
     const { kind = 'highlights', q = '', page = '1' } = request.body ?? {};
     if (!kinds.includes(kind as Kind) || typeof q !== 'string' || q.length > 120 || !/^[1-9]\d{0,3}$/.test(page))
       return reply.code(400).send({ error: 'Invalid vault search' });
-    const skip = (Number(page) - 1) * LIMIT, query = q.trim(), match = { contains: query };
+    const skip = (Number(page) - 1) * LIMIT, query = q.trim(), match = textMatch({contains:query});
     const filterBook = { userEmail: email, ...(query ? { OR: [{ title: match }, { author: match }, { collections: { some: { collection: { userEmail: email, name: match } } } }] } : {}) };
     let items: VaultItem[] = [], total = 0;
     if (kind === 'books') {
@@ -40,7 +41,7 @@ export async function vaultRoutes(app: FastifyInstance, { db }: { db: PrismaClie
       total = count;
     } else if (kind === 'articles') {
       const where = { userEmail: email, isStarred: true, ...(query ? { OR: [{ article: { title: match } }, { article: { source: { title: match } } }, { notes: match }, { collections: { some: { collection: { userEmail: email, name: match } } } }] } : {}) };
-      const [rows, count] = await Promise.all([db.userArticleState.findMany({ where, select: { id:true, article: { select: articleSelect }, notes: true, starredAt: true, collections: { where: { collection: { userEmail: email } }, take: 30, select: { collection: { select: { name: true } } } } }, orderBy: [{ starredAt: 'desc' }, { id: 'desc' }], skip, take: LIMIT }), db.userArticleState.count({ where })]);
+      const [rows, count] = await Promise.all([db.userArticleState.findMany({ where, select: { id:true, article: { select: articleSelect }, notes: true, starredAt: true, collections: { where: { collection: { userEmail: email } }, take: 30, select: { collection: { select: { name: true } } } } }, orderBy: [{ starredAt: {sort:'desc',nulls:'last'} }, { id: 'desc' }], skip, take: LIMIT }), db.userArticleState.count({ where })]);
       items = rows.map(s => ({ ...article(s.article), tags:s.collections.map(c=>bounded(c.collection.name,100)), key: 's'+s.id, type:'saved article', excerpt:'', note: bounded(s.notes,4000), position:'', date:iso(s.starredAt) }));
       total = count;
     } else {

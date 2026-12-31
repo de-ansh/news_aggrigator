@@ -1,3 +1,4 @@
+import {textMatch} from '../lib/text-match.js';
 import type { FastifyPluginAsync } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { automaticFeedWhere, feedWhere } from './feed-filter.js';
@@ -27,7 +28,7 @@ export async function muteFilter(db: PrismaClient, userEmail: string, now = new 
   // SQLite LIKE is ASCII case-insensitive. Never accept new wildcard patterns: title
   // matching must be a plain phrase, not an accidental wildcard matching every article.
   // Keep legacy rules' existing behavior until the owner removes them.
-  for (const m of mutes) if (m.kind === 'word' && m.value.trim()) hidden.push({ title: { contains: m.value } });
+  for (const m of mutes) if (m.kind === 'word' && m.value.trim()) hidden.push({ title: textMatch({contains:m.value}) });
   return hidden.length ? { OR: [{ source: { type: 'manual' } }, { NOT: { OR: hidden } }] } : {};
 }
 

@@ -102,7 +102,7 @@ export async function feedEntries(source: { id: number; feedUrl: string; type: s
   // The cutoff comes from saved rows rather than lastFetchedAt, so an edition whose stories were never saved is retried.
   const newest = await prisma.article.findFirst({
     where: { sourceId: source.id },
-    orderBy: { publishedAt: 'desc' },
+    orderBy: { publishedAt: {sort:'desc',nulls:'last'} },
     select: { publishedAt: true },
   });
   const since = newest?.publishedAt ? newest.publishedAt.getTime() - 3 * 24 * 60 * 60 * 1000 : 0;
@@ -409,7 +409,7 @@ export async function importCapturedPublicArticle(input: {url: string; title: st
 }
 
 export async function retryMediumArticles(db: PrismaClient = prisma) {
-  const candidates = await db.article.findMany({ where: { status: { in: ['fetch_failed', 'extract_failed'] }, OR: ['medium.com', ...MEDIUM_PUBLICATION_HOSTS].map(host => ({ canonicalUrl: { contains: host } })) }, select: { id: true, canonicalUrl: true }, orderBy: { publishedAt: 'desc' } });
+  const candidates = await db.article.findMany({ where: { status: { in: ['fetch_failed', 'extract_failed'] }, OR: ['medium.com', ...MEDIUM_PUBLICATION_HOSTS].map(host => ({ canonicalUrl: { contains: host } })) }, select: { id: true, canonicalUrl: true }, orderBy: { publishedAt: {sort:'desc',nulls:'last'} } });
   const ids: number[] = [];
   for (const r of candidates) {
     try { mediumUrl(r.canonicalUrl); ids.push(r.id); } catch { /* not a supported Medium story */ }

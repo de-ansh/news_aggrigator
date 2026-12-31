@@ -60,24 +60,24 @@ function normalize(value: unknown): number[] {
 // SQL SUBSTR bounds selected text before copying it out of SQLite. Queries use Prisma's bound parameters.
 export async function loadPassages(db: PrismaClient, owner: string): Promise<Passage[]> {
   const articles = await db.$queryRaw<{ itemId: number; title: string; text: string | null }[]>`
-    SELECT a.id AS itemId, substr(a.title,1,300) AS title, substr(c.plain_text,1,5400) AS text
+    SELECT a.id AS "itemId", substr(a.title,1,300) AS title, substr(c.plain_text,1,5400) AS text
     FROM user_article_state s JOIN articles a ON a.id=s.article_id LEFT JOIN article_content c ON c.article_id=a.id
-    WHERE s.user_email=${owner} AND s.is_starred=1 ORDER BY s.starred_at DESC,a.id DESC LIMIT ${LIMIT}
+    WHERE s.user_email=${owner} AND s.is_starred=TRUE ORDER BY s.starred_at DESC NULLS LAST,a.id DESC LIMIT ${LIMIT}
   `;
   const notes = await db.$queryRaw<Passage[]>`
-    SELECT 'article-note' AS kind, a.id AS itemId, substr(a.title,1,300) AS title, substr(s.notes,1,1800) AS text
+    SELECT 'article-note' AS kind, a.id AS "itemId", substr(a.title,1,300) AS title, substr(s.notes,1,1800) AS text
     FROM user_article_state s JOIN articles a ON a.id=s.article_id
     WHERE s.user_email=${owner} AND s.notes IS NOT NULL AND trim(s.notes)<>'' ORDER BY s.id DESC LIMIT ${LIMIT}
   `;
   const highlights = await db.$queryRaw<Passage[]>`
-    SELECT 'article-highlight' AS kind, a.id AS itemId, substr(a.title,1,300) AS title,
-      substr(m.note,1,900)||char(10)||substr(m.excerpt,1,900) AS text
+    SELECT 'article-highlight' AS kind, a.id AS "itemId", substr(a.title,1,300) AS title,
+      substr(m.note,1,900)||${'\n'}||substr(m.excerpt,1,900) AS text
     FROM article_marks m JOIN articles a ON a.id=m.article_id
     WHERE m.user_email=${owner} ORDER BY m.updated_at DESC,m.id DESC LIMIT ${LIMIT}
   `;
   const books = await db.$queryRaw<Passage[]>`
-    SELECT 'book-highlight' AS kind, b.id AS itemId, substr(b.title,1,300) AS title,
-      substr(m.note,1,900)||char(10)||substr(m.excerpt,1,900) AS text
+    SELECT 'book-highlight' AS kind, b.id AS "itemId", substr(b.title,1,300) AS title,
+      substr(m.note,1,900)||${'\n'}||substr(m.excerpt,1,900) AS text
     FROM book_marks m JOIN books b ON b.id=m.book_id
     WHERE b.user_email=${owner} AND m.kind='highlight' ORDER BY m.updated_at DESC,m.id DESC LIMIT ${LIMIT}
   `;

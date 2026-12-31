@@ -1,3 +1,4 @@
+import {textMatch} from '../lib/text-match.js';
 import type { Prisma } from '@prisma/client';
 
 /** A short feed copy may be a teaser; this is a display heuristic, not proof of completeness. */
@@ -21,6 +22,6 @@ export function automaticFeedWhere():Prisma.ArticleWhereInput {
 export function feedWhere(userEmail:string, filter:'all'|'unread'|'saved', q?:string):Prisma.ArticleWhereInput {
   const where:Prisma.ArticleWhereInput=filter==='saved'?{states:{some:{userEmail,isStarred:true}}}:automaticFeedWhere();
   if(filter==='unread')where.states={none:{userEmail,isRead:true}};
-  if(q)where.OR=[{title:{contains:q}},{content:{plainText:{contains:q}}}];
+  if(q)where.OR=[{title:textMatch({contains:q})},{content:{plainText:textMatch({contains:q})}}];
   return where;
 }

@@ -1,3 +1,4 @@
+import {textMatch} from '../lib/text-match.js';
 import type { FastifyInstance } from 'fastify';
 import { Prisma, type PrismaClient } from '@prisma/client';
 
@@ -31,11 +32,11 @@ export async function savedArticleRoutes(app:FastifyInstance,{db}:{db:PrismaClie
       return reply.code(404).send({error:'Collection not found'});
     const where:Prisma.UserArticleStateWhereInput={userEmail:email,isStarred:true,
       ...(read==='all'?{}:{isRead:read==='read'}),
-      ...(q.trim()?{OR:[{article:{title:{contains:q.trim()}}},{article:{source:{title:{contains:q.trim()}}}},{collections:{some:{collection:{userEmail:email,name:{contains:q.trim()}}}}}]}:{}),
+      ...(q.trim()?{OR:[{article:{title:textMatch({contains:q.trim()})}},{article:{source:{title:textMatch({contains:q.trim()})}}},{collections:{some:{collection:{userEmail:email,name:textMatch({contains:q.trim()})}}}}]}:{}),
       ...(collection==='unfiled'?{collections:{none:{collection:{userEmail:email}}}}:id(collection)?{collections:{some:{collection:{id:collection,userEmail:email}}}}:{})
     };
     const [rows,total]=await Promise.all([
-      db.userArticleState.findMany({where,orderBy:[{starredAt:'desc'},{id:'desc'}],skip:(page-1)*PAGE,take:PAGE,
+      db.userArticleState.findMany({where,orderBy:[{starredAt:{sort:'desc',nulls:'last'}},{id:'desc'}],skip:(page-1)*PAGE,take:PAGE,
         select:{isRead:true,starredAt:true,article:{select:{id:true,title:true,source:{select:{title:true}},content:{select:{wordCount:true}}}},
           collections:{where:{collection:{userEmail:email}},take:MAX_MEMBERSHIPS,orderBy:{collectionId:'asc'},select:{collection:{select:{id:true,name:true}}}}}}),
       db.userArticleState.count({where})

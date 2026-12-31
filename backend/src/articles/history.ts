@@ -1,3 +1,4 @@
+import {textMatch} from '../lib/text-match.js';
 import { sqliteWrite } from '../lib/sqlite-write.js';
 import type {FastifyInstance} from 'fastify';
 import type {Prisma,PrismaClient} from '@prisma/client';
@@ -32,7 +33,7 @@ export async function readingHistoryRoutes(app:FastifyInstance,{db}:{db:PrismaCl
    const where:Prisma.UserArticleStateWhereInput={userEmail:req.userEmail,isRead:true,...(savedOnly?{isStarred:true}:{})};
    const clauses:Prisma.UserArticleStateWhereInput[]=[];
    if(q.trim()){
-     const match={contains:q.trim()};
+     const match=textMatch({contains:q.trim()});
      clauses.push({article:{OR:[{title:match},{source:{title:match}},{source:{section:match}}]}});
    }
    // Stable keyset pagination does not depend on the continued existence of the cursor row.
@@ -42,7 +43,7 @@ export async function readingHistoryRoutes(app:FastifyInstance,{db}:{db:PrismaCl
      clauses.push(at?{OR:[{readAt:{lt:at}},{readAt:at,id:{lt:cursor.stateId}},{readAt:null}]}:{readAt:null,id:{lt:cursor.stateId}});
    }
    if(clauses.length)where.AND=clauses;
-   const rows=await db.userArticleState.findMany({where,orderBy:[{readAt:'desc'},{id:'desc'}],take:limit+1,
+   const rows=await db.userArticleState.findMany({where,orderBy:[{readAt:{sort:'desc',nulls:'last'}},{id:'desc'}],take:limit+1,
      select:{id:true,readAt:true,isStarred:true,article:{select:{id:true,title:true,source:{select:{title:true}},content:{select:{wordCount:true}}}}}});
    const page=rows.slice(0,limit),hasMore=rows.length>limit,last=page.at(-1);
    return {items:page.map(r=>({id:r.article.id,title:r.article.title.slice(0,500),source:r.article.source.title.slice(0,200),
