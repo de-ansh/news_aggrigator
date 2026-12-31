@@ -62,7 +62,7 @@ export function curateEdition(articles: InboxArticle[], now: number) {
     lane.picks.push(candidate);
     sourceCounts.set(candidate.article.sourceId,(sourceCounts.get(candidate.article.sourceId)??0)+1);
   }
-  const sections = lanes.filter(l=>l.picks.length).map(l=>({id:l.id,label:l.label,stories:l.picks.map(({article,reasons})=>({id:article.id,title:article.title,source:article.source,published:article.published,words:article.words,full:article.full,reasons}))}));
+  const sections = lanes.filter(l=>l.picks.length).map(l=>({id:l.id,label:l.label,stories:l.picks.map(({article,reasons})=>({id:article.id,title:article.title,source:article.source,published:article.published,words:article.words,full:article.full,saved:article.saved,reasons}))}));
   return {sections,count:selected.length,sourceCount:sourceCounts.size,matched:ranked.length};
 }
 

@@ -15,7 +15,7 @@
 .filterButtons,.sourcesList { display:flex; flex-direction:column; gap:.12rem; list-style:none; margin:0; padding:0; }
 .filterBtn,.quickLink,.sourceItem { display:flex; align-items:center; justify-content:space-between; gap:.5rem; min-height:38px; min-width:0; border:1px solid transparent; border-radius:6px; padding:.48rem .6rem; background:transparent; color:var(--text); font:inherit; font-size:.84rem; line-height:1.35; text-align:left; text-decoration:none; cursor:pointer; overflow-wrap:anywhere; }
 .filterBtn:hover,.quickLink:hover,.sourceItem:hover { color:var(--accent); background:var(--bg); text-decoration:none; }
-.filterBtn.active,.sourceItem.active { background:var(--bg); color:var(--accent); border-color:var(--border); font-weight:650; }
+.filterBtn.active,.sourceItem.active,.quickLink.active { background:var(--bg); color:var(--accent); border-color:var(--border); font-weight:650; }
 .badge,.unreadBadge { flex:none; padding:.08rem .35rem; min-width:1.35rem; border-radius:4px; color:var(--accent); background:var(--bg); font-size:.68rem; font-weight:650; text-align:center; }
 .sourceName { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sectionDisclosure { min-width:0; }
@@ -38,7 +38,7 @@
  .closeButton { display:block; flex:none; }
  .sidebarContent { gap:1.1rem; padding:1rem; }
  .filterBtn,.quickLink,.sourceItem,.sectionDisclosure > summary { min-height:44px; }
- .filterBtn.active,.sourceItem.active { background:var(--bg-alt); }
+ .filterBtn.active,.sourceItem.active,.quickLink.active { background:var(--bg-alt); }
  .footer .hint:first-child { display:none; }
 }
 @media(prefers-reduced-motion:reduce) { .sidebar,.toggleButton { transition:none; } }

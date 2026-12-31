@@ -45,6 +45,10 @@ export const saveLinkRoutes: FastifyPluginAsync<{ db: PrismaClient; read?: Read 
         if (!text?.trim()) {
           const existing = await db.article.findUnique({ where: { guid }, select: { id: true } });
           if (existing) return existing;
+          // Curated lists can point to an already fetched publisher article. Open its
+          // full reader copy without creating a duplicate or replacing private state.
+          const published = await db.article.findFirst({ where: { canonicalUrl: canonical, status: 'extracted', content: { is: { fromFeed: false, wordCount: { gt: 0 } } } }, select: { id: true }, orderBy: { id: 'asc' } });
+          if (published) return published;
         }
         let content, pageTitle: string | undefined;
         if (text?.trim()) {

@@ -1,4 +1,5 @@
 import { sqliteWrite } from '../lib/sqlite-write.js';
+import { boundedEngineeringFeed } from '../sources/engineering-2026.js';
 import { maintenance, type MaintenanceQueue } from '../lib/maintenance.js';
 import { createHash } from 'node:crypto';
 import { articleLanguage } from '../articles/language.js';
@@ -264,7 +265,7 @@ async function ingestSource(db: PrismaClient, source:Source, readEntries:typeof 
   const claimed=await sqliteWrite(db, tx => tx.source.updateMany({where:{id:source.id,type:{not:'manual'},lastAttemptAt:source.lastAttemptAt},data:{lastAttemptAt:attempt,lastFetchOutcome:'running',lastFetchFailure:null,lastAddedCount:null}}));
   if(!claimed.count)return {added};
   try {
-      for (const { guid, title, url, publishedAt, feedHtml = null, ready = false, mediaLinks = [] } of await readEntries(source)) {
+      for (const { guid, title, url, publishedAt, feedHtml = null, ready = false, mediaLinks = [] } of boundedEngineeringFeed(source.section,await readEntries(source))) {
         try {
           const own = ready ? clean(feedHtml ?? '', url) : null;
           const feedMediaLinks = encodeMedia(mediaLinks);
