@@ -84,6 +84,47 @@ test('owner-only saved excerpts and explicit notes, ranked, bounded, fresh after
   } finally { await app.close(); await cleanup(); }
 });
 
+test('prepared passages stay in memory: the next search embeds only the query, and a slow model never holds a search long', async () => {
+  const { db, cleanup } = createTempDb();
+  const app = Fastify();
+  installOwnerAuth(app, 'owner@example.test');
+  const seen: string[] = [];
+  let hold: Promise<void> | null = null;
+  await app.register(semanticRoutes, { db, waitMs: 50, embed: async inputs => {
+    seen.push(...inputs);
+    if (hold && inputs.some(t => t.startsWith('search_document:'))) await hold;
+    return inputs.map(text => /search_query|queue/.test(text) ? vec(1) : vec(0, 1));
+  } });
+  const send = () => app.inject({ method: 'POST', url: '/api/semantic/search', headers: { 'x-forwarded-email': 'owner@example.test' }, payload: { query: 'queues', consent: true } });
+  try {
+    const source = await db.source.create({ data: { feedUrl: 'https://example.test/feed', title: 'Fixtures' } });
+    const a = await db.article.create({ data: { sourceId: source.id, title: 'Queues', canonicalUrl: 'https://example.test/q', content: { create: { plainText: 'A queue smooths bursts.' } } } });
+    await db.userArticleState.create({ data: { userEmail: 'owner@example.test', articleId: a.id, isStarred: true } });
+    const first = await send();
+    assert.equal(first.statusCode, 200, first.body);
+    assert.equal(first.json().passagesSearched, 1);
+    assert.equal(first.json().passagesPending, 0);
+    seen.length = 0;
+    const again = await send();
+    assert.equal(again.json().matches.length, 1);
+    assert.deepEqual(seen, ['search_query: queues']);
+    let release!: () => void;
+    hold = new Promise(r => { release = r; });
+    const b = await db.article.create({ data: { sourceId: source.id, title: 'Later', canonicalUrl: 'https://example.test/l', content: { create: { plainText: 'Backpressure on a queue.' } } } });
+    await db.userArticleState.create({ data: { userEmail: 'owner@example.test', articleId: b.id, isStarred: true } });
+    const started = Date.now();
+    const partial = await send();
+    assert.ok(Date.now() - started < 2000);
+    assert.equal(partial.json().passagesSearched, 1);
+    assert.equal(partial.json().passagesPending, 1);
+    release(); hold = null;
+    await new Promise(r => setTimeout(r, 20));
+    const done = await send();
+    assert.equal(done.json().passagesSearched, 2);
+    assert.equal(done.json().passagesPending, 0);
+  } finally { await app.close(); await cleanup(); }
+});
+
 test('disabled and failed model produce explicit unavailable response with no cloud fallback', async () => {
   const { db, cleanup } = createTempDb();
   const app = Fastify();
