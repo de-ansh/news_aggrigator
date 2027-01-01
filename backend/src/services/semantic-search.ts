@@ -1,12 +1,13 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
+import { createHash } from 'node:crypto';
 
 export const MODEL = 'nomic-embed-text:v1.5';
 const LOOPBACK_ORIGIN = 'http://127.0.0.1:11434';
 const PRIVATE_ORIGIN = 'http://reader-embedding:11434';
 const DIMENSIONS = 768;
 const MAX_TEXT = 1800;
-const LIMIT = 12;
+const LIMIT = 200;
 type Kind = 'article' | 'article-highlight' | 'book-highlight' | 'article-note';
 type Passage = { kind: Kind; itemId: number; title: string; text: string };
 type Embed = (inputs: string[], signal: AbortSignal) => Promise<number[][]>;
@@ -92,8 +93,28 @@ export async function loadPassages(db: PrismaClient, owner: string): Promise<Pas
   return [...docs, ...notes, ...highlights, ...books].filter(p => p.text.trim());
 }
 
-export const semanticRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null }> = async (app, { db, embed }) => {
+const documentText = (p: Passage) => 'search_document: ' + p.title + '\n' + p.text;
+const keyOf = (p: Passage) => createHash('sha256').update(documentText(p)).digest('hex');
+
+export const semanticRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed | null; waitMs?: number }> = async (app, { db, embed, waitMs = 20000 }) => {
   let active = false;
+  // Process memory only: vectors are never written to disk and are rebuilt after a restart.
+  // The model is too slow here (0.65 CPU, ~12 s per long passage) to embed every passage on each search.
+  const prepared = new Map<string, Map<string, Float32Array>>();
+  const building = new Map<string, Promise<void>>();
+  function prepare(owner: string, missing: Passage[], vectors: Map<string, Float32Array>) {
+    const running = building.get(owner);
+    if (running || !missing.length || !embed) return running;
+    const run = (async () => {
+      // One passage at a time, so a search's query never queues behind a long batch.
+      for (const p of missing) {
+        const [v] = await embed([documentText(p)], AbortSignal.timeout(120000));
+        vectors.set(keyOf(p), Float32Array.from(v));
+      }
+    })().catch(() => {}).finally(() => building.delete(owner));
+    building.set(owner, run);
+    return run;
+  }
   app.get('/api/semantic/status', async (_request, reply) => {
     reply.header('Cache-Control', 'no-store');
     return { enabled: Boolean(embed) };
@@ -107,16 +128,25 @@ export const semanticRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed
     if (active) return reply.code(429).send({ error: 'A search is already running. Try again shortly.' });
     active = true;
     try {
-      // Fresh bounded snapshot every time: no embeddings or queries are written to disk or cached across searches.
-      const passages = await loadPassages(db, request.userEmail);
-      if (!passages.length) return { matches: [], passagesSearched: 0 };
-      const signal = AbortSignal.timeout(45000);
-      const [q] = await embed(['search_query: ' + query], signal);
+      const owner = request.userEmail;
+      // Fresh list every time, so unsaved or deleted items drop out (and out of memory) at once.
+      const passages = await loadPassages(db, owner);
+      const vectors = prepared.get(owner) ?? new Map<string, Float32Array>();
+      prepared.set(owner, vectors);
+      const keys = new Set(passages.map(keyOf));
+      for (const key of vectors.keys()) if (!keys.has(key)) vectors.delete(key);
+      if (!passages.length) return { matches: [], passagesSearched: 0, passagesPending: 0 };
+      const run = prepare(owner, passages.filter(p => !vectors.has(keyOf(p))), vectors);
+      const [q] = await embed(['search_query: ' + query], AbortSignal.timeout(45000));
+      if (run) {
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([run, new Promise(r => { timer = setTimeout(r, waitMs); })]);
+        clearTimeout(timer);
+      }
       const matches: (Passage & { score: number })[] = [];
-      for (let i = 0; i < passages.length; i += 8) {
-        const batch = passages.slice(i, i + 8);
-        const vectors = await embed(batch.map(p => 'search_document: ' + p.title + '\n' + p.text), signal);
-        batch.forEach((p, j) => matches.push({ ...p, score: q.reduce((sum, x, k) => sum + x * vectors[j][k], 0) }));
+      for (const p of passages) {
+        const v = vectors.get(keyOf(p));
+        if (v) matches.push({ ...p, score: q.reduce((sum, x, k) => sum + x * v[k], 0) });
       }
       // One winning passage per source+type. Scores are ranking signals, not probabilities or factual answers.
       const unique = new Map<string, Passage & { score: number }>();
@@ -124,7 +154,8 @@ export const semanticRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed
         const key = p.kind + ':' + p.itemId;
         if (p.score > 0 && !unique.has(key)) unique.set(key, p);
       }
-      return { matches: [...unique.values()].slice(0, 10).map(p => ({ ...p, text: p.text.slice(0, 560) })), passagesSearched: passages.length };
+      return { matches: [...unique.values()].slice(0, 10).map(p => ({ ...p, text: p.text.slice(0, 560) })),
+        passagesSearched: matches.length, passagesPending: passages.length - matches.length };
     } catch { return reply.code(503).send({ error: 'Local semantic search is unavailable. No cloud fallback was used.' }); }
     finally { active = false; }
   });
