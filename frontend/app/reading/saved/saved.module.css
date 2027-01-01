@@ -41,3 +41,6 @@
 @media(pointer:coarse){.page button,.filters input,.filters select,.nameForm input{min-height:44px}.checks label{min-height:44px}}
 
 .page .title{font-family:var(--reader-editorial-font);font-weight:650;font-size:1.12rem;}
+.kindle{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin:.2rem 0 .8rem}
+.kindle button{min-height:44px;padding:0 .9rem;border:1px solid var(--border);border-radius:.5rem;background:var(--bg-alt);color:var(--text);font:inherit;cursor:pointer}
+.kindle small{color:var(--text-muted);font-size:.82rem;line-height:1.4}
