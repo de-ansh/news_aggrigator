@@ -1,6 +1,7 @@
 'use client';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
+import KindleDownload from '@/components/KindleDownload';
 import {QueueButton} from '@/components/QueueButton';
 import {PRIVATE_CLEARED_EVENT} from '@/lib/reader-audio-focus';
 import {savedCollections,searchSavedArticles,newSavedCollection,renameSavedCollection,deleteSavedCollection,setSavedCollection,SavedAuthError,type SavedArticle,type SavedCollection,type SavedFilter} from '@/lib/saved-collections';
@@ -90,6 +91,7 @@ export default function SavedArticles(){
       {busy&&<p role="status" className={styles.message}>Saving collection changes…</p>}
       {notice&&<p role="status" className={styles.message}>{notice}</p>}
       <div className={styles.resultsHeading}><h2>{chosen?.name??(filter.collection==='unfiled'?'Unfiled':'Saved articles')}</h2><span role="status">{pending?'Loading…':`${total} article${total===1?'':'s'}`}</span></div>
+      {!pending&&rows.length>0&&<div className={styles.kindle}><KindleDownload key={rows.map(r=>r.id).join()} ids={rows.map(r=>r.id)} title={chosen?.name??(filter.collection==='unfiled'?'Unfiled saved articles':'Saved articles')} label={`Download these ${rows.length} for Kindle`}/></div>}
       {!pending&&!error&&!rows.length&&<p className={styles.empty}>{filter.q||filter.collection!=='all'||filter.read!=='all'?'No saved articles match this view. Try another filter.':'Nothing saved yet. Use Save for later on an article.'} <Link href="/">Browse articles</Link></p>}
       <ul className={styles.list}>
         {rows.map(a=><li key={a.id} className={styles.row}>

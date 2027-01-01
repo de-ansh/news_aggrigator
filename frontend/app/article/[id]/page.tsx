@@ -4,6 +4,7 @@ import ArticleFind, {FindIcon} from '@/components/ArticleFind';
 import {findOrigin,restoreFindOrigin,type FindOrigin} from '@/lib/article-find';
 import {PRIVATE_CLEARED_EVENT} from '@/lib/reader-audio-focus';
 import OfflineArticleButton from '@/components/OfflineArticleButton';
+import KindleDownload from '@/components/KindleDownload';
 import { useState, useEffect, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Article, ExplainPassageMode, ExplainStatus, explainStatus, fetchArticle, markArticleRead, toggleArticleStar, formatDate, neuralVoiceAvailable } from '@/lib/api';
@@ -749,6 +750,7 @@ export default function ArticlePage() {
                 {naturalVoice&&speechOk&&Boolean(article.word_count)&&listeningMode!=='device'&&<button type="button" onClick={()=>{closeMore();beginListening('device');}}>Use device voice</button>}
                 {listening&&<><button type="button" aria-pressed={followingNarration} onClick={()=>{closeMore();followAudio(!followingNarration);}}>{followingNarration?'Stop following audio':'Follow audio'}</button><button type="button" disabled={!hasNarration} onClick={()=>{closeMore();readFromNarration();}}>Read from here</button></>}
                 <OfflineArticleButton key={article.id} id={article.id}/>
+                {Boolean(article.clean_html)&&!episodeOnly&&<KindleDownload key={'kindle'+article.id} ids={[article.id]} title={null}/>}
               </div>
             </details>
             {focusMode&&<button type="button" ref={focusExit} className={styles.focusExit} onClick={()=>setReaderFocus(false)} aria-label="Exit focus mode" title="Exit focus (Esc)"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M9 3v6H3m12-6v6h6M3 15h6v6m12-6h-6v6"/></svg><span>Exit focus</span></button>}
