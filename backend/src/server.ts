@@ -34,6 +34,7 @@ import { driveRoutes, googleOAuth } from './drive/routes.js';
 import { parseKey } from './drive/crypto.js';
 import { getStats, feedRefresh } from './services/feed-service.js';
 import { installOwnerAuth } from './owner-auth.js';
+import { positiveId } from './lib/positive-id.js';
 import { mediumRoutes } from './services/medium-routes.js';
 import { vaultRoutes } from './vault.js';
 import { smartShelfRoutes } from './articles/smart-shelves.js';
@@ -131,7 +132,8 @@ fastify.post<{
   return { success: true };
 });
 
-fastify.delete<{ Params: { id: string } }>('/api/sources/:id', { preHandler: requireAdmin }, async (request) => {
+fastify.delete<{ Params: { id: string } }>('/api/sources/:id', { preHandler: requireAdmin }, async (request, reply) => {
+  if (positiveId(request.params.id) === null) return reply.status(404).send({ error: 'Source not found' });
   await prisma.source.delete({
     where: { id: parseInt(request.params.id) },
   });
@@ -148,8 +150,10 @@ let prepareAhead: ((id: number) => Promise<boolean>) | undefined;
 await fastify.register(explainRoutes, { db: prisma, embed, write: localWriter(process.env), ahead: (p) => { prepareAhead = p; } });
 
 fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, reply) => {
+  const id = positiveId(request.params.id);
+  if (id === null) return reply.status(404).send({ error: 'Article not found' });
   const article = await prisma.article.findUnique({
-    where: { id: parseInt(request.params.id) },
+    where: { id },
     include: {
       source: { select: { title: true } },
       content: true,
@@ -186,8 +190,9 @@ fastify.get<{ Params: { id: string } }>('/api/articles/:id', async (request, rep
   };
 });
 
-fastify.post<{ Params: { id: string } }>('/api/articles/:id/read', async (request) => {
-  const articleId = parseInt(request.params.id);
+fastify.post<{ Params: { id: string } }>('/api/articles/:id/read', async (request, reply) => {
+  const articleId = positiveId(request.params.id);
+  if (articleId === null || !(await prisma.article.findUnique({ where: { id: articleId }, select: { id: true } }))) return reply.status(404).send({ error: 'Article not found' });
 
   const userEmail = request.userEmail;
 
@@ -200,8 +205,9 @@ fastify.post<{ Params: { id: string } }>('/api/articles/:id/read', async (reques
   return { success: true };
 });
 
-fastify.post<{ Params: { id: string } }>('/api/articles/:id/star', async (request) => {
-  const articleId = parseInt(request.params.id);
+fastify.post<{ Params: { id: string } }>('/api/articles/:id/star', async (request, reply) => {
+  const articleId = positiveId(request.params.id);
+  if (articleId === null || !(await prisma.article.findUnique({ where: { id: articleId }, select: { id: true } }))) return reply.status(404).send({ error: 'Article not found' });
 
   const userEmail = request.userEmail;
 

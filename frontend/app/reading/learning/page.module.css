@@ -36,3 +36,4 @@
 .page :where(a,button,summary,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 @media(max-width:480px){.heading{margin-bottom:1.1rem}.pathHeader{padding:1rem 0;margin-bottom:.5rem}.stepHeader{gap:.5rem .65rem}.resources{gap:0 .7rem}.details{padding:0 .65rem}}
 @media(max-width:360px){.stepHeader{grid-template-columns:auto minmax(0,1fr)}.action{grid-column:2;justify-self:start}}
+.eyebrow a{display:inline-block;padding-block:.75rem;margin-block:-.75rem}

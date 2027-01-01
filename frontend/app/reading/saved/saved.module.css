@@ -1,6 +1,6 @@
 .page {max-width:1000px;margin:0 auto;padding:clamp(1.25rem,4vw,3rem);color:var(--text);min-width:0;}
 .page a {color:var(--accent);text-decoration:none;}
-.back {display:inline-block;font-size:.87rem;margin-bottom:1.15rem;}
+.back {display:inline-block;font-size:.87rem;padding-block:.6rem;margin-block:-.6rem .55rem;}
 .heading {display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:1rem;margin-bottom:1.8rem;}
 .heading h1 {font:500 clamp(2.3rem,6vw,3.4rem)/1.06 Georgia,serif;margin:0 0 .45rem;}
 .heading p {color:var(--text-muted);font-size:.94rem;line-height:1.5;margin:0;}

@@ -19,7 +19,7 @@
 .day h2{font-size:.88rem;font-weight:650;color:var(--text-muted);border-bottom:1px solid var(--border);padding:.4rem 0}
 .row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.7rem 1.2rem;border-bottom:1px solid var(--border);padding:1rem 0;min-width:0}
 .identity{min-width:0}
-.history .titleLink{font-size:1.06rem;line-height:1.4;color:var(--text);font-weight:650;overflow-wrap:anywhere;display:block}
+.history .titleLink{font-size:1.06rem;line-height:1.4;color:var(--text);font-weight:650;overflow-wrap:anywhere;display:block;padding-block:.5rem;margin-block:-.5rem}
 .history .titleLink:hover{color:var(--accent)}
 .meta{font-size:.8rem;color:var(--text-muted);display:flex;flex-wrap:wrap;gap:.2rem .65rem;align-items:center;margin-top:.4rem;line-height:1.5;overflow-wrap:anywhere}
 .saved{font-weight:650;color:var(--accent)}
