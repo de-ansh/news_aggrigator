@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { vaultLink, vaultMarkdown, type VaultItem } from '@/lib/vault';
 import { VAULT_CATEGORIES, VAULT_LABEL, vaultDate, vaultLocation, vaultPreviews, type VaultCategory, type VaultPageResult, type VaultScope } from '@/lib/vault-search';
 import { PRIVATE_CLEARED_EVENT } from '@/lib/reader-audio-focus';
+import { obsidianFiles, obsidianZip } from '@/lib/obsidian';
 import styles from './page.module.css';
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 
@@ -69,9 +70,31 @@ export default function VaultPage(){
     const url=URL.createObjectURL(new Blob([vaultMarkdown(items,location.origin)],{type:'text/markdown;charset=utf-8'}));
     const a=document.createElement('a');a.href=url;a.download='clean-reader-vault.md';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
+  const [exporting,setExporting]=useState(''),[exportError,setExportError]=useState('');
+  const exportAll=async()=>{
+    if(exporting||cleared.current)return;
+    setExporting('Collecting your highlights and notes…');setExportError('');
+    try{
+      const all:VaultItem[]=[];
+      // shortcut: stops at 100 pages (3,000 per source) per list; page through by date if a vault ever outgrows it.
+      for(const scope of ['highlights','notes'] as const)for(let page=1;page<=100;page++){
+        const r=await loadCategory(scope,'',page,new AbortController().signal);
+        if(cleared.current)return;
+        all.push(...r.items);if(!r.hasMore)break;
+      }
+      const files=obsidianFiles(all,location.origin,new Date().toISOString().slice(0,10));
+      if(!files.length){setExportError('No highlights or notes to export yet.');return;}
+      const url=URL.createObjectURL(await obsidianZip(files));
+      const a=document.createElement('a');a.href=url;a.download='clean-reader-obsidian.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      setExporting(`Downloaded ${files.length} note${files.length===1?'':'s'}. Unzip into your Obsidian vault.`);
+      setTimeout(()=>setExporting(''),6000);return;
+    }catch{setExportError('Could not prepare the export. Try again.');}
+    setExporting('');
+  };
   const visibleGroups=previews.filter(x=>x.items.length||x.hasMore||x.failed);
   return <main className={styles.page}>
-    <header className={styles.header}><div><h1>Knowledge Vault</h1><p>Find the ideas you kept. Your notes stay private.</p></div><Link href="/library" className={styles.libraryLink}>Book library</Link></header>
+    <header className={styles.header}><div><h1>Knowledge Vault</h1><p>Find the ideas you kept. Your notes stay private.</p></div><div className={styles.headerActions}><button type="button" className={styles.export} onClick={exportAll} disabled={Boolean(exporting)&&!exporting.startsWith('Downloaded')} title="One Markdown note per article and book, with every highlight and note">Download all for Obsidian</button><Link href="/library" className={styles.libraryLink}>Book library</Link></div></header>
+    {(exporting||exportError)&&<p role={exportError?'alert':'status'} className={styles.exportStatus}>{exportError||exporting}</p>}
     <form className={styles.searchForm} onSubmit={e=>{e.preventDefault();submit();}}>
       <label htmlFor="vault-search">Search everything in your vault</label>
       <div className={styles.searchRow}><input ref={searchRef} id="vault-search" type="search" value={input} maxLength={120} onChange={e=>setInput(e.target.value)} placeholder="A topic, quote, book or note…" onKeyDown={e=>{if(e.key==='Escape')clearSearch();}}/><button type="submit" className={styles.searchButton}>Search</button>{(input||q)&&<button type="button" onClick={clearSearch} className={styles.clear}>Clear</button>}</div>

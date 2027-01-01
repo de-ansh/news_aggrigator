@@ -4,6 +4,8 @@
 .header p{margin:.45rem 0 0;color:var(--text-muted);font-size:.9rem}
 .page a{color:var(--accent);text-decoration:none}
 .libraryLink{min-height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:8px;padding:.5rem .75rem;font-size:.85rem;font-weight:600;white-space:nowrap}
+.headerActions{display:flex;gap:.5rem;flex-wrap:wrap}
+.exportStatus{margin:-1rem 0 1.25rem;font-size:.85rem;color:var(--text-muted)}
 .page button{min-height:44px;padding:.5rem .75rem;font:inherit;font-size:.85rem;border:1px solid var(--border);background:var(--bg);color:var(--text);border-radius:7px;cursor:pointer}
 .page button:disabled{opacity:.5;cursor:default}
 .page button:not(:disabled):hover,.libraryLink:hover{border-color:var(--accent);color:var(--accent)}
