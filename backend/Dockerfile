@@ -8,7 +8,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY backend/package.json backend/
 RUN pnpm install --frozen-lockfile --filter backend
 
-COPY backend/ backend/
+# Owned by the user the app runs as, so a file checked out owner-only on the server still loads.
+COPY --chown=node:node backend/ backend/
 ARG READER_DATABASE_ENGINE=sqlite
 RUN cd backend && node scripts/select-db-provider.mjs "$READER_DATABASE_ENGINE" && pnpm exec prisma generate && mkdir -p data && chown node:node data
 
