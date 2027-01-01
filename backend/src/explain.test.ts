@@ -397,3 +397,25 @@ test('invalid model selection still produces a useful deterministic source-only 
   const result=fallbackSourceSummary(TEXT,[TEXT.split(/(?<=[.!?])\s+/)[0]])!;
   assert.ok(result.includes('512 to 4096'));assert.ok(result.includes('38 minutes'));assert.ok(result.split('\n').filter(line=>!line.endsWith(':')).every(line=>TEXT.includes(line.replace(/^[-] /,''))));
 });
+
+test('book passages: the owner\'s own book only, same limits and checks as articles', async () => {
+  const a = await app();
+  const book = await temp.db.book.create({ data: { userEmail: owner, title: 'A fictional handbook', driveFileId: 'drive-fixture-' + Math.random(), mimeType: 'application/epub+zip' } });
+  const other = await temp.db.book.create({ data: { userEmail: 'other@example.test', title: 'Not yours', driveFileId: 'drive-fixture-' + Math.random(), mimeType: 'application/pdf' } });
+  const passage = 'The cache was rebuilt from scratch every night, so the first requests of the day were slow.';
+  writeReply = 'Every night the cache is emptied and refilled, which makes the morning requests slower.';
+  const ok = await post(a, `/api/books/${book.id}/explain-passage`, { text: passage });
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.equal(ok.json().simpler, writeReply);
+  const calls0 = calls.write;
+  assert.equal((await post(a, `/api/books/${book.id}/explain-passage`, { text: passage })).json().simpler, writeReply);
+  assert.equal(calls.write, calls0, 'the same passage is answered from the cache');
+  assert.equal((await post(a, `/api/books/${book.id}/explain-passage`, { text: passage, mode: 'detail' })).statusCode, 200);
+  assert.equal((await post(a, `/api/books/${other.id}/explain-passage`, { text: passage })).statusCode, 404);
+  assert.equal((await post(a, `/api/books/999999/explain-passage`, { text: passage })).statusCode, 404);
+  assert.equal((await post(a, `/api/books/abc/explain-passage`, { text: passage })).statusCode, 404);
+  assert.equal((await post(a, `/api/books/${book.id}/explain-passage`, { text: 'short' })).statusCode, 400);
+  writeReply = 'It was slow for 45 minutes every morning.'; // a number the passage never gives
+  assert.equal((await post(a, `/api/books/${book.id}/explain-passage`, { text: 'The nightly rebuild made the first requests of the day noticeably slow.' })).statusCode, 503);
+  assert.equal((await post(await app({ write: null }), `/api/books/${book.id}/explain-passage`, { text: passage })).statusCode, 503);
+});
