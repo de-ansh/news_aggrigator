@@ -168,7 +168,7 @@ export default function ReadingFeed({editionMode=false}:{editionMode?:boolean}){
             <h1>{title}</h1>
             <p className={styles.feedContext}>{query.trim()?`${feedTitle} · `:''}{studyMode?'Books, roadmaps, tutorials and articles':loading?'Loading feed…':error?'Feed unavailable':`${articles.length} ${articles.length===1?'article':'articles'} shown`}</p>
           </div>
-          {!editionMode&&!studyMode&&me?.isAdmin&&<details className={styles.importDetails}><summary><span aria-hidden="true">＋</span> Add article</summary><div className={styles.imports}><SaveLink/><MediumImport/><NewsletterImport/></div></details>}
+          {!editionMode&&!studyMode&&me?.isAdmin&&<details className={styles.importDetails}><summary><span aria-hidden="true">＋</span> Add article</summary><div className={styles.imports}><SaveLink/><Link href="/save">Save from your browser bar →</Link><MediumImport/><NewsletterImport/></div></details>}
         </header>
         {!studyMode&&<ContinueArticle/>}
         {editionMode&&edition&&<p className={styles.editionNotice}>Unread English stories from the past {edition.hours} hours · {edition.sourceCount} {edition.sourceCount===1?'source':'sources'} · Selected by technical title matches.</p>}
