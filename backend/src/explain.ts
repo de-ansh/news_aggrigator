@@ -398,6 +398,27 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     return { evidence, scope, refined } satisfies ReadingQuestion;
   });
 
+  // Simpler words or a step-by-step reading of one passage; `original` is text the caller has already checked.
+  const explainText = async (cacheKey: string, mode: PassageMode, original: string) => {
+    const hit = passages.get(cacheKey);
+    if (hit) return { simpler: hit };
+    return passageJobs(cacheKey, async () => {
+      try {
+        if (!write) return unavailable(); // both routes answer 503 before this when the writer is off
+        const instruction = mode === 'detail'
+          ? 'Explain this passage for a software engineer: break down the mechanism or reasoning step by step. Explain why each step matters and preserve every important technical term and quantity. Include an example only if the passage gives one. Use 3–6 concise points; do not invent missing context.'
+          : 'Explain this passage in 3 to 5 clear sentences. Explain the specific mechanism or argument in plain words, keeping technical terms and quantities. Do not supply missing context or facts.';
+        const simpler = await write(SYSTEM, `${instruction}\n\nSource passage:\n${original}`, AbortSignal.timeout(DEADLINE_MS));
+        if (!groundedNumbers(simpler, original)) throw new Error('Unsupported numerical detail');
+        if (passages.size >= PASSAGE_CACHE) passages.delete(passages.keys().next().value!);
+        passages.set(cacheKey, simpler);
+        return { simpler };
+      } catch {
+        return unavailable();
+      }
+    });
+  };
+
   fastify.post<{ Params: { id: string }; Body: { text: string; mode?: PassageMode } }>('/api/articles/:id/explain-passage', {
     schema: { body: { type: 'object', required: ['text'], additionalProperties: false, properties: { text: { type: 'string', maxLength: 4000 }, mode: { type: 'string', enum: ['simpler', 'detail'] } } } },
   }, async (request, reply) => {
@@ -412,23 +433,25 @@ export const explainRoutes: FastifyPluginAsync<{ db: PrismaClient; embed: Embed 
     const original = content?.plainText && canonicalPassage(content.plainText, passage);
     if (!original) return reply.code(400).send({ error: 'Select text from this article' });
     const mode = request.body.mode ?? 'simpler';
-    const cacheKey = JSON.stringify([request.userEmail, id, mode, original]);
-    const hit = passages.get(cacheKey);
-    if (hit) return { simpler: hit };
-    const result = await passageJobs(cacheKey, async () => {
-      try {
-        const instruction = mode === 'detail'
-          ? 'Explain this passage for a software engineer: break down the mechanism or reasoning step by step. Explain why each step matters and preserve every important technical term and quantity. Include an example only if the passage gives one. Use 3–6 concise points; do not invent missing context.'
-          : 'Explain this passage in 3 to 5 clear sentences. Explain the specific mechanism or argument in plain words, keeping technical terms and quantities. Do not supply missing context or facts.';
-        const simpler = await write(SYSTEM, `${instruction}\n\nSource passage:\n${original}`, AbortSignal.timeout(DEADLINE_MS));
-        if (!groundedNumbers(simpler, original)) throw new Error('Unsupported numerical detail');
-        if (passages.size >= PASSAGE_CACHE) passages.delete(passages.keys().next().value!);
-        passages.set(cacheKey, simpler);
-        return { simpler };
-      } catch {
-        return unavailable();
-      }
-    });
+    const result = await explainText(JSON.stringify([request.userEmail, id, mode, original]), mode, original);
+    if (result === 'pending') return reply.code(202).send({ pending: true });
+    return 'code' in result ? reply.code(result.code).send({ error: result.error }) : result;
+  });
+  // Books are read in the browser from the owner's Drive, so the server can't check the passage against the book's
+  // text: it checks the book is theirs and the passage length, and applies the same number check to the answer.
+  fastify.post<{ Params: { id: string }; Body: { text: string; mode?: PassageMode } }>('/api/books/:id/explain-passage', {
+    schema: { body: { type: 'object', required: ['text'], additionalProperties: false, properties: { text: { type: 'string', maxLength: 4000 }, mode: { type: 'string', enum: ['simpler', 'detail'] } } } },
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    if (!request.userEmail) return reply.code(401).send({ error: 'Not signed in' });
+    const id = /^[1-9]\d{0,9}$/.test(request.params.id) ? Number(request.params.id) : null;
+    const book = id && id <= 2_147_483_647 ? await db.book.findFirst({ where: { id, userEmail: request.userEmail }, select: { id: true } }) : null;
+    if (!book) return reply.code(404).send({ error: 'Book not found' });
+    if (!write) return reply.code(503).send({ error: 'Simpler words are off on this server' });
+    const passage = flat(request.body.text);
+    if (passage.length < PASSAGE.min || passage.length > PASSAGE.max) return reply.code(400).send({ error: `Select ${PASSAGE.min} to ${PASSAGE.max} characters` });
+    const mode = request.body.mode ?? 'simpler';
+    const result = await explainText(JSON.stringify([request.userEmail, 'book', book.id, mode, passage]), mode, passage);
     if (result === 'pending') return reply.code(202).send({ pending: true });
     return 'code' in result ? reply.code(result.code).send({ error: result.error }) : result;
   });

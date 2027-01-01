@@ -8,7 +8,9 @@ import { isNoteLink, linkFacts, noteElement, noteText } from '@/lib/footnotes';
 import { HighlightButtons } from '@/components/HighlightButtons';
 import { COLOURS, colourOf, type Colour } from '@/lib/highlights';
 import { KeepAwakeButton } from '@/components/KeepAwakeButton';
-import { ReadAloud, canReadAloud } from '@/components/ReadAloud';
+import { canReadAloud } from '@/components/ReadAloud';
+import { BookListen, useNaturalVoice, type BookVoice } from '@/components/BookListen';
+import { BookExplain, canExplainPassage } from '@/components/BookExplain';
 import type { SpeechChunk } from '@/lib/read-aloud';
 import { canLookUp } from '@/lib/look-up';
 import styles from './Reader.module.css';
@@ -128,7 +130,9 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
   };
   // Where the reader was before the last jump (contents, slider, search, a note), to go back to.
   const [back, setBack] = useState<{ cfi: string; label: string } | null>(null);
-  const [listening, setListening] = useState(false);
+  const [listening, setListening] = useState<BookVoice | null>(null);
+  const natural = useNaturalVoice();
+  const [explaining, setExplaining] = useState<string | null>(null);
   const [speechOk, setSpeechOk] = useState(false);
   useEffect(() => setSpeechOk(canReadAloud()), []);
   const [ready, setReady] = useState(false);
@@ -418,7 +422,7 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
       }
     })();
   }, []);
-  const stopListening = useCallback(() => setListening(false), []);
+  const stopListening = useCallback(() => setListening(null), []);
 
   // Search: chapter by chapter, each loaded on its own (not shown), matched in its text.
   const runSearch: SearchRun<string> = async (query, foundSome, progress, signal) => {
@@ -516,8 +520,8 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
             Search
           </button>
           <KeepAwakeButton />
-            {speechOk && (
-            <button onClick={() => setListening(true)} aria-pressed={listening} title="Read aloud from this page">
+            {(speechOk || natural) && (
+            <button onClick={() => setListening(l => (l ? null : natural ? 'natural' : 'device'))} aria-pressed={Boolean(listening)} title={natural ? 'Listen with the private natural voice, from this page' : 'Read aloud from this page'}>
               Listen
             </button>
           )}
@@ -558,6 +562,9 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
             {canLookUp(selection.text) && (
               <button onClick={() => (setLookingUp(selection.text), setSelection(null))}>Look up</button>
             )}
+            {canExplainPassage(selection.text) && (
+              <button onClick={() => (setExplaining(selection.text), setSelection(null))}>Explain</button>
+            )}
             <button onClick={() => setSelection(null)} aria-label="Cancel">
               ✕
             </button>
@@ -566,7 +573,8 @@ export default function EpubReader({ bookId, title, data, startPosition, onLocat
         {lookingUp && <LookUp text={lookingUp} onClose={() => setLookingUp(null)} />}
         {footnote && <NotePopup text={footnote.text} onGo={() => jump(footnote.go)} onClose={() => setFootnote(null)} />}
         {zoom && <ImageZoom src={zoom.src} alt={zoom.alt} onClose={() => setZoom(null)} />}
-        {listening && <ReadAloud source={speechSource} onClose={stopListening} title={title} />}
+        {listening && <BookListen voice={listening} source={speechSource} onClose={stopListening} title={title} onDevice={speechOk ? () => setListening('device') : undefined} />}
+        {explaining && <BookExplain bookId={bookId} passage={explaining} onClose={() => setExplaining(null)} />}
         {back && (
           <div className={styles.backPill} role="group" aria-label="Back after a jump">
             <button onClick={() => jump(back.cfi)}>← Back to {back.label}</button>

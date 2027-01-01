@@ -455,6 +455,8 @@ export const askArticle = (id: number, question: string, passage?: string, refin
 export type ExplainPassageMode = 'simpler' | 'detail';
 export const explainPassage = (id: number, text: string, mode: ExplainPassageMode = 'simpler', signal?: AbortSignal) =>
   explainCall<{ simpler: string } | Pending>(`/api/articles/${id}/explain-passage`, { method: 'POST', signal, body: JSON.stringify(mode === 'simpler' ? { text } : { text, mode }) });
+export const explainBookPassage = (id: number, text: string, mode: ExplainPassageMode = 'simpler', signal?: AbortSignal) =>
+  explainCall<{ simpler: string } | Pending>(`/api/books/${id}/explain-passage`, { method: 'POST', signal, body: JSON.stringify(mode === 'simpler' ? { text } : { text, mode }) });
 
 export interface Collection {
   id: number;
