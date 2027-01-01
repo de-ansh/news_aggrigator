@@ -144,6 +144,58 @@ export function clean(html: string, url: string): Omit<Extracted, 'author'> {
   } finally { dom.window.close(); }
 }
 
+/**
+ * React streaming SSR sends finished content as `<div hidden id="S:n">` and a script swaps it into
+ * `<template id="B:n">`. We run no scripts, so do the same swap; otherwise Readability skips it as hidden.
+ */
+export function revealStreamedContent(doc: Document): void {
+  for (const segment of Array.from(doc.querySelectorAll('div[hidden][id^="S:"]')).slice(0, 200)) {
+    const n = /^S:(\d+)$/.exec(segment.id)?.[1];
+    if (!n) continue;
+    const slot = doc.getElementById('B:' + n);
+    if (slot?.tagName === 'TEMPLATE' && slot.parentNode) {
+      // The placeholder shown until the swap ("Loading…") sits between the template and React's <!--/$--> marker.
+      const placeholder: ChildNode[] = [];
+      let end: ChildNode | null = slot.nextSibling;
+      for (; end && !(end.nodeType === 8 && end.nodeValue === '/$'); end = end.nextSibling) placeholder.push(end);
+      if (end) placeholder.forEach(node => node.remove()); // no marker: not React's shape, remove nothing
+      slot.replaceWith(...Array.from(segment.childNodes));
+      segment.remove();
+    } else segment.removeAttribute('hidden');
+  }
+}
+
+const REGION_FURNITURE = /related|recommend|you-may|more-(?:posts|stories|articles)|read-next|newsletter|subscribe|share|social|comment|promo|banner|breadcrumb|sidebar|popup|cookie/i;
+const REGION_NOISE = 'nav,header,footer,aside,form,button,script,style,noscript,template,svg,[role="navigation"],[role="banner"],[hidden],[aria-hidden="true"]';
+
+/**
+ * For a page where Readability keeps only a header or footer: read the page's own largest
+ * article/main element, with its menus and controls removed. Runs only for pages that came back too short.
+ */
+function regionContent(html: string, base: string): Omit<Extracted, 'author'> | null {
+  let regionHtml = '';
+  const dom = new JSDOM(html, { url: base });
+  try {
+    const doc = dom.window.document;
+    revealStreamedContent(doc);
+    let best = 0;
+    for (const el of Array.from(doc.querySelectorAll('article,main,[role="main"]')).slice(0, 30)) {
+      const copy = el.cloneNode(true) as Element;
+      copy.querySelectorAll(REGION_NOISE).forEach(e => e.remove());
+      // "You may also like", newsletter boxes, share bars, comments: around the article, not part of it.
+      copy.querySelectorAll('[class],[id]').forEach(e => { if (REGION_FURNITURE.test(`${e.getAttribute('class') ?? ''} ${e.id}`)) e.remove(); });
+      const words = (copy.textContent ?? '').split(/\s+/).filter(Boolean).length;
+      if (words > best) { best = words; regionHtml = copy.outerHTML; }
+    }
+  } finally { dom.window.close(); }
+  if (!regionHtml) return null;
+  const solo = new JSDOM(`<!doctype html><html><head><title></title></head><body>${regionHtml}</body></html>`, { url: base });
+  let again = '';
+  try { again = new Readability(solo.window.document, { charThreshold: 100 }).parse()?.content ?? ''; } finally { solo.window.close(); }
+  const viaReadability = clean(again, base);
+  return viaReadability.wordCount >= MIN_WORDS ? viaReadability : clean(regionHtml, base);
+}
+
 function isMediumArticle(url: string): boolean {
   try { return isMediumHost(new URL(url).hostname); } catch { return false; }
 }
@@ -196,6 +248,7 @@ export async function readPage(url: string, get: typeof publicFetch = publicFetc
     const dom = new JSDOM(html, { url: base });
     try {
       pageTitle = dom.window.document.title;
+      revealStreamedContent(dom.window.document);
       details = pageDetails(dom.window.document, base); // before Readability, which rewrites the document
       media = mediaFromDocument(dom.window.document, base);
       parsed = new Readability(dom.window.document, { charThreshold: 100 }).parse();
@@ -203,8 +256,12 @@ export async function readPage(url: string, get: typeof publicFetch = publicFetc
   } catch {
     throw new PageProblem('Failed to parse HTML', false);
   }
-  if (!parsed?.content && !media.length) throw new PageProblem('No content extracted by Readability', false);
-  const content = clean(parsed?.content || '', base);
+  let content = clean(parsed?.content || '', base);
+  if (content.wordCount < MIN_WORDS) {
+    const region = regionContent(html, base);
+    if (region && region.wordCount > content.wordCount) content = region;
+  }
+  if (!content.wordCount && !media.length) throw new PageProblem('No content extracted by Readability', false);
   content.mediaLinks = encodeMedia(mergeMedia(media, decodeMedia(content.mediaLinks)));
   if (content.wordCount < MIN_WORDS && !content.mediaLinks) throw new PageProblem(`Content too short (${content.wordCount} words)`, false);
   // The share image is made for cards; the first picture in the text is the fallback.
