@@ -67,7 +67,37 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
-      - run: docker build --file backend/Dockerfile --tag clean-reader-backend-ci .
+      # Reproduce the owner-only VPS checkout permissions that caused a failed rollout.
+      - run: |
+          chmod 0600 backend/src/server.ts backend/src/learning/routes.ts backend/prisma/schema.prisma backend/scripts/start.sh
+          chmod 0700 backend/src/learning
+          docker build --file backend/Dockerfile --tag clean-reader-backend-ci .
+          docker build --file backend/Dockerfile --build-arg READER_DATABASE_ENGINE=postgresql --tag clean-reader-pg-ci .
+      - name: Runtime code is readable but not writable by node
+        run: |
+          for image in clean-reader-backend-ci clean-reader-pg-ci; do
+            docker run --rm --network none --entrypoint sh "$image" -ec '
+              test "$(id -u)" = 1000
+              for file in src/server.ts src/learning/routes.ts prisma/schema.prisma scripts/start.sh; do
+                test "$(stat -c %u "$file")" = 0
+                test -r "$file"
+                test ! -w "$file"
+              done
+              for dir in /app /app/backend src src/learning prisma scripts node_modules; do
+                test "$(stat -c %u "$dir")" = 0
+                test -x "$dir"
+                test ! -w "$dir"
+              done
+              test -w data
+              test "$(stat -c %a data)" = 700
+            '
+          done
+      - name: Actual PostgreSQL startup and private API smoke
+        run: |
+          docker build --file tools/postgres-rehearsal/Dockerfile.postgres --tag clean-reader-pg-db-ci .
+          python3 tools/postgres-rehearsal/qualify-runtime.py \
+            --db-image "$(docker image inspect clean-reader-pg-db-ci --format '{{.Id}}')" \
+            --app-image "$(docker image inspect clean-reader-pg-ci --format '{{.Id}}')"
       - run: |
           docker run --rm --network none --cpus 1 --memory 768m \
             -e READER_TTS_SMOKE=1 --entrypoint node clean-reader-backend-ci \
