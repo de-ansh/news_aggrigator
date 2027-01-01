@@ -1,6 +1,7 @@
 'use client';
 
 import ArticleFind, {FindIcon} from '@/components/ArticleFind';
+import { articleCover } from '@/lib/article-cover';
 import {findOrigin,restoreFindOrigin,type FindOrigin} from '@/lib/article-find';
 import {PRIVATE_CLEARED_EVENT} from '@/lib/reader-audio-focus';
 import OfflineArticleButton from '@/components/OfflineArticleButton';
@@ -787,6 +788,7 @@ export default function ArticlePage() {
           </div>
           {saveProblem&&<p className={styles.actionError} role="alert">{saveProblem}</p>}
         </header>
+        {!episodeOnly&&<ArticleCoverImage src={articleCover(article.lead_image,article.clean_html)}/>}
 
         <EpisodeLinks links={article.media_links} title={article.title} articleId={article.id} />
         {hasEpisode && (article.word_count ?? 0) < SUMMARY_WORDS ? (
@@ -987,4 +989,11 @@ export default function ArticlePage() {
       </div>
     </div>
   );
+}
+
+/** The page's own picture above the text; hidden if the publisher's server refuses it. */
+function ArticleCoverImage({src}:{src:string|null}){
+  const [failed,setFailed]=useState<string|null>(null);
+  if(!src||failed===src)return null;
+  return <figure className={styles.cover}><img src={src} alt="" referrerPolicy="no-referrer" decoding="async" onError={()=>setFailed(src)}/></figure>;
 }
