@@ -3,6 +3,7 @@ import { prisma } from './lib/prisma.js';
 import { maintenance } from './lib/maintenance.js';
 import { startArticleLanguageBackfill } from './articles/language.js';
 import { fetchAllFeeds, extractPendingArticles } from './services/feed-service.js';
+import { fillPageDetails } from './articles/page-details-backfill.js';
 
 const FETCH_SCHEDULE = process.env.FETCH_CRON || '*/30 * * * *'; // Every 30 minutes
 const EXTRACT_SCHEDULE = process.env.EXTRACT_CRON || '*/5 * * * *'; // Every 5 minutes
@@ -40,6 +41,16 @@ export function startScheduler({ explainAhead }: { explainAhead?: () => Promise<
       console.log(`[Scheduler] Extract complete: ${result.success} success, ${result.failed} failed, ${result.deferred} deferred`);
     } catch (error) {
       console.error('[Scheduler] Extract error:', error);
+    }
+  }));
+
+  // Older articles missing a picture: 20 pages every 5 minutes (~240 an hour), newest first, until none is left.
+  cron.schedule('2-59/5 * * * *', () => maintenance.schedule('details', async () => {
+    try {
+      const result = await fillPageDetails(prisma);
+      if (result.checked) console.log(`[Scheduler] Page details: ${result.filled} of ${result.checked} articles got a picture`);
+    } catch (error) {
+      console.error('[Scheduler] Page details error:', error);
     }
   }));
 

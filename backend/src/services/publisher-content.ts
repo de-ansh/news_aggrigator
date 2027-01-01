@@ -1,4 +1,5 @@
 import Parser from 'rss-parser';
+import { pageDetails, type PageDetails } from './page-details.js';
 import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import sanitizeHtml from 'sanitize-html';
@@ -37,11 +38,12 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
     'img', 'figure', 'figcaption', 'sup', 'sub', 'del', 'kbd', 'samp',
     'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
     'div', 'span',
+    'details', 'summary', 'dl', 'dt', 'dd', 'mark', 'small', 'abbr', 'cite', 'q', 'time',
   ],
   allowedAttributes: {
     a: ['href', 'title', 'target', 'rel'],
     img: ['src', 'alt', 'title', 'width', 'height'],
-    th: ['colspan', 'rowspan'], td: ['colspan', 'rowspan'], ol: ['start'],
+    th: ['colspan', 'rowspan'], td: ['colspan', 'rowspan'], ol: ['start'], abbr: ['title'], time: ['datetime'],
     '*': ['class'],
   },
   allowedSchemes: ['http', 'https', 'data'],
@@ -188,11 +190,13 @@ export async function readPage(url: string, get: typeof publicFetch = publicFetc
   let parsed: { content?: string | null; byline?: string | null; title?: string | null } | null;
   let media: MediaLink[] = [];
   let pageTitle = '';
+  let details: PageDetails = { image: null, author: null };
   const base = response.url || url;
   try {
     const dom = new JSDOM(html, { url: base });
     try {
       pageTitle = dom.window.document.title;
+      details = pageDetails(dom.window.document, base); // before Readability, which rewrites the document
       media = mediaFromDocument(dom.window.document, base);
       parsed = new Readability(dom.window.document, { charThreshold: 100 }).parse();
     } finally { dom.window.close(); }
@@ -203,7 +207,8 @@ export async function readPage(url: string, get: typeof publicFetch = publicFetc
   const content = clean(parsed?.content || '', base);
   content.mediaLinks = encodeMedia(mergeMedia(media, decodeMedia(content.mediaLinks)));
   if (content.wordCount < MIN_WORDS && !content.mediaLinks) throw new PageProblem(`Content too short (${content.wordCount} words)`, false);
-  return { ...content, author: parsed?.byline ?? null, title: parsed?.title || pageTitle || undefined };
+  // The share image is made for cards; the first picture in the text is the fallback.
+  return { ...content, leadImage: details.image ?? content.leadImage, author: parsed?.byline?.trim() || details.author, title: parsed?.title || pageTitle || undefined };
 }
 
 /** The fullest text a feed item carries (rss-parser item), kept as the article's fallback. */

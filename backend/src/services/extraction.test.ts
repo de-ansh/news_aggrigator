@@ -46,6 +46,25 @@ test('a readable page is extracted from the page', async () => {
   assert.ok((r.content?.wordCount ?? 0) >= 200);
 });
 
+test('the page’s share image and author are kept, and fold-outs and definition lists keep their shape', async () => {
+  const a = await add('https://ok.example/meta');
+  const head = '<meta property="og:image" content="/cover.jpg"><meta name="author" content="Ada Lovelace">';
+  const body = `<p>${words(200)}</p><details><summary>More</summary><p>Hidden part</p></details><dl><dt>Term</dt><dd>Meaning</dd></dl><p>Some <mark>marked</mark> and <small>small</small> text.</p>`;
+  replies['https://ok.example/meta'] = () => new Response(`<html><head><title>T</title>${head}</head><body><article><h1>Title</h1>${body}</article></body></html>`, { status: 200 });
+  await extractPendingArticles(10, 0);
+  const r = await get(a.id);
+  assert.equal(r.content?.leadImage, 'https://ok.example/cover.jpg');
+  assert.equal(r.content?.author, 'Ada Lovelace');
+  for (const tag of ['<details>', '<summary>', '<dl>', '<dt>', '<dd>', '<mark>', '<small>']) assert.ok(r.content?.cleanHtml?.includes(tag), tag);
+});
+
+test('with no share image, the first picture in the article is the lead image', async () => {
+  const a = await add('https://ok.example/body-img');
+  replies['https://ok.example/body-img'] = () => new Response(page(`${words(200)}<img src="/in-body.png" alt="">`), { status: 200 });
+  await extractPendingArticles(10, 0);
+  assert.equal((await get(a.id)).content?.leadImage, 'https://ok.example/in-body.png');
+});
+
 test('a failure that may pass (503, timeout) is retried later, not failed for good', async () => {
   const a = await add('https://busy.example/1');
   replies['https://busy.example/1'] = () => new Response('busy', { status: 503 });
