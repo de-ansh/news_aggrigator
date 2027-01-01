@@ -19,6 +19,7 @@ import { offsetsIn, parseSpan, rangeIn, spanPosition, uniqueEvidenceMatch } from
 import { Marks } from '@/components/Marks';
 import readerStyles from '@/components/Reader.module.css';
 import { TechnicalLookup } from '@/components/TechnicalLookup';
+import { LookUp } from '@/components/LookUp';
 import { Explain } from '@/components/Explain';
 import { ArticleOutline, type ArticleOutlineEntry } from '@/components/ArticleOutline';
 import { WorkspaceNavigationDialog } from '@/components/WorkspaceNavigation';
@@ -96,6 +97,7 @@ export default function ArticlePage() {
     return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
   },[]);
   const [lookingUp, setLookingUp] = useState<string | null>(null);
+  const [dictionary, setDictionary] = useState<string | null>(null);
   const [explaining, setExplaining] = useState<{ passage?: string; mode?: ExplainPassageMode; ask?: boolean; question?: string } | null>(null);
   const [explainOn, setExplainOn] = useState<ExplainStatus>({ enabled: false, simpler: false });
   useEffect(() => {
@@ -380,14 +382,14 @@ export default function ArticlePage() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if(e.defaultPrevented)return;
       const t = e.target;
-      const otherPanel=showMarks||showOutline||showNavigation||explaining||lookingUp||footnote||zoom||!!moreRef.current?.open||!!document.querySelector('[role="dialog"]');
+      const otherPanel=showMarks||showOutline||showNavigation||explaining||lookingUp||dictionary||footnote||zoom||!!moreRef.current?.open||!!document.querySelector('[role="dialog"]');
       if(!otherPanel&&!episodeOnly&&!loading&&(e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==='f'){
         if(!(t instanceof HTMLElement&&t.matches('textarea,[contenteditable="true"],input:not([type="search"])'))){e.preventDefault();openFind();return;}
       }
       if(!otherPanel&&findSession.current&&e.key==='Escape'){e.preventDefault();closeFind(true);return;}
       if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.closest('[role="textbox"]'))) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (showMarks || showOutline || showNavigation || explaining || lookingUp) return; // an open panel has the keyboard (Escape closes it, not the article)
+      if (showMarks || showOutline || showNavigation || explaining || lookingUp || dictionary) return; // an open panel has the keyboard (Escape closes it, not the article)
       if(findSession.current)return; // don't navigate away via single-letter shortcuts while searching
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -403,7 +405,7 @@ export default function ArticlePage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [article, router, handleStar, next, showMarks, showOutline, showNavigation, explaining, lookingUp,focusMode,setReaderFocus,openFind,closeFind,footnote,zoom,episodeOnly,loading]);
+  }, [article, router, handleStar, next, showMarks, showOutline, showNavigation, explaining, lookingUp, dictionary,focusMode,setReaderFocus,openFind,closeFind,footnote,zoom,episodeOnly,loading]);
 
   // Selected text in the article: where it is in the article's text, for a highlight.
   useEffect(() => {
@@ -897,7 +899,8 @@ export default function ArticlePage() {
       {lookingUp && <TechnicalLookup text={lookingUp} onClose={() => setLookingUp(null)} onAsk={(term) => {
         setLookingUp(null);
         setExplaining({ ask: true, question: `What does ${term.slice(0,80)} mean in this article?` });
-      }} />}
+      }} onDictionary={(term) => { setLookingUp(null); setDictionary(term); }} />}
+      {dictionary && <LookUp text={dictionary} onClose={() => setDictionary(null)} />}
       {explaining && (
         <Explain
           articleId={article.id}
