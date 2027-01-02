@@ -58,6 +58,37 @@ test('the page’s share image and author are kept, and fold-outs and definition
   for (const tag of ['<details>', '<summary>', '<dl>', '<dt>', '<dd>', '<mark>', '<small>']) assert.ok(r.content?.cleanHtml?.includes(tag), tag);
 });
 
+test('a page streamed by React (content in a hidden segment swapped in by script) is read in full', async () => {
+  const a = await add('https://ok.example/streamed');
+  // Shape of serverless.com and vercel.com: a placeholder, then the finished content hidden until a script moves it in.
+  const html = `<html><head><title>T</title></head><body><main><!--$?--><template id="B:0"></template><p>Loading…</p><!--/$--><p>After the slot.</p></main><footer><p>© 2026 Example, Inc.</p></footer>`
+    + `<div hidden id="S:0"><article><h1>Title</h1><p>${words(120)}</p><p>${words(90)}</p></article></div><script>$RC("B:0","S:0")</script></body></html>`;
+  replies['https://ok.example/streamed'] = () => new Response(html, { status: 200 });
+  await extractPendingArticles(10, 0);
+  const r = await get(a.id);
+  assert.equal(r.status, 'extracted');
+  assert.equal(r.content?.fromFeed, false);
+  assert.ok((r.content?.wordCount ?? 0) >= 200, String(r.content?.wordCount));
+  assert.ok(!r.content?.plainText?.includes('Loading…'));
+  assert.ok(r.content?.plainText?.includes('After the slot.'));
+});
+
+test('when Readability keeps only the site header, the page’s own article element is used', async () => {
+  const a = await add('https://ok.example/divs');
+  // As on gocardless.com, Readability discards the article and keeps only the promo banner and menu. Here the
+  // article's text sits in wrappers whose class Readability treats as page furniture ("supplemental").
+  const chunk = (i: number) => `<div class="supplemental css-${i}"><style>.css-${i}{margin:0}</style><span>${words(30)}</span></div>`;
+  const html = `<html><head><title>T</title></head><body><div id="main-header"><div role="banner"><p>We are now part of a bigger European payments company, and together we will offer more ways to pay. Read the news and what it means for you.</p></div><nav><a href="/a">Products</a><a href="/b">Pricing</a></nav></div>`
+    + `<main><article><h1>Title</h1>${Array.from({ length: 8 }, (_, i) => chunk(i)).join('')}<nav><a href="/share">Share</a></nav><button>Copy link</button></article></main></body></html>`;
+  replies['https://ok.example/divs'] = () => new Response(html, { status: 200 });
+  await extractPendingArticles(10, 0);
+  const r = await get(a.id);
+  assert.equal(r.status, 'extracted');
+  assert.equal(r.content?.fromFeed, false);
+  assert.ok((r.content?.wordCount ?? 0) >= 200, String(r.content?.wordCount));
+  assert.ok(!/margin:0|Copy link|Products/.test(r.content?.plainText ?? ''));
+});
+
 test('with no share image, the first picture in the article is the lead image', async () => {
   const a = await add('https://ok.example/body-img');
   replies['https://ok.example/body-img'] = () => new Response(page(`${words(200)}<img src="/in-body.png" alt="">`), { status: 200 });
